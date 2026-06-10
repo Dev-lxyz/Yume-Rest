@@ -406,7 +406,7 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .player-art.spin{animation:artSpin 8s linear infinite;}
 @keyframes artSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .player-info{text-align:center;margin-bottom:14px;}
-.player-title{font-size:14px;word-break:break-word;};
+.player-title{font-size:17px;font-weight:800;margin-bottom:3px;}
 .player-id{font-size:9px;color:var(--t3);font-family:'JetBrains Mono',monospace;}
 .player-progress-wrap{margin-bottom:12px;}
 .player-progress-track{height:5px;background:var(--bg4);border-radius:99px;cursor:pointer;position:relative;}
