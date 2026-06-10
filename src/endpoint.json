@@ -1590,6 +1590,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝘁𝗮𝗹𝗸 𝗙𝗿𝗲𝗲𝗙𝗶𝗿𝗲",
+          "desc": "Informacion de usuarios de freefire",
+          "path": "/stalk/freefire",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "uid": "Enter ID..."
+          }
+        },
+        {
           "name": "𝗦𝘁𝗮𝗹𝗸 𝗧𝘄𝗶𝘁𝘁𝗲𝗿",
           "desc": "Informacion de usuarios de Twitter",
           "path": "/stalk/twitter",
