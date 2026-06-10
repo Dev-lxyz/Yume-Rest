@@ -1,91 +1,184 @@
 module.exports = function (app) {
-  const hdrs = {
-    "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36",
-    "Accept": "application/json, text/plain, */*",
-    "Referer": "https://yt2mp3.gs/",
-    "Origin": "https://yt2mp3.gs"
+  const axios = require("axios")
+  const { CookieJar } = require("tough-cookie")
+  const { wrapper } = require("axios-cookiejar-support")
+
+  const BASE_URL = "https://id-y2mate.com"
+
+  function createClient() {
+    const jar = new CookieJar()
+
+    return wrapper(axios.create({
+      jar,
+      withCredentials: true,
+      timeout: 20000,
+      headers: {
+        "user-agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/147.0.0.0 Mobile Safari/537.36",
+        "accept": "*/*",
+        "origin": BASE_URL,
+        "referer": `${BASE_URL}/`,
+        "x-requested-with": "XMLHttpRequest"
+      }
+    }))
   }
 
-  function extractVideoId(url = "") {
-    const match = url.match(
-      /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
-    )
+  function compactAvailable(links) {
+    const result = {}
 
-    return match ? match[1] : null
+    for (const [type, group] of Object.entries(links || {})) {
+      for (const [id, item] of Object.entries(group || {})) {
+        const format = item.f || type
+        const quality = item.q || id
+
+        if (!result[format]) result[format] = []
+        if (!result[format].includes(quality))
+          result[format].push(quality)
+      }
+    }
+
+    return result
   }
 
-  async function ytmp3(videoId, format = "mp3") {
-    const ts = () => Date.now()
+  function pickFormat(links, type = "mp3", quality = "128kbps") {
+    const group = links?.[type]
 
-    const authRes = await fetch(
-      `https://epsilon.epsiloncloud.org/api/v1/auth?_=${ts()}`,
-      {
-        headers: hdrs
-      }
+    if (!group) return null
+
+    const items = Object.entries(group).map(([id, data]) => ({
+      id,
+      ...data
+    }))
+
+    return (
+      items.find(v => v.q === quality) ||
+      items.find(v => v.q === "auto") ||
+      items[0]
     )
+  }
 
-    const { key } = await authRes.json()
-    const initRes = await fetch(
-      `https://epsilon.epsiloncloud.org/api/v1/init?_=${ts()}`,
-      {
-        headers: {
-          ...hdrs,
-          Authorization: `Bearer ${key}`
-        }
-      }
-    )
+  function findDownloadUrl(data) {
+    if (!data) return null
 
-    const { convertURL } = await initRes.json()
-
-    let result
-    let url = `${convertURL}&v=${videoId}&f=${format}&_=${ts()}`
-
-    while (true) {
-      const res = await fetch(url, {
-        headers: hdrs
-      })
-
-      result = await res.json()
-
-      if (!result.redirect) break
-
-      url = result.redirectURL
+    if (typeof data === "string") {
+      const m = data.match(/https?:\/\/[^\s"'<>]+/i)
+      return m ? m[0] : null
     }
 
-    return {
-      title: result.title,
-      download: result.downloadURL
+    if (typeof data !== "object") return null
+
+    for (const value of Object.values(data)) {
+      const found = findDownloadUrl(value)
+      if (found) return found
     }
+
+    return null
+  }
+
+  async function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms))
   }
 
   app.get("/download/ytmp3", async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, quality = "128kbps" } = req.query
 
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: "Falta parametro ?url="
+          message: "Falta parámetro url"
         })
       }
 
-      const videoId = extractVideoId(url)
+      const api = createClient()
 
-      if (!videoId) {
-        return res.status(400).json({
+      await api.get(`${BASE_URL}/`)
+
+      const analyze = await api.post(
+        `${BASE_URL}/mates/analyzeV2/ajax`,
+        new URLSearchParams({
+          k_query: url,
+          k_page: "home",
+          hl: "en",
+          q_auto: "0"
+        }).toString(),
+        {
+          headers: {
+            "content-type": "application/x-www-form-urlencoded"
+          }
+        }
+      )
+
+      const detail = analyze.data
+
+      if (detail?.status !== "ok") {
+        return res.status(500).json({
           status: false,
-          message: "URL de YouTube inválida"
+          message: "No se pudo analizar el video"
         })
       }
 
-      const result = await ytmp3(videoId)
+      const selected = pickFormat(
+        detail.links,
+        "mp3",
+        quality
+      )
+
+      if (!selected?.k) {
+        return res.status(404).json({
+          status: false,
+          message: "Calidad no disponible",
+          available: compactAvailable(detail.links)
+        })
+      }
+
+      const convert = await api.post(
+        `${BASE_URL}/mates/convertV2/index`,
+        new URLSearchParams({
+          vid: detail.vid,
+          k: selected.k
+        }).toString(),
+        {
+          headers: {
+            "content-type": "application/x-www-form-urlencoded"
+          }
+        }
+      )
+
+      let dl = findDownloadUrl(convert.data)
+
+      if (!dl && convert.data?.b_id) {
+        for (let i = 0; i < 55; i++) {
+          await sleep(1000)
+
+          const poll = await api.post(
+            `${BASE_URL}/mates/convertV2/pool`,
+            new URLSearchParams({
+              b_id: convert.data.b_id
+            }).toString(),
+            {
+              headers: {
+                "content-type": "application/x-www-form-urlencoded"
+              }
+            }
+          )
+
+          dl = findDownloadUrl(poll.data)
+
+          if (dl) break
+        }
+      }
 
       return res.json({
-        status: true,
+        status: !!dl,
         data: {
-          title: result.title,
-          videoId,
-          dl: result.download
+          title: detail.title,
+          videoId: detail.vid,
+          duration: detail.t,
+          quality: selected.q,
+          format: selected.f,
+          size: selected.size,
+          dl,
+          available: compactAvailable(detail.links)
         }
       })
 
@@ -96,5 +189,4 @@ module.exports = function (app) {
       })
     }
   })
-
 }
