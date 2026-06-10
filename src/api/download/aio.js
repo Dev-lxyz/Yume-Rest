@@ -1,102 +1,155 @@
 module.exports = function (app) {
-  const axios = require('axios');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
-  const { promises: fs } = require('fs');
+  const axios = require('axios')
 
-  async function ddownr(url, format = '1080') {
-    try {
-      const downloadResponse = await axios({
-        method: 'GET',
-        url: 'https://p.savenow.to/ajax/download.php',
-        params: {
-          copyright: '0',
-          format: format,
-          url: url,
-          api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
-        },
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-          'Accept': '*/*',
-          'Referer': 'https://ddownr.com/',
-          'Origin': 'https://ddownr.com'
-        }
-      });
-
-      const downloadId = downloadResponse.data.id || downloadResponse.data.download_id;
-      const videoInfo = downloadResponse.data.info;
-
-      if (!downloadId) throw new Error('No download ID received');
-
-      let attempts = 0;
-      const maxAttempts = 30;
-      const pollInterval = 2000;
-
-      while (attempts < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, pollInterval));
-
-        const progressResponse = await axios({
-          method: 'GET',
-          url: `https://p.savenow.to/api/progress`,
-          params: { id: downloadId },
-          headers: downloadResponse.config.headers
-        });
-
-        const data = progressResponse.data;
-
-        if (data.success || data.download_url || data.status === 'finished') {
-          return {
-            title: videoInfo?.title || 'Unknown',
-            thumbnail: videoInfo?.image || '',
-            download_url: data.download_url,
-            alternative_urls: data.alternative_download_urls || []
-          };
-        }
-
-        if (data.error || data.status === 'error') {
-          throw new Error(data.error || 'Failed to process');
-        }
-
-        attempts++;
-      }
-
-      throw new Error('Timeout: operation took too long');
-
-    } catch (error) {
-      throw error;
-    }
+  const config = {
+    apiUrl: 'https://api.vidssave.com/api/contentsite_api/media/parse',
+    websiteUrl: 'https://vidssave.com',
+    domain: 'api-ak.vidssave.com'
   }
 
-  // =====================
-  // ENDPOINT
-  // =====================
+  function randomUA() {
+    const agents = [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
+    ]
+
+    return agents[Math.floor(Math.random() * agents.length)]
+  }
+
+  async function getAuth() {
+    const ua = randomUA()
+
+    const { data: html } = await axios.get(config.websiteUrl, {
+      headers: {
+        'User-Agent': ua
+      },
+      timeout: 30000
+    })
+
+    const patterns = [
+      /auth['":\s]+['"](\d{8}[a-z]{7})['"]/i,
+      /auth\s*=\s*['"](\d{8}[a-z]{7})['"]/i,
+      /['"]auth['"]\s*:\s*['"](\d{8}[a-z]{7})['"]/i,
+      /data-auth=['"](\d{8}[a-z]{7})['"]/i
+    ]
+
+    for (const p of patterns) {
+      const m = html.match(p)
+      if (m?.[1]) return m[1]
+    }
+
+    throw new Error('Auth key not found')
+  }
+
+  async function parse(url) {
+    const auth = await getAuth()
+
+    const params = new URLSearchParams()
+
+    params.append('auth', auth)
+    params.append('domain', config.domain)
+    params.append('origin', 'source')
+    params.append('link', url)
+
+    const { data } = await axios.post(
+      config.apiUrl,
+      params.toString(),
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Origin': config.websiteUrl,
+          'Referer': `${config.websiteUrl}/`,
+          'User-Agent': randomUA()
+        },
+        timeout: 60000
+      }
+    )
+
+    if (data.status !== 1) {
+      throw new Error(
+        data.msg ||
+        data.message ||
+        'Failed parsing media'
+      )
+    }
+
+    return data.data
+  }
+
   app.get('/download/aio', async (req, res) => {
     try {
-      const { url, format = '1080' } = req.query;
+      const { url } = req.query
 
       if (!url) {
         return res.status(400).json({
           status: false,
           error: "Falta parámetro 'url'"
-        });
+        })
       }
 
-      const result = await ddownr(url, format);
+      const data = await parse(url)
+
+      const videos = []
+      const audios = []
+
+      if (Array.isArray(data.media)) {
+        for (const media of data.media) {
+
+          if (
+            media.type === 'video' &&
+            Array.isArray(media.resources)
+          ) {
+            for (const r of media.resources) {
+              if (r.download_url) {
+                videos.push({
+                  quality: r.quality,
+                  format: r.format,
+                  size: r.size,
+                  download_url: r.download_url
+                })
+              }
+            }
+          }
+
+          if (
+            media.type === 'audio' &&
+            Array.isArray(media.resources)
+          ) {
+            for (const r of media.resources) {
+              if (r.download_url) {
+                audios.push({
+                  quality: r.quality,
+                  format: r.format,
+                  size: r.size,
+                  download_url: r.download_url
+                })
+              }
+            }
+          }
+        }
+      }
+
+      videos.sort((a, b) => {
+        return (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0)
+      })
 
       res.json({
         status: true,
-        title: result.title,
-        thumbnail: result.thumbnail,
-        download_url: result.download_url,
-        alternative_urls: result.alternative_urls
-      });
+        title: data.title,
+        thumbnail: data.thumbnail,
+        duration: data.duration,
+        videos,
+        audios
+      })
 
     } catch (err) {
-      console.error('[AIO-DOWNLOAD]', err.message);
+      console.error('[VIDSSAVE]', err.message)
+
       res.status(500).json({
         status: false,
         error: err.message
-      });
+      })
     }
-  });
-};
+  })
+}
