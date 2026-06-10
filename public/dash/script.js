@@ -456,7 +456,9 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .resp-content audio{display:block;width:100%;margin-top:8px;border-radius:var(--r8);}
 
 @media(max-width:1024px){.sidebar{transform:translateX(-100%);}.sidebar.open{transform:none;}.main,.footer{margin-left:0;}}
-@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}}
+@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}
+/* FIX: título largo en música móvil */
+.player-title{font-size:14px;word-break:break-word;}}
 `;
   document.head.appendChild(s);
   const lk=document.createElement('link');lk.rel='stylesheet';
@@ -744,7 +746,7 @@ function buildAdminDbHTML(){
   <thead><tr><th>#</th><th>Path</th><th>Reqs</th><th>Errors</th><th>Avg ms</th><th>Status</th></tr></thead>
   <tbody>${eps.slice(0,20).map(([p,d],i)=>`<tr>
     <td style="color:var(--t3)">${i+1}</td>
-    <td style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--t1);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p)}</td>
+    <td style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--t1);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.split('?')[0])}</td>
     <td class="ok">${fmtN(d.count)}</td>
     <td class="${d.errors>0?'err':'ok'}">${d.errors||0}</td>
     <td style="color:var(--warn)">${d.ms??'—'}</td>
@@ -896,7 +898,6 @@ window.toggleNotifCard=function(i){
  */
 function initPlayer(){
   if(!MUSIC.length)return;
-  // solo crear Audio una vez, no en cada renderAll
   if(!PLAYER.audio){
     PLAYER.audio=new Audio();
     PLAYER.audio.volume=PLAYER.volume;
@@ -905,7 +906,6 @@ function initPlayer(){
     PLAYER.audio.addEventListener('loadedmetadata',updateProgress);
     loadTrack(0,false);
   } else {
-    // si ya existe, solo sincronizar UI
     refreshPlayerUI();
     refreshMusicList();
   }
@@ -958,12 +958,10 @@ window.playerToggle=function(){
   else{PLAYER.audio.play().catch(()=>{});PLAYER.playing=true;}
   refreshPlayerUI();refreshMusicList();
 };
-// Prev: si >3s reinicia, si no va al anterior
 window.playerPrev=function(){
   if(PLAYER.audio&&PLAYER.audio.currentTime>3){PLAYER.audio.currentTime=0;updateProgress();}
   else loadTrack((PLAYER.idx-1+MUSIC.length)%MUSIC.length,PLAYER.playing);
 };
-// Next: siempre autoplay (auto-next desde ended también llama esto)
 window.playerNext=function(auto){
   const nextIdx=(PLAYER.idx+1)%MUSIC.length;
   loadTrack(nextIdx,auto||PLAYER.playing);
@@ -1094,7 +1092,7 @@ function renderAll(){
   <div class="db-top-list">
     ${topEps.map(([p,d],i)=>`<div class="db-top-row">
       <div class="db-top-rank">${i+1}</div>
-      <div class="db-top-path">${esc(p)}</div>
+      <div class="db-top-path">${esc(p.split('?')[0])}</div>
       <span class="db-pill req">${fmtN(d.count)} req</span>
       ${d.errors>0?`<span class="db-pill err">${d.errors} err</span>`:''}
       <span class="db-pill ms">${d.ms??'—'}ms</span>
@@ -1136,7 +1134,7 @@ function renderAll(){
     html+='</div>';
   }
 
-  // Quick access - reemplaza las cat cards del home
+  // Quick access
   html+=`<div class="sec-title">Acceso rápido</div>
 <div class="quick-grid">
   <div class="quick-card" onclick="selectAll()" style="--qc:var(--acc)">
@@ -1175,7 +1173,7 @@ function renderAll(){
   DATA.categories.forEach((cat,ci)=>{html+=buildCatSection(cat,ci);});
   html+='</div>';
 
-  // ALL VIEW — fix: no usar isAll en key para evitar duplicados con forms
+  // ALL VIEW
   html+=`<div id="all-view" style="display:none">
 <div class="sec-head">
   <div class="sec-icon"><i class="fas fa-layer-group"></i></div>
@@ -1207,7 +1205,6 @@ function renderAll(){
 
   startUptime();measureLatency();
   $('nav-home')?.classList.add('active');
-  // hide extra views on initial render
   ['notif-view','music-view'].forEach(id=>{const v=$(id);if(v)v.style.display='none';});
 }
 
@@ -1249,12 +1246,10 @@ function buildCatSection(cat,ci){
 function buildEpBase(ep,ci,ei,isAll,catName){
   const method=(ep.method||'GET').toLowerCase();
   const on=ep.status!==false;
-  // IMPORTANTE: all view usa prefix 'a' para evitar IDs duplicados con cats view
   const prefix=isAll?'a':'';
   const key=prefix+ci+'-'+ei;
   const formId='form-'+(isAll?'all-':'')+ci+'-'+ei;
 
-  // DB info
   const dbEps=DB?.endpoints||{};
   const dbKey=Object.keys(dbEps).find(k=>k===ep.path||k.startsWith(ep.path+'?'));
   const dbData=dbKey?dbEps[dbKey]:null;
