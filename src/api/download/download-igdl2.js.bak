@@ -221,6 +221,7 @@ module.exports = function (app) {
   })
 
 }
+/*
 
 actuliza endpoint puedes agregar 
     "axios-cookiejar-support": "^5.0.0",

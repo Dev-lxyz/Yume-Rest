@@ -226,4 +226,4 @@ module.exports = function (app) {
 actuliza endpoint puedes agregar 
     "axios-cookiejar-support": "^5.0.0",
     "tough-cookie": "^4.1.3",
-    para la cookie y poner headers más agresivos 
+    para la cookie y poner headers más agresivos */
