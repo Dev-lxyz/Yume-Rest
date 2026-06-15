@@ -5,7 +5,7 @@ module.exports = function (app) {
   const API = "https://api.rifkyshre.biz.id"
   const ROUTE = "/scrape/youtube-ytdlp"
 
-  app.get("/youtube", async (req, res) => {
+  app.get("/yt-dlp", async (req, res) => {
 
     try {
 
