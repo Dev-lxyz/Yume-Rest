@@ -194,7 +194,6 @@ module.exports = function (app) {
 
 }
 */
-
 module.exports = function (app) {
 
   const crypto = require('crypto')
@@ -217,7 +216,7 @@ module.exports = function (app) {
     'accept-language': 'en'
   }
 
-  /* ─── cache config ────────────────────────────────────────── */
+  /* ─── cache config ───────────��────────────────────────────── */
   const CACHE_TTL = 86400000 // 1 day
   const searchCache = new Map()
 
@@ -333,16 +332,16 @@ module.exports = function (app) {
   function fmtDate(dateStr) {
     if (!dateStr) return 'Unknown'
     try {
-      const date = new Date(dateStr)
-      return date.getFullYear()
+      return String(dateStr).trim()
     } catch {
       return 'Unknown'
     }
   }
 
   function fmtPopularity(popularity) {
-    if (popularity === null || popularity === undefined) return 0
-    return Math.min(Math.max(parseInt(popularity) || 0, 0), 100)
+    if (popularity === null || popularity === undefined) return '0%'
+    const value = Math.min(Math.max(parseInt(popularity) || 0, 0), 100)
+    return `${value}%`
   }
 
   function parseTrack(d) {
@@ -416,7 +415,7 @@ module.exports = function (app) {
   /* ─── endpoint ────────────────────────────────────────────── */
   app.get('/search/spotify', async (req, res) => {
     try {
-      const { q, limit = 5 } = req.query
+      const { q, limit = 10 } = req.query
 
       if (!q) {
         return res.status(400).json({ status: false, error: "Falta parámetro ?q=" })
@@ -468,3 +467,5 @@ module.exports = function (app) {
     }
   })
 }
+
+
