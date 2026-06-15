@@ -1994,6 +1994,7 @@
             "url": "sᥒᥲᥴk᥎іძᥱ᥆ ᥙrᥣ"
           }
         },
+        
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗶𝗸𝘁𝗼𝗸",
           "desc": "Downloader from TikTok.",
@@ -2002,6 +2003,17 @@
           "status": true,
           "params": {
             "url": "𝗍іk𝗍᥆k ᥙrᥣ"
+          }
+        },
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗶𝗸𝘁𝗼𝗸 𝗩2",
+          "desc": "Downloader from TikTok (titkok.com).",
+          "path": "/download/tiktok",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url..",
+            "type": "Enter type.."
           }
         },
         {
