@@ -1102,7 +1102,7 @@
           "status": true,
           "params": {
             "url": "Enter url...",
-            "language=": "Enter language..."
+            "language": "Enter language..."
           }
         },
         {
