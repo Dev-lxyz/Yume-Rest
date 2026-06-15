@@ -3,9 +3,9 @@ const axios = require("axios")
 module.exports = function (app) {
 
   const API = "https://api.rifkyshre.biz.id"
-  const ROUTE = "/scrape/youtube-ytdlp"
+  const ROUTE = "/scrape/ssyoutube"
 
-  app.get("/yt-dlp", async (req, res) => {
+  app.get("/api/ssyoutube", async (req, res) => {
 
     try {
 
@@ -22,7 +22,7 @@ module.exports = function (app) {
         `${API}${ROUTE}`,
         { url },
         {
-          timeout: 30000,
+          timeout: 60000,
           validateStatus: () => true,
           headers: {
             "Content-Type": "application/json",
