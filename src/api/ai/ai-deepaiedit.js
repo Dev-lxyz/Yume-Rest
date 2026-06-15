@@ -1,7 +1,7 @@
 const { readFile, writeFile } = require("fs/promises")
 const { basename, extname } = require("path")
 const crypto = require("crypto")
-const fetch = global.fetch || require("node-fetch")
+const fetch = require("node-fetch")
 
 module.exports = function (app) {
 

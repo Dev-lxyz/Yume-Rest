@@ -52,6 +52,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗘𝗱𝗶𝘁 𝗗𝗲𝗲𝗽𝗮𝗶",
+          "desc": "Edita una imagen con IA xd",
+          "path": "/ai/deepai-edit",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "img": "Enter imagen url...",
+            "prompt": "Enter prompt..."
+          }
+        },
+        {
           "name": "𝗤𝘄𝗲𝗻 𝗖𝗵𝗮𝘁",
           "desc": "Chat with qwen",
           "path": "/ai/qwen",
