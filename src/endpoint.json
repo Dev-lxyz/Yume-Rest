@@ -644,6 +644,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗠𝘂𝘀𝗹𝗶𝗺𝗮𝗶",
+          "desc": "search from muslimai.io",
+          "path": "/search/muslimai",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "query": "Enter Query...."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗛𝗲𝗻𝘁𝗮𝗶 𝗚𝗶𝗳",
           "desc": "search from hentaigifz .",
           "path": "/search/hentaigifz",

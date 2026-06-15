@@ -20,9 +20,7 @@ module.exports = function (app) {
   }
 
   app.get("/search/muslimai", async (req, res) => {
-
     try {
-
       const { query } = req.query
 
       if (!query) {
