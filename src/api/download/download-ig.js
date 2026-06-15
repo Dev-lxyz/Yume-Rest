@@ -12,7 +12,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: "Falta ?url="
+          message: "Falta el parametro ?url="
         })
       }
 

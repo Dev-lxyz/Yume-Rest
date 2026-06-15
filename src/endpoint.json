@@ -1921,7 +1921,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗩3",
           "desc": "Downloader from Instagram.",
-          "path": "/download/Instagram",
+          "path": "/download/instagram",
           "method": "GET",
           "status": true,
           "params": {
