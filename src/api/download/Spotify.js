@@ -52,7 +52,7 @@ module.exports = function (app) {
   }
 
   // DESCARGA + GUARDA EN /files
-  app.get("/download/spotify", async (req, res) => {
+  app.get("/download/spotify/v3", async (req, res) => {
     try {
       const { url } = req.query
       if (!url) {
