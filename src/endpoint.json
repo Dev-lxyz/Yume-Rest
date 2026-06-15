@@ -2048,7 +2048,7 @@
         },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗩3",
-          "desc": "Downloader from Spotify V3.",
+          "desc": "Downloader from Spotify (convertídor oficial de Nexus Light.",
           "path": "/download/spotify/v3",
           "method": "GET",
           "status": true,
