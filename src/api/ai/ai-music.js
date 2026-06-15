@@ -106,7 +106,7 @@ module.exports = function (app) {
       if (!prompt && !title && !lyrics) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?prompt= (o ?title= / ?lyrics= para modo personalizado)'
+          error: 'Falta parametro ?prompt= (o ?title= / ?lyrics= para modo personalizado), router: /ai/music/styles'
         })
       }
 

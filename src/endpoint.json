@@ -52,6 +52,21 @@
       "status": true,
       "items": [
         {
+          "name": "𝗠𝘂𝘀𝗶𝗰 𝗜𝗔",
+          "desc": "Genera música ectt..",
+          "path": "/ai/music",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter prompt...",
+            "styles": "Enter style...",
+            "title": "Enter titlte...",
+            "lyrics": "Enter lyrics...",
+            "mv": "Enter mv...",
+            "supplier": "Enter supplier"
+          }
+        },
+        {
           "name": "𝗖𝗵𝗮𝘁 𝗜𝗔",
           "desc": "Chat with chatgpt, Abla con diferentes IA's.",
           "path": "/ai/chat",
