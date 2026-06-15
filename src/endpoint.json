@@ -1726,6 +1726,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗮𝘃𝗲𝗳𝗿𝗼𝗺 𝗠𝗲𝗱𝗶𝗮",
+          "desc": "Downloader from savefrom.net",
+          "path": "/download/savefrom",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url..."
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗧𝗖𝗼𝗻𝘃𝗲𝗿𝘁",
           "desc": "Downloader from YouTube source : ytconvert.org/.",
           "path": "/download/ytconvert",
