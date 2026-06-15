@@ -84,7 +84,7 @@ module.exports = function (app) {
         data: {
           title: result.title,
           artist: result.artist,
-          cover: result.cover,
+         // cover: result.cover,
           id: id,
           dl: `${req.protocol}://${req.get("host")}/files/${id}`
         }
