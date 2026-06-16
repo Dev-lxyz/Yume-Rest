@@ -52,9 +52,9 @@
       "status": true,
       "items": [
         {
-          "name": "𝗖𝗮𝗶𝗹𝗮 𝗖𝗵𝗮𝘁",
-          "desc": "Chat with caila",
-          "path": "/ai/caila",
+          "name": "𝗖𝗹𝗮𝗶𝗹𝗮 𝗖𝗵𝗮𝘁",
+          "desc": "Chat with claila",
+          "path": "/ai/claila",
           "method": "GET",
           "status": true,
           "params": {
