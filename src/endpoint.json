@@ -1777,6 +1777,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗻𝗮𝗽𝘀𝗮𝘃𝗲",
+          "desc": "Downloader from snapsave.app",
+          "path": "/download/snapsave",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url...",
+            "type": "Enter type : instagram, facebook"
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗮𝘃𝗲𝗳𝗿𝗼𝗺 𝗠𝗲𝗱𝗶𝗮",
           "desc": "Downloader from savefrom.net",
           "path": "/download/savefrom",
