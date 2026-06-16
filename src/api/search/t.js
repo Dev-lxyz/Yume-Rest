@@ -95,7 +95,7 @@ module.exports = function (app) {
     return json
   }
 
-  // Endpoint debug: devuelve el JSON COMPLETO y crudo que da Spotify, sin filtrar ni mapear nada
+  // Endpoint debug: devuelve el 
   app.get('/debug/spotify-raw', async (req, res) => {
     try {
       const { q, query, limit } = req.query
