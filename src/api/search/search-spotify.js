@@ -278,104 +278,51 @@ module.exports = function (app) {
 
 
 
-  function parseTrack(d){
+  function parseTrack(d) {
+  if (!d) return null
 
-    if(!d)
-      return null
+  const sources = d.albumOfTrack?.coverArt?.sources || []
 
+  const thumb = sources.reduce(
+    (a, b) => ((b.width || 0) > (a.width || 0) ? b : a),
+    sources[0] || {}
+  ).url || null
 
-    const sources =
-    d.albumOfTrack?.coverArt?.sources || []
+  const id = (d.uri || "").split(":")[2] || null
 
+  return {
+    id,
 
-
-    const thumb =
-    sources.reduce(
-      (a,b)=>
-      (b.width || 0) >
-      (a.width || 0)
-      ? b
-      : a,
-      sources[0] || {}
-    ).url || null
-
-
-
-    const id =
-    (d.uri || "").split(":")[2] || null
-
-
-
-    return {
-
-      id,
-
-
-      title:
-      d.name || null,
-
-
-      artist:
-      (d.artists?.items || [])
-      .map(a=>a.profile?.name)
+    artist: (d.artists?.items || [])
+      .map(a => a.profile?.name)
       .filter(Boolean)
       .join(", "),
 
+    title: d.name || null,
 
+    album: d.albumOfTrack?.name || null,
 
-      album:
-      d.albumOfTrack?.name || null,
+    releaseDate: d.albumOfTrack?.date || null,
 
+    popularity: d.popularity ?? null,
 
+    plays: d.playcount ?? null,
 
-      releaseDate:
-      d.albumOfTrack?.date || null,
+    duration: fmtDuration(
+      d.duration?.totalMilliseconds || 0
+    ),
 
+    durationMs: d.duration?.totalMilliseconds || 0,
 
+    explicit: d.contentRating?.label === "EXPLICIT",
 
-      popularity:
-      d.popularity ?? null,
+    thumb,
 
-
-
-      plays:
-      d.playcount ?? null,
-
-
-
-      duration:
-      fmtDuration(
-        d.duration?.totalMilliseconds
-      ),
-
-
-
-      durationMs:
-      d.duration?.totalMilliseconds || 0,
-
-
-
-      explicit:
-      d.contentRating?.label === "EXPLICIT",
-
-
-
-      thumb,
-
-
-
-      url:
-      id
-      ?
-      `https://open.spotify.com/track/${id}`
-      :
-      null
-
-    }
-
+    url: id
+      ? `https://open.spotify.com/track/${id}`
+      : null
   }
-
-
+}
 
 
   async function getPreview(id){
