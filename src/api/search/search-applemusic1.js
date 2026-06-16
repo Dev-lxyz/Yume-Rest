@@ -112,7 +112,7 @@ function formatDate(dateStr) {
 }
 module.exports = function(app) {
 
-    app.get('/search/applemusic/v3', async (req, res) => {
+    app.get('/search/applemusic/v2', async (req, res) => {
         const { q, region = 'id', type = 'all', limit = 15 } = req.query;
 
         if (!q) {
