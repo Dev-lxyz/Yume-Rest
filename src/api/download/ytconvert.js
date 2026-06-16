@@ -38,9 +38,11 @@ module.exports = function (app) {
 
     const body = {
       url,
-      format,
-      quality: cleanQuality,
-      type: isAudio ? 'audio' : 'video',
+      output: {
+        type: isAudio ? 'audio' : 'video',
+        format,
+        quality: cleanQuality,
+      },
     }
 
     try {
