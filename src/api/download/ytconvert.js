@@ -55,14 +55,23 @@ module.exports = function (app) {
 
     } catch (err) {
       if (err.response) {
-        // Esto es lo que realmente te dice POR QUÉ da 400
-        const apiMsg =
-          err.response.data?.message ||
-          err.response.data?.error ||
-          JSON.stringify(err.response.data)
+        // Log completo en consola del server (revisa la terminal/PM2 logs)
+        console.error('[ytconvert] Body enviado:', JSON.stringify(body))
+        console.error('[ytconvert] Status:', err.response.status)
+        console.error('[ytconvert] Respuesta API:', JSON.stringify(err.response.data, null, 2))
+
+        let apiMsg = err.response.data
+        if (apiMsg && typeof apiMsg === 'object') {
+          apiMsg =
+            apiMsg.message ||
+            apiMsg.error ||
+            apiMsg.errors ||
+            apiMsg.detail ||
+            JSON.stringify(apiMsg)
+        }
 
         throw new Error(
-          `API externa respondió ${err.response.status}: ${apiMsg}`
+          `API externa respondió ${err.response.status}: ${apiMsg} | body enviado: ${JSON.stringify(body)}`
         )
       }
       throw err
