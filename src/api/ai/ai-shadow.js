@@ -135,8 +135,8 @@ Responde siempre en el idioma del usuario. Mantén el personaje en todo momento.
     }
   }
 
-  // GET /ai/hadow?text=hola&sessionId=...
-  app.get('/ai/hadow', async (req, res) => {
+  // GET /ai/shadow?text=hola&sessionId=...
+  app.get('/ai/shadow', async (req, res) => {
     try {
       const { text, prompt, sessionId } = req.query
       const input = text || prompt
@@ -144,7 +144,7 @@ Responde siempre en el idioma del usuario. Mantén el personaje en todo momento.
       if (!input)
         return res.status(400).json({
           status: false,
-          error: 'Falta ?text=',
+          error: 'Falta el parametro ?text=',
         })
 
       const result = await shadowChat(input, sessionId)
