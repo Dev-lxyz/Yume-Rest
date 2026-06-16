@@ -1,239 +1,236 @@
-
-const axios = require('axios');
-const { extractId, getInfo, submit, poll, run } = require('../../lib/y.js');
-
-const BASE = 'https://ytdl.y2mp3.co/api';
-const H = {
-  'Accept': 'application/json',
-  'Content-Type': 'application/json',
-  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
-  'Referer': 'https://ytconvert.org/',
-};
-
-// ==================== VALIDACIONES ====================
-function validateURL(url) {
-  try {
-    extractId(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function validateFormat(format) {
-  return ['mp4', 'mp3'].includes(format?.toLowerCase());
-}
-
-function validateQuality(format, quality) {
-  const qualities = {
-    mp4: ['360p', '480p', '720p', '1080p', '1440p', '2160p'],
-    mp3: ['128', '192', '256', '320']
-  };
-  return qualities[format]?.includes(quality) || false;
-}
-
-// ==================== ENDPOINT PRINCIPAL ====================
 module.exports = function (app) {
+  const BASE = 'https://ytdl.y2mp3.co/api'
 
-  // 📥 DESCARGAR VIDEO/AUDIO
-  app.get('/ytconvert', async (req, res) => {
-    try {
-      const { url, type = 'mp4', q } = req.query;
+  const HEADERS = {
+    'Accept': 'application/json',
+    'Content-Type': 'application/json',
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
+    'Referer': 'https://ytconvert.org/'
+  }
 
-      // Validar URL
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          error: 'Parámetro requerido: ?url=',
-          example: '/ytconvert?url=https://youtu.be/xxx&type=mp4&q=720p'
-        });
-      }
+  const VIDEO_QUALITIES = [
+    '360p',
+    '480p',
+    '720p',
+    '1080p',
+    '1440p',
+    '2160p'
+  ]
 
-      if (!validateURL(url)) {
-        return res.status(400).json({
-          status: false,
-          error: 'URL de YouTube inválida'
-        });
-      }
+  const AUDIO_QUALITIES = [
+    '128',
+    '192',
+    '256',
+    '320'
+  ]
 
-      // Validar formato
-      const format = type.toLowerCase();
-      if (!validateFormat(format)) {
-        return res.status(400).json({
-          status: false,
-          error: 'Formato inválido',
-          available: ['mp4', 'mp3']
-        });
-      }
+  async function getInfo(url) {
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
+    )
 
-      // Validar calidad (opcional)
-      const quality = q || (format === 'mp3' ? '320' : '720p');
-      if (q && !validateQuality(format, quality)) {
-        return res.status(400).json({
-          status: false,
-          error: 'Calidad no disponible',
-          available: {
-            mp4: ['360p', '480p', '720p', '1080p', '1440p', '2160p'],
-            mp3: ['128', '192', '256', '320']
+    if (!res.ok) {
+      throw new Error(`oEmbed ${res.status}`)
+    }
+
+    const data = await res.json()
+
+    return {
+      title: data.title,
+      author: data.author_name,
+      thumbnail: data.thumbnail_url
+    }
+  }
+
+  async function createJob(url, type, format, quality) {
+    const res = await fetch(
+      `${BASE}/v2/download`,
+      {
+        method: 'POST',
+        headers: HEADERS,
+        body: JSON.stringify({
+          url,
+          output: {
+            type,
+            format,
+            quality
           }
-        });
+        })
+      }
+    )
+
+    if (!res.ok) {
+      throw new Error(`Submit ${res.status}`)
+    }
+
+    const data = await res.json()
+
+    if (!data.statusUrl) {
+      throw new Error('No statusUrl')
+    }
+
+    return data
+  }
+
+  async function waitDownload(statusUrl) {
+    const timeout = Date.now() + 120000
+
+    while (Date.now() < timeout) {
+      const res = await fetch(statusUrl, {
+        headers: HEADERS
+      })
+
+      if (!res.ok) {
+        throw new Error(`Poll ${res.status}`)
       }
 
-      // Ejecutar descarga
-      const result = await run(url, format, quality);
+      const data = await res.json()
 
-      return res.json({
-        status: true,
-        data: result,
-        timestamp: new Date().toISOString()
-      });
+      if (data.status === 'completed') {
+        return data
+      }
 
-    } catch (err) {
-      return res.status(500).json({
-        status: false,
-        error: 'Error al procesar descarga',
-        detail: err.message
-      });
+      if (
+        data.status === 'failed' ||
+        data.status === 'error'
+      ) {
+        throw new Error(`Job ${data.status}`)
+      }
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 3000)
+      )
     }
-  });
 
-  // 🎬 DESCARGAR MP4 DIRECTO
-  app.get('/ytconvert/mp4', async (req, res) => {
+    throw new Error('Timeout')
+  }
+
+  async function ytConvert(url, format = 'mp4', quality) {
+    const isAudio = format === 'mp3'
+
+    const type = isAudio
+      ? 'audio'
+      : 'video'
+
+    const defaultQuality = isAudio
+      ? '320'
+      : '2160p'
+
+    const selectedQuality =
+      quality || defaultQuality
+
+    const [info, job] = await Promise.all([
+      getInfo(url),
+      createJob(
+        url,
+        type,
+        format,
+        selectedQuality
+      )
+    ])
+
+    const result =
+      await waitDownload(job.statusUrl)
+
+    return {
+      title: info.title,
+      author: info.author,
+      thumbnail: info.thumbnail,
+
+      format,
+
+      requestedQuality:
+        selectedQuality,
+
+      selectedQuality:
+        job.selectedQuality ||
+        result.selectedQuality,
+
+      duration:
+        result.duration || null,
+
+      download:
+        result.downloadUrl,
+
+      qualityChanged:
+        job.qualityChanged || false,
+
+      qualityChangeReason:
+        job.qualityChangeReason || null
+    }
+  }
+
+  app.get('/download/ytconvert', async (req, res) => {
     try {
-      const { url, q = '720p' } = req.query;
+      const {
+        url,
+        format = 'mp4',
+        quality
+      } = req.query
 
       if (!url) {
-        return res.status(400).json({
+        return res.json({
           status: false,
-          error: 'Parámetro requerido: ?url='
-        });
+          error: 'Falta parametro ?url='
+        })
       }
 
-      if (!validateURL(url)) {
-        return res.status(400).json({
+      if (
+        !['mp4', 'mp3']
+          .includes(format)
+      ) {
+        return res.json({
           status: false,
-          error: 'URL inválida'
-        });
+          error:
+            'Format válido: mp4 | mp3'
+        })
       }
 
-      if (!validateQuality('mp4', q)) {
-        return res.status(400).json({
+      if (
+        format === 'mp4' &&
+        quality &&
+        !VIDEO_QUALITIES.includes(quality)
+      ) {
+        return res.json({
           status: false,
-          error: 'Calidad MP4 no disponible',
-          available: ['360p', '480p', '720p', '1080p', '1440p', '2160p']
-        });
+          error:
+            'Calidades MP4: 360p, 480p, 720p, 1080p, 1440p, 2160p'
+        })
       }
 
-      const result = await run(url, 'mp4', q);
+      if (
+        format === 'mp3' &&
+        quality &&
+        !AUDIO_QUALITIES.includes(quality)
+      ) {
+        return res.json({
+          status: false,
+          error:
+            'Calidades MP3: 128, 192, 256, 320'
+        })
+      }
 
-      return res.json({
+      const result =
+        await ytConvert(
+          url,
+          format,
+          quality
+        )
+
+      res.json({
         status: true,
-        data: result,
-        timestamp: new Date().toISOString()
-      });
+        data: result
+      })
 
     } catch (err) {
-      return res.status(500).json({
+
+      res.json({
         status: false,
-        error: err.message
-      });
+        error:
+          err.message
+      })
+
     }
-  });
+  })
 
-  // 🎵 DESCARGAR MP3 DIRECTO
-  app.get('/ytconvert/mp3', async (req, res) => {
-    try {
-      const { url, q = '320' } = req.query;
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          error: 'Parámetro requerido: ?url='
-        });
-      }
-
-      if (!validateURL(url)) {
-        return res.status(400).json({
-          status: false,
-          error: 'URL inválida'
-        });
-      }
-
-      if (!validateQuality('mp3', q)) {
-        return res.status(400).json({
-          status: false,
-          error: 'Calidad MP3 no disponible',
-          available: ['128', '192', '256', '320']
-        });
-      }
-
-      const result = await run(url, 'mp3', q);
-
-      return res.json({
-        status: true,
-        data: result,
-        timestamp: new Date().toISOString()
-      });
-
-    } catch (err) {
-      return res.status(500).json({
-        status: false,
-        error: err.message
-      });
-    }
-  });
-
-  // 📋 OBTENER INFORMACIÓN
-  app.get('/ytconvert/info', async (req, res) => {
-    try {
-      const { url } = req.query;
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          error: 'Parámetro requerido: ?url='
-        });
-      }
-
-      if (!validateURL(url)) {
-        return res.status(400).json({
-          status: false,
-          error: 'URL inválida'
-        });
-      }
-
-      const info = await getInfo(url);
-
-      return res.json({
-        status: true,
-        data: info,
-        timestamp: new Date().toISOString()
-      });
-
-    } catch (err) {
-      return res.status(500).json({
-        status: false,
-        error: err.message
-      });
-    }
-  });
-
-  // 📊 FORMATOS DISPONIBLES
-  app.get('/ytconvert/formats', (req, res) => {
-    return res.json({
-      status: true,
-      data: {
-        mp4: {
-          description: 'Video',
-          qualities: ['360p', '480p', '720p', '1080p', '1440p', '2160p']
-        },
-        mp3: {
-          description: 'Audio',
-          qualities: ['128', '192', '256', '320']
-        }
-      },
-      timestamp: new Date().toISOString()
-    });
-  });
-
-};
+}
