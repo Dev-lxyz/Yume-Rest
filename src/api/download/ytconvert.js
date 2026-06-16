@@ -67,7 +67,12 @@ module.exports = function (app) {
             apiMsg.error ||
             apiMsg.errors ||
             apiMsg.detail ||
-            JSON.stringify(apiMsg)
+            apiMsg
+        }
+
+        // Si después de extraer sigue siendo objeto/array, stringify de verdad
+        if (apiMsg && typeof apiMsg === 'object') {
+          apiMsg = JSON.stringify(apiMsg)
         }
 
         throw new Error(
