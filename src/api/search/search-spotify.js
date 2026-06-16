@@ -6,215 +6,678 @@ module.exports = function (app) {
   const SECRET = "376136387538459893883312310911992847112448894410210511297108"
   const TOTP_VERSION = 61
   const APP_VERSION = "1.2.92.50.g97692e81"
+
   const FALLBACK_HASHES = [
     "eff59fa0a3d026b88b56fddbcf4bdfa16a186b8175a5c1a358c072e053c2e5b0",
     "21b3fe49546912ba782db5c47e9ef5a7dbd20329520ba0c7d0fcfadee671d24e"
   ]
 
-  const base = { referer: "https://open.spotify.com/", origin: "https://open.spotify.com", "user-agent": UA, "accept-language": "en" }
-  const session = { token: null, clientToken: null, expires: 0 }
+  const base = {
+    referer: "https://open.spotify.com/",
+    origin: "https://open.spotify.com",
+    "user-agent": UA,
+    "accept-language": "en"
+  }
+
+  const session = {
+    token: null,
+    clientToken: null,
+    expires: 0
+  }
+
   let discoveredHash = null
 
-  // Cache simple en memoria: term+limit -> { data, expiresAt }
-  const CACHE_TTL_MS = 60 * 60 * 1000 // 1 hora
+  const CACHE_TTL_MS = 60 * 60 * 1000
   const cache = new Map()
+
 
   function cacheGet(key) {
     const hit = cache.get(key)
+
     if (!hit) return null
+
     if (Date.now() > hit.expiresAt) {
       cache.delete(key)
       return null
     }
+
     return hit.data
   }
 
+
   function cacheSet(key, data) {
-    cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS })
+    cache.set(key, {
+      data,
+      expiresAt: Date.now() + CACHE_TTL_MS
+    })
   }
+
 
   function totp(tsms) {
+
     const counter = Math.floor((tsms / 1000) / 30)
+
     const buf = Buffer.alloc(8)
+
     buf.writeBigInt64BE(BigInt(counter))
-    const digest = crypto.createHmac("sha1", Buffer.from(SECRET, "utf8")).update(buf).digest()
-    const offset = digest[digest.length - 1] & 0xf
-    return ((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).toString().padStart(6, "0")
+
+    const digest = crypto
+      .createHmac("sha1", Buffer.from(SECRET))
+      .update(buf)
+      .digest()
+
+    const offset = digest[digest.length - 1] & 15
+
+    return (
+      (digest.readUInt32BE(offset) & 0x7fffffff) % 1000000
+    )
+      .toString()
+      .padStart(6, "0")
   }
+
 
   async function getAuth(force) {
-    if (!force && session.token && Date.now() < session.expires - 60000) return session
+
+    if (!force && session.token && Date.now() < session.expires - 60000)
+      return session
+
+
     const now = Date.now()
-    const params = new URLSearchParams({ reason: "init", productType: "web-player", totp: totp(now), totpServer: totp(now), totpVer: String(TOTP_VERSION) })
-    const token = await (await fetch(`https://open.spotify.com/api/token?${params}`, { headers: base })).json()
-    if (!token?.accessToken) throw new Error("token request failed")
-    const client = await (await fetch("https://clienttoken.spotify.com/v1/clienttoken", {
-      method: "POST",
-      headers: { ...base, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ client_data: { client_version: APP_VERSION, client_id: token.clientId, js_sdk_data: { device_brand: "unknown", device_model: "unknown", os: "windows", os_version: "NT 10.0", device_id: crypto.randomUUID(), device_type: "computer" } } })
-    })).json()
-    if (!client?.granted_token?.token) throw new Error("client token request failed")
+
+
+    const params = new URLSearchParams({
+      reason: "init",
+      productType: "web-player",
+      totp: totp(now),
+      totpServer: totp(now),
+      totpVer: String(TOTP_VERSION)
+    })
+
+
+    const token = await (
+      await fetch(
+        `https://open.spotify.com/api/token?${params}`,
+        { headers: base }
+      )
+    ).json()
+
+
+    if (!token?.accessToken)
+      throw Error("token failed")
+
+
+
+    const client = await (
+      await fetch(
+        "https://clienttoken.spotify.com/v1/clienttoken",
+        {
+          method: "POST",
+          headers: {
+            ...base,
+            "content-type": "application/json"
+          },
+
+          body: JSON.stringify({
+            client_data: {
+              client_version: APP_VERSION,
+              client_id: token.clientId,
+
+              js_sdk_data: {
+                device_brand: "unknown",
+                device_model: "unknown",
+                os: "windows",
+                os_version: "NT 10.0",
+                device_id: crypto.randomUUID(),
+                device_type: "computer"
+              }
+            }
+          })
+        }
+      )
+    ).json()
+
+
+
     session.token = token.accessToken
-    session.clientToken = client.granted_token.token
-    session.expires = token.accessTokenExpirationTimestampMs || (now + 3000000)
+
+    session.clientToken =
+      client.granted_token.token
+
+
+    session.expires =
+      token.accessTokenExpirationTimestampMs ||
+      now + 3000000
+
+
     return session
+
   }
+
+
 
   async function discoverHash() {
-    if (discoveredHash !== null) return discoveredHash || null
+
+    if (discoveredHash !== null)
+      return discoveredHash || null
+
+
     discoveredHash = ""
+
+
     try {
-      const html = await (await fetch("https://open.spotify.com/", { headers: { "user-agent": UA } })).text()
-      const mainUrl = (html.match(/https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/web-player\.[0-9a-f]+\.js/) || [])[0]
-      if (!mainUrl) return null
-      const mainJs = await (await fetch(mainUrl, { headers: { "user-agent": UA, referer: "https://open.spotify.com/" } })).text()
-      const candidates = [...new Set([...mainJs.matchAll(/https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[\w.\-]*search[\w.\-]*\.js/g)].map(x => x[0]))]
-      for (const url of candidates) {
-        const chunkJs = await (await fetch(url, { headers: { "user-agent": UA, referer: "https://open.spotify.com/" } })).text()
-        const hash = (chunkJs.match(/"searchDesktop","query","([a-f0-9]{64})"/) || [])[1]
-        if (hash) { discoveredHash = hash; break }
+
+      const html = await (
+        await fetch(
+          "https://open.spotify.com/",
+          {
+            headers:{
+              "user-agent":UA
+            }
+          }
+        )
+      ).text()
+
+
+
+      const mainUrl =
+      (
+        html.match(
+          /https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/web-player\.[0-9a-f]+\.js/
+        )
+        || []
+      )[0]
+
+
+
+      if (!mainUrl)
+        return null
+
+
+
+      const js = await (
+        await fetch(
+          mainUrl,
+          {
+            headers:{
+              "user-agent":UA
+            }
+          }
+        )
+      ).text()
+
+
+
+      const chunks =
+      [
+        ...js.matchAll(
+          /https:\/\/open\.spotifycdn\.com\/cdn\/build\/web-player\/[\w.\-]*search[\w.\-]*\.js/g
+        )
+      ]
+      .map(x=>x[0])
+
+
+
+      for(const url of chunks){
+
+        const txt =
+        await (
+          await fetch(url)
+        ).text()
+
+
+
+        const hash =
+        (
+          txt.match(
+            /"searchDesktop","query","([a-f0-9]{64})"/
+          )
+          || []
+        )[1]
+
+
+
+        if(hash){
+
+          discoveredHash = hash
+          break
+
+        }
+
       }
+
+
+
     } catch {
+
       discoveredHash = ""
+
     }
+
+
     return discoveredHash || null
+
   }
 
-  function fmtDuration(ms) {
-    const total = Math.floor((ms || 0) / 1000)
-    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0")
+
+
+  function fmtDuration(ms){
+
+    const s =
+    Math.floor((ms || 0) / 1000)
+
+    return (
+      Math.floor(s / 60)
+      +
+      ":"
+      +
+      String(s % 60).padStart(2,"0")
+    )
+
   }
 
-  function parseTrack(d) {
-    if (!d) return null
-    const sources = d.albumOfTrack?.coverArt?.sources || []
-    const thumb = sources.reduce((a, b) => ((b.width || 0) > (a.width || 0) ? b : a), sources[0] || {}).url || null
-    const id = (d.uri || "").split(":")[2] || null
+
+
+
+  function parseTrack(d){
+
+    if(!d)
+      return null
+
+
+    const sources =
+    d.albumOfTrack?.coverArt?.sources || []
+
+
+
+    const thumb =
+    sources.reduce(
+      (a,b)=>
+      (b.width || 0) >
+      (a.width || 0)
+      ? b
+      : a,
+      sources[0] || {}
+    ).url || null
+
+
+
+    const id =
+    (d.uri || "").split(":")[2] || null
+
+
+
     return {
+
       id,
-      artist: (d.artists?.items || []).map(a => a.profile?.name).filter(Boolean).join(", "),
-      title: d.name || null,
-      album: d.albumOfTrack?.name || null,
-      duration: fmtDuration(d.duration?.totalMilliseconds || 0),
-      explicit: d.contentRating?.label === "EXPLICIT",
+
+
+      title:
+      d.name || null,
+
+
+      artist:
+      (d.artists?.items || [])
+      .map(a=>a.profile?.name)
+      .filter(Boolean)
+      .join(", "),
+
+
+
+      album:
+      d.albumOfTrack?.name || null,
+
+
+
+      releaseDate:
+      d.albumOfTrack?.date || null,
+
+
+
+      popularity:
+      d.popularity ?? null,
+
+
+
+      plays:
+      d.playcount ?? null,
+
+
+
+      duration:
+      fmtDuration(
+        d.duration?.totalMilliseconds
+      ),
+
+
+
+      durationMs:
+      d.duration?.totalMilliseconds || 0,
+
+
+
+      explicit:
+      d.contentRating?.label === "EXPLICIT",
+
+
+
       thumb,
-      url: id ? `https://open.spotify.com/track/${id}` : null
+
+
+
+      url:
+      id
+      ?
+      `https://open.spotify.com/track/${id}`
+      :
+      null
+
     }
+
   }
 
-  async function getPreview(id) {
-    if (!id) return null
-    try {
-      const html = await (await fetch(`https://open.spotify.com/embed/track/${id}`, { headers: { "user-agent": UA } })).text()
-      const nd = html.match(/<script id="__NEXT_DATA__" type="application\/json">([^]*?)<\/script>/)
-      if (nd) return JSON.parse(nd[1])?.props?.pageProps?.state?.data?.entity?.audioPreview?.url || null
-      return (html.match(/https:\/\/p\.scdn\.co\/mp3-preview\/[a-zA-Z0-9]+/) || [])[0] || null
-    } catch {
+
+
+
+  async function getPreview(id){
+
+    try{
+
+      const html =
+      await (
+        await fetch(
+          `https://open.spotify.com/embed/track/${id}`,
+          {
+            headers:{
+              "user-agent":UA
+            }
+          }
+        )
+      ).text()
+
+
+
+      return (
+        html.match(
+          /https:\/\/p\.scdn\.co\/mp3-preview\/[a-zA-Z0-9]+/
+        )
+        ||
+        []
+      )[0] || null
+
+
+
+    }catch{
+
       return null
+
     }
+
   }
 
-  async function runQuery(term, hash, limit, auth) {
-    const params = new URLSearchParams({
-      operationName: "searchDesktop",
-      variables: JSON.stringify({ searchTerm: term, offset: 0, limit, numberOfTopResults: 1, includeAudiobooks: false }),
-      extensions: JSON.stringify({ persistedQuery: { version: 1, sha256Hash: hash } })
-    })
-    const res = await fetch(`https://api-partner.spotify.com/pathfinder/v1/query?${params}`, {
-      headers: { ...base, accept: "application/json", "app-platform": "WebPlayer", authorization: `Bearer ${auth.token}`, "client-token": auth.clientToken, "spotify-app-version": APP_VERSION }
-    })
-    return res
-  }
 
-  async function searchData(term, limit) {
-    let auth = await getAuth(false)
-    const tryHashes = async (hashes) => {
-      for (const hash of hashes) {
-        if (!hash) continue
-        let res = await runQuery(term, hash, limit, auth)
-        if (res.status === 401) { auth = await getAuth(true); res = await runQuery(term, hash, limit, auth) }
-        const json = await res.json().catch(() => null)
-        if (json?.data?.searchV2) return json.data.searchV2
+
+
+
+  async function runQuery(term,hash,limit,auth){
+
+
+    const params =
+    new URLSearchParams({
+
+      operationName:"searchDesktop",
+
+
+      variables:
+      JSON.stringify({
+        searchTerm:term,
+        offset:0,
+        limit,
+        numberOfTopResults:1,
+        includeAudiobooks:false
+      }),
+
+
+
+      extensions:
+      JSON.stringify({
+        persistedQuery:{
+          version:1,
+          sha256Hash:hash
+        }
+      })
+
+    })
+
+
+
+    return fetch(
+      `https://api-partner.spotify.com/pathfinder/v1/query?${params}`,
+      {
+
+        headers:{
+          ...base,
+          accept:"application/json",
+          authorization:`Bearer ${auth.token}`,
+          "client-token":auth.clientToken,
+          "spotify-app-version":APP_VERSION
+        }
+
       }
-      return null
-    }
-    const primary = discoveredHash ? [discoveredHash, ...FALLBACK_HASHES] : FALLBACK_HASHES
-    let data = await tryHashes(primary)
-    if (!data) {
-      const fresh = await discoverHash()
-      if (fresh && !primary.includes(fresh)) data = await tryHashes([fresh])
-    }
-    return data
+    )
+
   }
 
-  async function spotifySearch(searchTerm, limit) {
-    const term = String(searchTerm || "").trim()
-    if (!term) return []
-    try {
-      const data = await searchData(term, limit)
-      if (!data) return []
-      const items = (data.tracksV2?.items || []).map(i => parseTrack(i.item?.data)).filter(Boolean).slice(0, limit)
 
-      // Previews en paralelo: con limit bajo (ej. 1) esto resuelve casi instantaneo
-      const previews = await Promise.all(items.map(t => getPreview(t.id)))
 
-      return items.map((t, i) => ({
-        id: t.id,
-        title: t.title,
-        artist: t.artist,
-        album: t.album,
-        duration: t.duration,
-        explicit: t.explicit,
-        link: t.url,
-        thumbnail: t.thumb,
-        preview: previews[i]
-      }))
-    } catch {
+
+  async function searchData(term,limit){
+
+
+    let auth =
+    await getAuth(false)
+
+
+
+    for(const hash of FALLBACK_HASHES){
+
+
+      let res =
+      await runQuery(
+        term,
+        hash,
+        limit,
+        auth
+      )
+
+
+      if(res.status===401){
+
+        auth =
+        await getAuth(true)
+
+
+        res =
+        await runQuery(
+          term,
+          hash,
+          limit,
+          auth
+        )
+
+      }
+
+
+
+      const json =
+      await res.json()
+      .catch(()=>null)
+
+
+
+      if(json?.data?.searchV2)
+        return json.data.searchV2
+
+
+    }
+
+
+
+    return null
+
+  }
+
+
+
+
+  async function spotifySearch(term,limit){
+
+
+    const data =
+    await searchData(term,limit)
+
+
+
+    if(!data)
       return []
-    }
+
+
+
+    const tracks =
+    (data.tracksV2?.items || [])
+    .map(x=>parseTrack(x.item?.data))
+    .filter(Boolean)
+
+
+
+    const previews =
+    await Promise.all(
+      tracks.map(x=>getPreview(x.id))
+    )
+
+
+
+    return tracks.map((t,i)=>({
+
+
+      ...t,
+
+      link:t.url,
+
+      thumbnail:t.thumb,
+
+      preview:previews[i]
+
+
+    }))
+
+
   }
 
-  app.get('/search/spotify', async (req, res) => {
-    try {
-      const { q, query, limit } = req.query
-      const term = q || query
 
-      if (!term) {
-        return res.json({
-          status: false,
-          error: "Falta parametro ?q="
+
+
+  app.get(
+    "/search/spotify",
+    async(req,res)=>{
+
+
+      try{
+
+
+        const term =
+        req.query.q ||
+        req.query.query
+
+
+
+        if(!term)
+          return res.json({
+            status:false,
+            error:"Falta parametro ?q="
+          })
+
+
+
+        const limit =
+        Math.min(
+          Math.max(
+            parseInt(req.query.limit)||1,
+            1
+          ),
+          10
+        )
+
+
+
+        const key =
+        `${term}|${limit}`
+
+
+
+        const cached =
+        cacheGet(key)
+
+
+
+        if(cached){
+
+          return res.json({
+            status:true,
+            cached:true,
+            total:cached.length,
+            data:cached
+          })
+
+        }
+
+
+
+        const result =
+        await spotifySearch(
+          term,
+          limit
+        )
+
+
+
+        cacheSet(
+          key,
+          result
+        )
+
+
+
+        res.json({
+
+          status:true,
+
+          cached:false,
+
+          total:result.length,
+
+          data:result
+
         })
+
+
+
+      }catch(e){
+
+
+        res.json({
+
+          status:false,
+
+          error:e.message
+
+        })
+
+
       }
 
-      const lim = Math.min(Math.max(parseInt(limit) || 1, 1), 10)
-      const cacheKey = `${term.toLowerCase().trim()}|${lim}`
 
-      const cached = cacheGet(cacheKey)
-      if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          total: cached.length,
-          data: cached
-        })
-      }
-
-      const result = await spotifySearch(term, lim)
-      cacheSet(cacheKey, result)
-
-      res.json({
-        status: true,
-        cached: false,
-        total: result.length,
-        data: result
-      })
-
-    } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
     }
-  })
+  )
+
 
 }
