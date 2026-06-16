@@ -60,7 +60,7 @@ async function scrapeSSYoutube(url) {
 module.exports = function (app) {
 
   // ─── GET ────────────────────────────────────────────────────
-  app.get('/api/youtube.php', async (req, res) => {
+  app.get('/api/youtube2.php', async (req, res) => {
     try {
       const { url } = req.query
 

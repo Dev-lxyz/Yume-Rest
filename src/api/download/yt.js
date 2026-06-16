@@ -69,7 +69,7 @@ module.exports = function (app) {
           status: false,
           message: 'Falta ?url=',
         })
-
+/*
       const host = req.get('host')
       const referer = (req.headers['referer'] || '').toLowerCase()
       const userAgent = req.headers['user-agent'] || ''
@@ -82,7 +82,7 @@ module.exports = function (app) {
             'Referer': `https://${host}/`,
             'User-Agent': 'Mozilla/5.0 ...',
           },
-        })
+        })*/
 
       const data = await scrapeSSYoutube(url)
       return res.json({ status: true, ...data })
