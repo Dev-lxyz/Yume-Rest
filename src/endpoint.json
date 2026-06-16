@@ -488,7 +488,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "text": "𝗊ᥙᥱs𝗍і᥆ᥒ"
+            "text": "Enter text...",
+            "model": "Enter model..."
           }
         },
         {
