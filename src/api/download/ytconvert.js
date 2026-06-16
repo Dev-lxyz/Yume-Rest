@@ -1,6 +1,6 @@
 
 const axios = require('axios');
-const { extractId, getInfo, submit, poll, run } = require('./ytconvert');
+const { extractId, getInfo, submit, poll, run } = require('../../lib/y.js');
 
 const BASE = 'https://ytdl.y2mp3.co/api';
 const H = {
