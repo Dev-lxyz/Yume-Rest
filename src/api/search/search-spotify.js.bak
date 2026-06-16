@@ -87,6 +87,7 @@ module.exports = function (app) {
 
   function parseTrack(d) {
     if (!d) return null
+    console.log("RAW TRACK DATA:", JSON.stringify(d, null, 2))
     const sources = d.albumOfTrack?.coverArt?.sources || []
     const thumb = sources.reduce((a, b) => ((b.width || 0) > (a.width || 0) ? b : a), sources[0] || {}).url || null
     const id = (d.uri || "").split(":")[2] || null

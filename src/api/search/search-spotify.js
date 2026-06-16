@@ -87,7 +87,6 @@ module.exports = function (app) {
 
   function parseTrack(d) {
     if (!d) return null
-    console.log("RAW TRACK DATA:", JSON.stringify(d, null, 2))
     const sources = d.albumOfTrack?.coverArt?.sources || []
     const thumb = sources.reduce((a, b) => ((b.width || 0) > (a.width || 0) ? b : a), sources[0] || {}).url || null
     const id = (d.uri || "").split(":")[2] || null
@@ -95,9 +94,9 @@ module.exports = function (app) {
       id,
       artist: (d.artists?.items || []).map(a => a.profile?.name).filter(Boolean).join(", "),
       title: d.name || null,
+      album: d.albumOfTrack?.name || null,
       duration: fmtDuration(d.duration?.totalMilliseconds || 0),
-      date: d.albumOfTrack?.date?.isoString || null,
-      popularity: typeof d.popularity === "number" ? d.popularity : null,
+      explicit: d.contentRating?.label === "EXPLICIT",
       thumb,
       url: id ? `https://open.spotify.com/track/${id}` : null
     }
@@ -163,10 +162,10 @@ module.exports = function (app) {
         id: t.id,
         title: t.title,
         artist: t.artist,
+        album: t.album,
         duration: t.duration,
-        date: t.date,
+        explicit: t.explicit,
         link: t.url,
-        popularity: t.popularity,
         thumbnail: t.thumb,
         preview: previews[i]
       }))
