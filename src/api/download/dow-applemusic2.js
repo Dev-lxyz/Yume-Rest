@@ -1,130 +1,155 @@
 const axios = require('axios')
+const path = require('path')
+const fs = require('fs')
+const crypto = require('crypto')
+const { HttpsProxyAgent } = require('https-proxy-agent')
 
-const QUALITIES = ['m4a', '128', '192', '256', '320', '64']
+// ─── Asegurar carpeta files ──────────────────────────────────
+const FILES_DIR = path.join(process.cwd(), 'files')
+if (!fs.existsSync(FILES_DIR)) fs.mkdirSync(FILES_DIR, { recursive: true })
 
-class AppleMusicDownloader {
-  constructor() {
-    this.baseUrl = 'https://aaplmusicdownloader.com'
-    this.headers = {
-      authority: 'aaplmusicdownloader.com',
-      accept: 'application/json, text/javascript, */*; q=0.01',
-      'accept-language': 'ms-MY,ms;q=0.9,en-US;q=0.8,en;q=0.7',
-      'sec-ch-ua': '"Not A(Brand";v="8", "Chromium";v="132"',
-      'sec-ch-ua-mobile': '?1',
-      'sec-ch-ua-platform': '"Android"',
-      'sec-fetch-dest': 'empty',
-      'sec-fetch-mode': 'cors',
-      'sec-fetch-site': 'same-origin',
-      'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Mobile Safari/537.36',
-      'x-requested-with': 'XMLHttpRequest',
+// ─── Pool de proxies ─────────────────────────────────────────
+const PROXIES = [
+  '131.222.251.135:8080',
+  '45.168.244.16:8080',
+  '103.160.216.105:8080',
+  '78.17.4.36:8080',
+  '103.173.138.151:8080',
+  '103.169.130.130:8080',
+  '34.43.46.91:80',
+  '45.159.79.101:3128',
+  '34.43.46.91:443',
+]
+
+function makeAgent() {
+  const proxy = PROXIES[Math.floor(Math.random() * PROXIES.length)]
+  return new HttpsProxyAgent(`http://${proxy}`)
+}
+
+const BASE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
+  'Accept': 'application/json, text/javascript, */*; q=0.01',
+  'origin': 'https://aaplmusicdownloader.com',
+  'referer': 'https://aaplmusicdownloader.com/',
+  'sec-fetch-site': 'same-origin',
+  'sec-fetch-mode': 'cors',
+  'accept-language': 'id-ID,id;q=0.9,en-AU;q=0.8,en;q=0.7,en-US;q=0.6',
+}
+
+async function aapldown(url, quality = '320', baseUrl) {
+  // 1. Cookie de sesión
+  const init = await axios.get('https://aaplmusicdownloader.com/', {
+    headers: BASE_HEADERS,
+    httpsAgent: makeAgent(),
+    timeout: 15000,
+  })
+  const cookies = init.headers['set-cookie']
+  const cookieStr = cookies ? cookies.map(c => c.split(';')[0]).join('; ') : ''
+
+  const reqHeaders = {
+    ...BASE_HEADERS,
+    'Cookie': cookieStr,
+    'x-requested-with': 'XMLHttpRequest',
+  }
+
+  // 2. Metadata
+  const { data: meta } = await axios.get(
+    `https://aaplmusicdownloader.com/api/song_url.php?url=${encodeURIComponent(url)}`,
+    { headers: reqHeaders, httpsAgent: makeAgent(), timeout: 15000 }
+  )
+
+  // 3. Link de descarga
+  const swdData = new URLSearchParams({
+    song_name: meta.name.replace(/['"]/g, ''),
+    artist_name: meta.artist.replace(/['"]/g, ''),
+    url: meta.url,
+    token: 'none',
+    zip_download: 'false',
+    quality: quality === 'm4a' ? 'original' : quality,
+  })
+
+  const { data: swdRes } = await axios.post(
+    'https://aaplmusicdownloader.com/api/composer/swd.php',
+    swdData,
+    {
+      headers: { ...reqHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
+      httpsAgent: makeAgent(),
+      timeout: 20000,
     }
-  }
+  )
 
-  async search(url) {
-    const { data } = await axios.get(`${this.baseUrl}/api/applesearch.php`, {
-      params: { url },
-      headers: { ...this.headers, referer: `${this.baseUrl}/` },
-      timeout: 15000,
-    })
-    return data
-  }
+  // 4. Procesar ID3 con ffmpeg (devuelve nombre del archivo procesado)
+  const id3Data = new URLSearchParams({
+    url: swdRes.dlink,
+    name: meta.name,
+    artist: meta.artist,
+    album: meta.albumname,
+    thumb: meta.thumb,
+  })
 
-  async getSessionCookie() {
-    const res = await axios.get(this.baseUrl, {
-      headers: { ...this.headers, referer: `${this.baseUrl}/` },
-      timeout: 10000,
-    })
-    const setCookie = res.headers['set-cookie']?.[0]
-    if (!setCookie) throw new Error('No se pudo obtener la cookie de sesión')
-    return setCookie.split(';')[0]
-  }
+  const { data: id3Filename } = await axios.post(
+    'https://aaplmusicdownloader.com/api/composer/ffmpeg/saveid3.php',
+    id3Data,
+    {
+      headers: { ...reqHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
+      httpsAgent: makeAgent(),
+      responseType: 'text',
+      timeout: 20000,
+    }
+  )
 
-  async download({ songName, artistName, url, quality = 'm4a', zipDownload = false }) {
-    const cookie = await this.getSessionCookie()
+  // 5. Descargar el archivo procesado por ffmpeg y guardarlo en /files
+  const remoteAudioUrl = `https://aaplmusicdownloader.com/api/composer/ffmpeg/saved/${id3Filename.trim()}`
 
-    const form = new URLSearchParams({
-      song_name: songName,
-      artist_name: artistName,
-      url,
-      token: 'none',
-      zip_download: zipDownload.toString(),
-      quality,
-    })
+  const audioRes = await axios.get(remoteAudioUrl, {
+    responseType: 'arraybuffer',
+    httpsAgent: makeAgent(),
+    timeout: 30000,
+  })
 
-    const { data } = await axios.post(
-      `${this.baseUrl}/api/composer/swd.php`,
-      form.toString(),
-      {
-        headers: {
-          ...this.headers,
-          'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          cookie,
-          origin: this.baseUrl,
-          referer: `${this.baseUrl}/song.php`,
-        },
-        timeout: 30000,
-      }
-    )
-    return data
+  const ext = path.extname(id3Filename.trim()) || (quality === 'm4a' ? '.m4a' : '.mp3')
+  const localName = crypto.randomBytes(16).toString('hex') + ext
+  const localPath = path.join(FILES_DIR, localName)
+  fs.writeFileSync(localPath, audioRes.data)
+
+  return {
+    title: meta.name,
+    album: meta.albumname,
+    artist: meta.artist,
+    duration: meta.duration,
+    quality,
+    thumbnail: meta.thumb,
+    download: {
+      remote: remoteAudioUrl,
+      local: `${baseUrl}/files/${localName}`,
+    },
   }
 }
 
-const amd = new AppleMusicDownloader()
-
 module.exports = function (app) {
 
-  // 🎵 SEARCH + DOWNLOAD
-  // GET /download/applemusic?quality=m4a&url=https://music.apple.com/...
   app.get('/download/applemusic/v2', async (req, res) => {
     try {
-      const { url, quality = 'all' } = req.query
+      const { url, quality = '320' } = req.query
 
       if (!url)
         return res.status(400).json({
           status: false,
           message: 'Falta ?url=',
-          qualities: QUALITIES,
+          qualities: ['64', '128', '192', '256', '320', 'm4a'],
         })
 
-      // Resolver quality
-      let selectedQuality
-      if (quality === 'all' || !QUALITIES.includes(quality)) {
-        selectedQuality = QUALITIES[Math.floor(Math.random() * QUALITIES.length)]
-      } else {
-        selectedQuality = quality
-      }
-
-      // 1. Buscar metadata
-      const search = await amd.search(url)
-
-      if (!search?.name)
-        return res.status(404).json({
+      const allowed = ['64', '128', '192', '256', '320', 'm4a']
+      if (!allowed.includes(quality))
+        return res.status(400).json({
           status: false,
-          message: 'No se encontró la canción — verifica la URL de Apple Music',
+          message: `Calidad inválida. Usa: ${allowed.join(', ')}`,
         })
 
-      // 2. Descargar con la calidad seleccionada
-      const download = await amd.download({
-        songName: search.name,
-        artistName: search.artist,
-        url: search.url || url,
-        quality: selectedQuality,
-      })
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+      const result = await aapldown(url, quality, baseUrl)
 
-      return res.json({
-        status: true,
-        qualities: QUALITIES,
-        selected_quality: selectedQuality,
-        metadata: {
-          name: search.name || null,
-          artist: search.artist || null,
-          album: search.album || null,
-          duration: search.duration || null,
-          cover: search.artwork || search.cover || null,
-          url: search.url || url,
-        },
-        download,
-      })
+      return res.json({ status: true, result })
 
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })

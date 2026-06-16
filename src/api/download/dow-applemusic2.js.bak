@@ -94,3 +94,33 @@ module.exports = function(app) {
   })
 
 }
+
+The IPAddress.com proxy list is a free online resource that displays the HTTP, SSL/HTTPS, and SOCKS proxies. Hide your IP address and surf anonymously. Proxies from all over the world are checked and verified as working. You will find the proxy, type, country location, and when it was last checked all listed.
+
+131.222.251.135:8080
+Antakya, Hatay, Türkiye
+transparent
+45.168.244.16:8080
+São João Batista do Glória, Minas Gerais, Brazil
+highly-anonymous
+103.160.216.105:8080
+Coimbatore, Tamil Nadu, India
+transparent
+78.17.4.36:8080
+Helsinki, Uusimaa, Finland
+highly-anonymous
+103.173.138.151:8080
+Indonesia
+transparent
+103.169.130.130:8080
+Pasuruan, East Java, Indonesia
+transparent
+34.43.46.91:80
+United States
+highly-anonymous
+45.159.79.101:3128
+Fremont, California, United States
+highly-anonymous
+34.43.46.91:443
+United States
+highly-anonymous

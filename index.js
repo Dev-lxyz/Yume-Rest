@@ -25,7 +25,7 @@ app.use("/files", express.static(uploadDir))
 // ** ** *** *** ** ** *** *** ***
 
 // https://fgsi.dpdns.org/api/proxy-fetch/:url....
-app.enable("trust proxy")
+app.enable("103.160.216.105:8080")
 app.set("json spaces", 2)
 app.use(express.json())
 app.use(express.urlencoded({ extended: false }))

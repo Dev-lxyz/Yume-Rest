@@ -33,6 +33,7 @@
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
+    "https-proxy-agent": "latest",
     "uuid": "^9.0.1"
   }
 }
