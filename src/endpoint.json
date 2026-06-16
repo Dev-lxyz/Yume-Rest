@@ -52,14 +52,28 @@
       "status": true,
       "items": [
         {
-          "name": "𝗖𝗹𝗮𝗶𝗹𝗮 𝗖𝗵𝗮𝘁",
-          "desc": "Chat with claila",
-          "path": "/ai/claila",
+          "name": "❀ 𝗦𝗵𝗮𝗱𝗼𝘄 𝗖𝗵𝗮𝘁",
+          "desc": "Chat with shadow / Nexu's Light",
+          "path": "/ai/shadow",
           "method": "GET",
           "status": true,
           "params": {
             "text": "Enter text...",
-            "model": "Enter model..."
+            "sessionId": "Enter sessionID..."
+          }
+        },
+        {
+          "name": "𝗚𝗲𝗻𝗺𝘆𝗮𝗿𝘁",
+          "desc": "undefined",
+          "path": "/ai/genmyart",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter prompt...",
+            "style": "Enter style...",
+            "resolution": "Enter resolution...",
+            "ratio": "Enter ratio...",
+            "num": "Enter número : 1, 2, 3 ect"
           }
         },
         {
