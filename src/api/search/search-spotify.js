@@ -97,6 +97,7 @@ module.exports = function (app) {
       album: d.albumOfTrack?.name || null,
       duration: fmtDuration(d.duration?.totalMilliseconds || 0),
       explicit: d.contentRating?.label === "EXPLICIT",
+      date: null,
       thumb,
       url: id ? `https://open.spotify.com/track/${id}` : null
     }
