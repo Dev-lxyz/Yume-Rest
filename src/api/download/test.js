@@ -188,9 +188,6 @@ module.exports = function (app) {
         url,
         type="instagram"
       } = req.query
-
-
-
       if(!url)
         return res.json({
           status:false,
@@ -211,7 +208,6 @@ module.exports = function (app) {
         url,
         type
       )
-
       res.json(result)
 
     }catch(e){
