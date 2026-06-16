@@ -159,7 +159,7 @@ module.exports = function(app) {
         }
     });
 
-    app.get('/search/applemusic/detail', async (req, res) => {
+    app.get('/search/detail/applemusic', async (req, res) => {
         const { url } = req.query;
 
         if (!url) {
