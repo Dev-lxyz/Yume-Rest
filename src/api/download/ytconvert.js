@@ -31,22 +31,42 @@ module.exports = function (app) {
   async function createJob(url, format, quality) {
     const isAudio = format === 'mp3'
 
-    // Fix 422: estructura correcta del body
+    // Quality numérica para audio, sin sufijo 'p' raro para video
+    const cleanQuality = isAudio
+      ? String(quality).replace(/k$/i, '')
+      : quality
+
     const body = {
       url,
       format,
-      quality,
+      quality: cleanQuality,
       type: isAudio ? 'audio' : 'video',
     }
 
-    const { data } = await axios.post(
-      `${BASE}/v2/download`,
-      body,
-      { headers: HEADERS, timeout: 20000 }
-    )
+    try {
+      const { data } = await axios.post(
+        `${BASE}/v2/download`,
+        body,
+        { headers: HEADERS, timeout: 20000 }
+      )
 
-    if (!data.statusUrl) throw new Error('No se recibió statusUrl')
-    return data
+      if (!data.statusUrl) throw new Error('No se recibió statusUrl en la respuesta')
+      return data
+
+    } catch (err) {
+      if (err.response) {
+        // Esto es lo que realmente te dice POR QUÉ da 400
+        const apiMsg =
+          err.response.data?.message ||
+          err.response.data?.error ||
+          JSON.stringify(err.response.data)
+
+        throw new Error(
+          `API externa respondió ${err.response.status}: ${apiMsg}`
+        )
+      }
+      throw err
+    }
   }
 
   // ─── Polling hasta completar ─────────────────────────────────
@@ -130,6 +150,9 @@ module.exports = function (app) {
       return res.json({ status: true, data: result })
 
     } catch (err) {
+      // Log completo en consola del server para debug
+      console.error('[ytconvert] Error:', err.message)
+
       return res.status(500).json({ status: false, message: err.message })
     }
   })
