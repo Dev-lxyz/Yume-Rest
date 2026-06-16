@@ -1,3 +1,5 @@
+const axios = require('axios')
+
 module.exports = function (app) {
   const BASE = 'https://ytdl.y2mp3.co/api'
 
@@ -5,232 +7,140 @@ module.exports = function (app) {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
     'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
-    'Referer': 'https://ytconvert.org/'
+    'Referer': 'https://ytconvert.org/',
+    'Origin': 'https://ytconvert.org',
   }
 
-  const VIDEO_QUALITIES = [
-    '360p',
-    '480p',
-    '720p',
-    '1080p',
-    '1440p',
-    '2160p'
-  ]
+  const VIDEO_QUALITIES = ['360p', '480p', '720p', '1080p', '1440p', '2160p']
+  const AUDIO_QUALITIES = ['64', '96', '128', '192', '256', '320']
 
-  const AUDIO_QUALITIES = [
-    '128',
-    '192',
-    '256',
-    '320'
-  ]
-
+  // ─── Info del video ──────────────────────────────────────────
   async function getInfo(url) {
-    const res = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
+    const { data } = await axios.get(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`,
+      { timeout: 10000 }
     )
-
-    if (!res.ok) {
-      throw new Error(`oEmbed ${res.status}`)
-    }
-
-    const data = await res.json()
-
     return {
       title: data.title,
       author: data.author_name,
-      thumbnail: data.thumbnail_url
+      thumbnail: data.thumbnail_url,
     }
   }
 
-  async function createJob(url, type, format, quality) {
-    const res = await fetch(
+  // ─── Crear job ───────────────────────────────────────────────
+  async function createJob(url, format, quality) {
+    const isAudio = format === 'mp3'
+
+    // Fix 422: estructura correcta del body
+    const body = {
+      url,
+      format,
+      quality,
+      type: isAudio ? 'audio' : 'video',
+    }
+
+    const { data } = await axios.post(
       `${BASE}/v2/download`,
-      {
-        method: 'POST',
-        headers: HEADERS,
-        body: JSON.stringify({
-          url,
-          output: {
-            type,
-            format,
-            quality
-          }
-        })
-      }
+      body,
+      { headers: HEADERS, timeout: 20000 }
     )
 
-    if (!res.ok) {
-      throw new Error(`Submit ${res.status}`)
-    }
-
-    const data = await res.json()
-
-    if (!data.statusUrl) {
-      throw new Error('No statusUrl')
-    }
-
+    if (!data.statusUrl) throw new Error('No se recibió statusUrl')
     return data
   }
 
+  // ─── Polling hasta completar ─────────────────────────────────
   async function waitDownload(statusUrl) {
     const timeout = Date.now() + 120000
 
     while (Date.now() < timeout) {
-      const res = await fetch(statusUrl, {
-        headers: HEADERS
+      const { data } = await axios.get(statusUrl, {
+        headers: HEADERS,
+        timeout: 15000,
       })
 
-      if (!res.ok) {
-        throw new Error(`Poll ${res.status}`)
-      }
+      if (data.status === 'completed') return data
+      if (['failed', 'error'].includes(data.status))
+        throw new Error(`Job falló con estado: ${data.status}`)
 
-      const data = await res.json()
-
-      if (data.status === 'completed') {
-        return data
-      }
-
-      if (
-        data.status === 'failed' ||
-        data.status === 'error'
-      ) {
-        throw new Error(`Job ${data.status}`)
-      }
-
-      await new Promise(resolve =>
-        setTimeout(resolve, 3000)
-      )
+      await new Promise(r => setTimeout(r, 3000))
     }
 
-    throw new Error('Timeout')
+    throw new Error('Timeout — el servidor tardó demasiado')
   }
 
+  // ─── Principal ───────────────────────────────────────────────
   async function ytConvert(url, format = 'mp4', quality) {
     const isAudio = format === 'mp3'
-
-    const type = isAudio
-      ? 'audio'
-      : 'video'
-
-    const defaultQuality = isAudio
-      ? '320'
-      : '2160p'
-
-    const selectedQuality =
-      quality || defaultQuality
+    const selectedQuality = quality || (isAudio ? '320' : '1080p')
 
     const [info, job] = await Promise.all([
       getInfo(url),
-      createJob(
-        url,
-        type,
-        format,
-        selectedQuality
-      )
+      createJob(url, format, selectedQuality),
     ])
 
-    const result =
-      await waitDownload(job.statusUrl)
+    const result = await waitDownload(job.statusUrl)
 
     return {
       title: info.title,
       author: info.author,
       thumbnail: info.thumbnail,
-
       format,
-
-      requestedQuality:
-        selectedQuality,
-
-      selectedQuality:
-        job.selectedQuality ||
-        result.selectedQuality,
-
-      duration:
-        result.duration || null,
-
-      download:
-        result.downloadUrl,
-
-      qualityChanged:
-        job.qualityChanged || false,
-
-      qualityChangeReason:
-        job.qualityChangeReason || null
+      requestedQuality: selectedQuality,
+      selectedQuality: job.selectedQuality || result.selectedQuality || selectedQuality,
+      duration: result.duration || null,
+      download: result.downloadUrl,
+      qualityChanged: job.qualityChanged || false,
+      qualityChangeReason: job.qualityChangeReason || null,
     }
   }
 
+  // ─── Endpoint ────────────────────────────────────────────────
   app.get('/download/ytconvert', async (req, res) => {
     try {
-      const {
-        url,
-        format = 'mp4',
-        quality
-      } = req.query
+      const { url, format = 'mp4', quality } = req.query
 
-      if (!url) {
-        return res.json({
+      if (!url)
+        return res.status(400).json({
           status: false,
-          error: 'Falta parametro ?url='
+          message: 'Falta ?url=',
         })
-      }
 
-      if (
-        !['mp4', 'mp3']
-          .includes(format)
-      ) {
-        return res.json({
+      const fmt = format.toLowerCase()
+      if (!['mp4', 'mp3'].includes(fmt))
+        return res.status(400).json({
           status: false,
-          error:
-            'Format válido: mp4 | mp3'
+          message: 'Format válido: mp4 | mp3',
         })
-      }
 
-      if (
-        format === 'mp4' &&
-        quality &&
-        !VIDEO_QUALITIES.includes(quality)
-      ) {
-        return res.json({
+      if (fmt === 'mp4' && quality && !VIDEO_QUALITIES.includes(quality))
+        return res.status(400).json({
           status: false,
-          error:
-            'Calidades MP4: 360p, 480p, 720p, 1080p, 1440p, 2160p'
+          message: `Calidades MP4: ${VIDEO_QUALITIES.join(', ')}`,
         })
-      }
 
-      if (
-        format === 'mp3' &&
-        quality &&
-        !AUDIO_QUALITIES.includes(quality)
-      ) {
-        return res.json({
+      if (fmt === 'mp3' && quality && !AUDIO_QUALITIES.includes(quality))
+        return res.status(400).json({
           status: false,
-          error:
-            'Calidades MP3: 128, 192, 256, 320'
+          message: `Calidades MP3: ${AUDIO_QUALITIES.join(', ')}`,
         })
-      }
 
-      const result =
-        await ytConvert(
-          url,
-          format,
-          quality
-        )
+      const result = await ytConvert(url, fmt, quality)
 
-      res.json({
-        status: true,
-        data: result
-      })
+      return res.json({ status: true, data: result })
 
     } catch (err) {
-
-      res.json({
-        status: false,
-        error:
-          err.message
-      })
-
+      return res.status(500).json({ status: false, message: err.message })
     }
+  })
+
+  // 📋 Calidades disponibles
+  app.get('/download/ytconvert/qualities', (req, res) => {
+    return res.json({
+      status: true,
+      mp3: AUDIO_QUALITIES.map(q => q + 'k'),
+      mp4: VIDEO_QUALITIES,
+    })
   })
 
 }
