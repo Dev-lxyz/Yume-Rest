@@ -52,6 +52,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗖𝗮𝗶𝗹𝗮 𝗖𝗵𝗮𝘁",
+          "desc": "Chat with caila",
+          "path": "/ai/caila",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "text": "Enter text...",
+            "model": "Enter model..."
+          }
+        },
+        {
           "name": "𝗠𝘂𝘀𝗶𝗰 𝗜𝗔",
           "desc": "Genera música ectt..",
           "path": "/ai/music",
