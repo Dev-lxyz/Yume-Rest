@@ -1,8 +1,6 @@
 module.exports = function (app) {
 
   const axios = require('axios')
-  const yts = require('yt-search')
-
   const CONFIG = {
     audio: { ext: ["mp3", "m4a", "wav", "opus", "flac"], q: ["best", "320k", "128k"] },
     video: { ext: ["mp4"], q: ["144p", "240p", "360p", "480p", "720p", "1080p"] }
@@ -129,21 +127,6 @@ module.exports = function (app) {
     }
   }
 
-  async function search(teks) {
-    try {
-      let data = await yts(teks)
-      return {
-        status: true,
-        results: data.all
-      }
-    } catch (error) {
-      return {
-        status: false,
-        message: error.message
-      }
-    }
-  }
-
   app.get('/download/ytmp3-v2', async (req, res) => {
     try {
       const { url } = req.query
@@ -169,22 +152,6 @@ module.exports = function (app) {
       }
 
       const result = await ytmp4(url, quality || "720p")
-      res.json(result)
-
-    } catch (err) {
-      res.json({ status: false, error: err.message })
-    }
-  })
-
-  app.get('/search/yt', async (req, res) => {
-    try {
-      const { q } = req.query
-
-      if (!q) {
-        return res.json({ status: false, error: "Falta parametro ?q=" })
-      }
-
-      const result = await search(q)
       res.json(result)
 
     } catch (err) {
