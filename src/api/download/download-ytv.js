@@ -1,120 +1,196 @@
 module.exports = function (app) {
 
-  const crypto = require('crypto')
-  const axios = require('axios')
+  const axios = require("axios")
+  const { randomUUID } = require("crypto")
 
-  class yt1s {
+  class ytdlp {
     constructor() {
-      this.key = 'a8d4e2456d59b90c8402fc4f060982aa'
-      this.auth = 'Ig9CxOQPYu3RB7GC21sOcgRPy4uyxFKTx54bFDu07G3eAMkrdVqXY9bBatu4WqTpkADrQ'
-      this.b = 'https://fast.dlsrv.online/'
-      this.h = {
-        referer: 'https://v1.yt1s.biz/download/',
-        'user-agent': 'Mozilla/5.0 (Android 15; Mobile; SM-F958; rv:130.0) Gecko/130.0 Firefox/130.0'
+      this.endpoint = "https://ytdlp.online/api/v1/stream?command="
+      this.headers = {
+        Accept: "text/event-stream",
+        "User-Agent": "Mozilla/5.0"
       }
-    }
-
-    minePoW(str1, str2, initialNonce = 0) {
-      let nonce = initialNonce
-      while (nonce < 1000000) {
-        const powhash = crypto.createHash('sha256').update(`${str1}:${str2}:${nonce}`).digest('hex')
-        if (powhash.startsWith('0000')) {
-          return { nonce: String(nonce), powhash }
+      this.status = (res, error = false, status = 200) => {
+        return {
+          author: "@keigo/izuku",
+          error,
+          status,
+          ...(error ? {
+            message: res
+          } : {
+            result: res
+          })
         }
-        nonce++
       }
-      throw new Error('PoW failed: nonce too high')
     }
 
-    async getSes() {
-      const res = await axios.get(this.b, {
-        withCredentials: false,
-        headers: this.h
-      })
-      return res.headers['x-session-token']
+    formatDuration(seconds) {
+      seconds = Number(seconds)
+      const h = Math.floor(seconds / 3600)
+      const m = Math.floor((seconds % 3600) / 60)
+      const s = seconds % 60
+      return h > 0 ?
+        `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` :
+        `${m}:${String(s).padStart(2, "0")}`
     }
 
-    async download(opt = {}) {
-      const { id = '', type = 'audio', quality = '128' } = opt
+    async metadata(url) {
+      const {
+        data: html
+      } = await axios.get(url)
+      const ytInitialPlayerResponse = JSON.parse(
+        html.match(/var ytInitialPlayerResponse\s*=\s*({.+?});/s)?.[1]
+      )
+      const ytInitialData = JSON.parse(
+        html.match(/var ytInitialData\s*=\s*({.+?});/s)?.[1]
+      )
+      const metadata = {
+        id: ytInitialPlayerResponse.videoDetails.videoId,
+        title: ytInitialPlayerResponse.videoDetails.title,
+        author: {
+          name: ytInitialPlayerResponse.videoDetails.author,
+          url: `https://www.youtube.com/channel/${ytInitialPlayerResponse.videoDetails.channelId}`,
+          avatar: ytInitialData.contents
+            ?.twoColumnWatchNextResults
+            ?.results
+            ?.results
+            ?.contents
+            ?.find(v => v.videoSecondaryInfoRenderer)
+            ?.videoSecondaryInfoRenderer
+            ?.owner
+            ?.videoOwnerRenderer
+            ?.thumbnail
+            ?.thumbnails
+            ?.at(-1)
+            ?.url
+        },
+        duration: {
+          number: Number(
+            ytInitialPlayerResponse.videoDetails.lengthSeconds
+          ),
+          time: this.formatDuration(
+            Math.floor(
+              Number(
+                ytInitialPlayerResponse.streamingData?.adaptiveFormats?.[0]?.approxDurationMs ||
+                ytInitialPlayerResponse.microformat?.playerMicroformatRenderer?.lengthSeconds * 1000
+              ) / 1000
+            )
+          ),
+          ms: Number(
+            ytInitialPlayerResponse.streamingData?.adaptiveFormats?.[0]?.approxDurationMs ||
+            ytInitialPlayerResponse.microformat?.playerMicroformatRenderer?.lengthSeconds * 1000
+          )
+        },
+        thumbnail: ytInitialPlayerResponse.videoDetails.thumbnail.thumbnails.at(-1)?.url,
+        url: 'https://www.youtube.com/watch?v=' + ytInitialPlayerResponse.videoDetails.videoId
+      }
+      return metadata
+    }
+
+    async download(url, format = "720") {
       try {
-        if (!id) return { status: false, msg: "Please input id video YouTube" }
+        if (!url) return this.status("URL required", true, 400)
+        if (!url.includes("youtu"))
+          return this.status("Enter Url for YouTube Downloader", true, 400)
 
-        const session = await this.getSes()
-        const now = Date.now().toString()
-        const ssign = crypto.createHmac('sha256', this.key).update(`${session}:/${type}:${now}`).digest('hex')
-        const { nonce, powhash } = this.minePoW(session, `/${type}`)
-        const payload = { videoId: id, quality }
+        let command
 
-        const hr = {
-          accept: 'application/json, text/plain, */*',
-          'content-type': 'application/json',
-          'x-api-auth': this.auth,
-          'x-session-token': session,
-          'x-signature': ssign,
-          'x-signature-timestamp': now,
-          nonce: nonce,
-          powhash: powhash,
-          ...this.h
+        if (format === "mp3") {
+          command = `${url} -x --audio-format mp3`
+        } else if (["144", "360", "480", "720", "1080"].includes(format)) {
+          command = `${url} -f "bestvideo[height<=${format}]+bestaudio/best[height<=${format}]" --merge-output-format mp4`
+        } else {
+          return this.status(
+            "Format tidak valid. Gunakan: mp3, 144, 360, 480, 720, atau 1080",
+            true,
+            400
+          )
         }
 
-        const { data } = await axios.post(`${this.b}gateway/${type}`, payload, {
-          headers: hr,
-          timeout: 30000
-        })
+        let download
 
-        return { status: true, ...data }
+        for (let retry = 1; retry <= 10; retry++) {
+          try {
+            const response = await axios.get(
+              `${this.endpoint}${encodeURIComponent(command)}&job_id=${randomUUID()}`, {
+                responseType: "stream",
+                timeout: 600000,
+                headers: this.headers
+              }
+            )
 
+            download = await new Promise((resolve, reject) => {
+              let buffer = ""
+              let found = false
+
+              response.data.on("data", chunk => {
+                if (found) return
+
+                buffer += chunk.toString()
+
+                const match =
+                  buffer.match(/href="(\/api\/v1\/file\/[^"]+)"/i) ||
+                  buffer.match(/(https:\/\/ytdlp\.online\/api\/v1\/file\/[^"' <>\n]+)/i)
+
+                if (match) {
+                  found = true
+
+                  const downloadUrl = match[1].startsWith("http") ?
+                    match[1] :
+                    `https://ytdlp.online${match[1]}`
+
+                  resolve(downloadUrl)
+
+                  try {
+                    response.data.destroy()
+                  } catch {}
+                }
+              })
+
+              response.data.on("end", () => {
+                if (!found) {
+                  reject(new Error("Download URL tidak ditemukan"))
+                }
+              })
+
+              response.data.on("error", reject)
+            })
+
+            break
+          } catch (e) {
+            if (retry === 10) throw e
+            await new Promise(r => setTimeout(r, 5000))
+          }
+        }
+
+        const meta = await this.metadata(url)
+
+        return {
+          status: true,
+          quality: format,
+          ...meta,
+          download
+        }
       } catch (e) {
-        return { status: false, error: e.response?.data || e.message }
+        return this.status(e.message, true, 500)
       }
     }
   }
 
-  const yt = new yt1s()
-
-  // extrae el id de un link de YouTube si mandan url en vez del id
-  function extractId(input) {
-    const m = String(input || '').match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/)
-    if (m) return m[1]
-    if (/^[a-zA-Z0-9_-]{11}$/.test(input)) return input
-    return null
-  }
+  const ytdlpInstance = new ytdlp()
 
   app.get('/download/ytmp4', async (req, res) => {
     try {
-      const { url, id, type, quality } = req.query
+      const { url, format } = req.query
 
-      const videoId = id || extractId(url)
-
-      if (!videoId) {
+      if (!url) {
         return res.json({
           status: false,
-          error: "Falta parametro ?url= o ?id= (id de video de YouTube valido)"
+          error: "Falta parametro ?url="
         })
       }
 
-      const t = (type || 'audio').toLowerCase()
-
-      if (!['audio', 'video'].includes(t)) {
-        return res.json({
-          status: false,
-          error: "Parametro ?type= invalido, usa 'audio' o 'video'"
-        })
-      }
-
-      const audioQualities = ['64', '96', '128', '256', '320']
-      const videoQualities = ['144', '240', '360', '480', '720', '1080']
-      const allowed = t === 'audio' ? audioQualities : videoQualities
-      const q = quality || (t === 'audio' ? '128' : '360')
-
-      if (!allowed.includes(String(q))) {
-        return res.json({
-          status: false,
-          error: `Quality invalida para ${t}. Usa una de: ${allowed.join(', ')}`
-        })
-      }
-
-      const result = await yt.download({ id: videoId, type: t, quality: q })
+      const result = await ytdlpInstance.download(url, format || "720")
 
       res.json(result)
 
@@ -124,17 +200,6 @@ module.exports = function (app) {
         error: err.message
       })
     }
-  })
-
-  // calidades disponibles
-  app.get('/download/yt1s/qualities', (req, res) => {
-    res.json({
-      status: true,
-      data: {
-        audio: ['64', '96', '128', '256', '320'],
-        video: ['144', '240', '360', '480', '720', '1080']
-      }
-    })
   })
 
 }
