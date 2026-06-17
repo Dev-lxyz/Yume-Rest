@@ -1,4 +1,4 @@
-module.exports = function (app) {
+    \module.exports = function (app) {
 
   const hdrs = {
     'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
@@ -41,7 +41,7 @@ module.exports = function (app) {
       url = result.redirectURL
     }
 
-    return { result_url: result.downloadURL, title: result.title }
+    return { dl: result.downloadURL, title: result.title }
   }
 
   app.get('/download/ytmp4', async (req, res) => {
