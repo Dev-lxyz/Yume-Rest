@@ -111,19 +111,21 @@ module.exports = function (app) {
 
     return {
       status: true,
-      title: result.title,
-      channel: result.author,
-      duration: result.duration,
-      thumbnail: result.thumbnail,
-      downloadUrl: result.downloadUrl,
-      quality_list: {
-        [quality]: {
-          resolution: quality,
-          size: "Unknown",
-          url: result.downloadUrl
-        }
-      },
-      filename: result.filename
+      data: {
+        title: result.title,
+        channel: result.author,
+        duration: result.duration,
+        thumbnail: result.thumbnail,
+        dl: result.downloadUrl,
+        quality_list: {
+          [quality]: {
+            resolution: quality,
+            size: "Unknown",
+            url: result.downloadUrl
+          }
+        },
+        filename: result.filename
+      }
     }
   }
 
