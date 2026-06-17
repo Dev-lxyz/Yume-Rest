@@ -1,129 +1,99 @@
 module.exports = function (app) {
-  const BASE = 'https://ytdl.y2mp3.co/api'
 
-  const HEADERS = {
+  /**
+   * Ytconvert download mp4/mp3
+   * base: https://ytconvert.org/
+   * Creator: ShanMolvyr
+   */
+  const BASE = 'https://ytdl.y2mp3.co/api';
+  const H = {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
     'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
-    'Referer': 'https://ytconvert.org/'
-  }
-
-  const VIDEO_QUALITIES = ['360p', '480p', '720p', '1080p', '1440p', '2160p']
-  const AUDIO_QUALITIES = ['128', '192', '256', '320']
+    'Referer': 'https://ytconvert.org/',
+  };
 
   function extractId(url) {
-    const m = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/)
-    if (m) return m[1]
-    if (/^[A-Za-z0-9_-]{11}$/.test(url)) return url
-    throw new Error('Invalid YouTube URL')
+    const m = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+    if (m) return m[1];
+    if (/^[A-Za-z0-9_-]{11}$/.test(url)) return url;
+    throw new Error('Invalid YouTube URL');
   }
 
   async function getInfo(url) {
-    const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`)
-    if (!res.ok) throw new Error(`oEmbed ${res.status}`)
-    const data = await res.json()
-    return { title: data.title, author: data.author_name, thumbnail: data.thumbnail_url }
+    const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
+    if (!r.ok) throw new Error(`oEmbed ${r.status}`);
+    const d = await r.json();
+    return { title: d.title, author: d.author_name, thumbnail: d.thumbnail_url };
   }
 
-  async function createJob(url, type, format, quality) {
-    const res = await fetch(`${BASE}/v2/download`, {
-      method: 'POST',
-      headers: HEADERS,
-      body: JSON.stringify({ url, output: { type, format, quality } })
-    })
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '(sin body)')
-      console.log('SUBMIT FAILED ->', res.status, errBody)
-      throw new Error(`Submit ${res.status}: ${errBody.slice(0, 300)}`)
-    }
-
-    const data = await res.json()
-
-    if (!data.statusUrl) {
-      console.log('SUBMIT OK pero sin statusUrl ->', JSON.stringify(data))
-      throw new Error('No statusUrl')
-    }
-
-    return data
+  async function submit(url, type, format, quality) {
+    const r = await fetch(`${BASE}/v2/download`, {
+      method: 'POST', headers: H,
+      body: JSON.stringify({ url, output: { type, format, quality } }),
+    });
+    if (!r.ok) throw new Error(`Submit ${r.status}`);
+    const d = await r.json();
+    if (!d.statusUrl) throw new Error('No statusUrl');
+    return d;
   }
 
-  async function waitDownload(statusUrl) {
-    const timeout = Date.now() + 120000
-
-    while (Date.now() < timeout) {
-      const res = await fetch(statusUrl, { headers: HEADERS })
-
-      if (!res.ok) {
-        throw new Error(`Poll ${res.status}`)
-      }
-
-      const data = await res.json()
-
-      if (data.status === 'completed') {
-        return data
-      }
-
-      if (data.status === 'failed' || data.status === 'error') {
-        throw new Error(`Job ${data.status}`)
-      }
-
-      await new Promise(resolve => setTimeout(resolve, 3000))
+  async function poll(statusUrl, interval = 3000, timeout = 120000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      const r = await fetch(statusUrl, { headers: H });
+      if (!r.ok) throw new Error(`Poll ${r.status}`);
+      const d = await r.json();
+      if (d.status === 'completed') return d;
+      if (d.status === 'error' || d.status === 'failed') throw new Error(`Job ${d.status}`);
+      await new Promise(res => setTimeout(res, interval));
     }
-
-    throw new Error('Timeout')
+    throw new Error('Timeout');
   }
 
-  async function ytConvert(url, format = 'mp4', quality) {
-    extractId(url) // valida que sea un link de YouTube valido
-
-    const isAudio = format === 'mp3'
-    const type = isAudio ? 'audio' : 'video'
-    const defaultQuality = isAudio ? '320' : '2160p'
-    const selectedQuality = quality || defaultQuality
+  async function run(url, format, quality) {
+    const isAudio = format === 'mp3';
+    const type = isAudio ? 'audio' : 'video';
+    const q = quality || (isAudio ? '320' : '2160p');
 
     const [info, job] = await Promise.all([
       getInfo(url),
-      createJob(url, type, format, selectedQuality)
-    ])
+      submit(url, type, format, q),
+    ]);
 
-    const result = await waitDownload(job.statusUrl)
+    const result = await poll(job.statusUrl);
 
     return {
       title: info.title,
       author: info.author,
       thumbnail: info.thumbnail,
       format,
-      requestedQuality: selectedQuality,
-      selectedQuality: job.selectedQuality || result.selectedQuality,
-      duration: result.duration || null,
-      download: result.downloadUrl,
-      qualityChanged: job.qualityChanged || false,
-      qualityChangeReason: job.qualityChangeReason || null
-    }
+      requested_quality: q,
+      selected_quality: job.selectedQuality ?? result.selectedQuality,
+      quality_changed: job.qualityChanged ?? false,
+      quality_change_reason: job.qualityChangeReason ?? null,
+      duration: result.duration,
+      download_url: result.downloadUrl,
+    };
   }
 
   app.get('/download/ytconvert', async (req, res) => {
     try {
-      const { url, format = 'mp4', quality } = req.query
+      const { url, format, quality } = req.query
 
       if (!url) {
         return res.json({ status: false, error: 'Falta parametro ?url=' })
       }
 
-      if (!['mp4', 'mp3'].includes(format)) {
+      extractId(url) // valida que sea un link de YouTube valido, tira error si no
+
+      const fmt = format || 'mp4'
+
+      if (!['mp4', 'mp3'].includes(fmt)) {
         return res.json({ status: false, error: 'Format válido: mp4 | mp3' })
       }
 
-      if (format === 'mp4' && quality && !VIDEO_QUALITIES.includes(quality)) {
-        return res.json({ status: false, error: 'Calidades MP4: 360p, 480p, 720p, 1080p, 1440p, 2160p' })
-      }
-
-      if (format === 'mp3' && quality && !AUDIO_QUALITIES.includes(quality)) {
-        return res.json({ status: false, error: 'Calidades MP3: 128, 192, 256, 320' })
-      }
-
-      const result = await ytConvert(url, format, quality)
+      const result = await run(url, fmt, quality)
 
       res.json({ status: true, data: result })
 
