@@ -1,241 +1,88 @@
 module.exports = function (app) {
 
-  const axios = require("axios")
-  const { CookieJar } = require("tough-cookie")
-  const { wrapper } = require("axios-cookiejar-support")
+  const axios = require('axios')
 
-  const BASE_URL = "https://id-y2mate.com"
-  const MAX_TOTAL_TIME = 58000
-  const POLL_LIMIT = 55
-  const POLL_DELAY = 1000
+  /* ndbotz */
+  function tokenizer(nyxz, ndbz) {
+    if (eval(atob(nyxz.t[0])) == nyxz.t[1]) {
+      for (var c = 0; c < atob(nyxz[0]).split(nyxz.f[5]).length; c++) ndbz += (0 < nyxz.f[4] ? nyxz[1].split("").reverse().join("") : nyxz[1])[atob(nyxz[0]).split(nyxz.f[5])[c] - nyxz.f[3]];
+      return 1 == nyxz.f[1] ? ndbz = ndbz.toLowerCase() : 2 == nyxz.f[1] && (ndbz = ndbz.toUpperCase()), 0 < nyxz.f[0].length ? nyxz.f[0] : 0 < nyxz.f[2] ? ndbz.substring(0, nyxz.f[2] + 1) : ndbz
+    }
+  }
+  /* ndbotz */
 
-  function makeApi() {
-    const jar = new CookieJar()
-    return wrapper(axios.create({
-      jar,
-      withCredentials: true,
-      timeout: 20000,
-      validateStatus: () => true,
-      headers: {
-        "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36",
-        "accept": "*/*",
-        "accept-language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-        "origin": BASE_URL,
-        "referer": `${BASE_URL}/`,
-        "x-requested-with": "XMLHttpRequest",
-        "sec-ch-ua": `"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"`,
-        "sec-ch-ua-mobile": "?1",
-        "sec-ch-ua-platform": `"Android"`
-      }
-    }))
+  const headers = {
+    'Accept': '*/*',
+    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Origin': 'https://ytmp3.cc',
+    'Pragma': 'no-cache',
+    'Referer': 'https://ytmp3.cc/',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.3',
+    'sec-ch-ua': '"Not-A.Brand";v="99", "Chromium";v="124"',
+    'sec-ch-ua-mobile': '?1',
+    'sec-ch-ua-platform': '"Windows"'
   }
 
-  function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms))
-  }
+  const yt = /^((?:https?:)?\/\/)?((?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\/(?:watch\?v=)?(?:embed\/)?(?:v\/)?(?:shorts\/)?([a-zA-Z0-9_-]{11})/
+  /* ndbotz */
 
-  function cleanText(text) {
-    return String(text || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()
-  }
+  async function ytdl(url, type = 'mp3') {
+    if (!yt.test(url)) {
+      throw new Error('Link ga valid, input yang bener dong 😡')
+    };
+    /* ndbotz */
+    if (!['mp3', 'mp4'].includes(type)) {
+      throw new Error('Type ga valid jir, mo download apaan lu 🙄')
+    };
 
-  function compactAvailable(links) {
-    const result = {}
+    try {
+      const vidId = url.match(yt)[3]
+      const webb = await axios.get('https://ytmp3.cc/Vluk/', { headers })
+      /* ndbotz */
+      const tokenJson = JSON.parse(atob(webb.data?.match(/atob\('(.*?)'\)/)?.[1]).match(/var gC = ({[\s\S]*?});/)?.[1])
+      const token = btoa(tokenJson[2] + "-" + tokenizer(tokenJson, tokenJson.f[6]))
 
-    for (const [type, group] of Object.entries(links || {})) {
-      for (const [id, item] of Object.entries(group || {})) {
-        const format = item.f || type
-        let quality = item.q || id
+      const init = await axios.get(`https://d.ecoe.cc/api/v1/init?k=${token}&_=${Math.random()}`, { headers }).then(x => x.data)
+      const convert = await axios.get(`${init.convertURL}&v=https://www.youtube.com/watch?v=${vidId}&f=${type}&_=${Math.random()}`, { headers }).then(x => x.data)
 
-        if (id.includes("@")) {
-          quality = id
+      if (convert.redirectURL) {
+        const res = await axios.get(convert.redirectURL, { headers }).then(x => x.data)
+
+        return {
+          type,
+          title: res.title,
+          link: res.downloadURL
         }
-
-        if (format === "m4a" && quality === ".m4a") {
-          quality = cleanText(item.q_text).replace(".m4a", "").replace(/[()]/g, "").trim() || "256kbps"
+      } else {/* ndbotz */
+        let res, retry = 0
+        do {
+          if (retry > 50) throw 'Timeout'
+          res = await axios.get(convert.progressURL, { headers }).then(x => x.data)
+          await new Promise(rv => setTimeout(rv, 1000))
+          retry++
+        } while (res.progress < 3)
+        return {
+          type,
+          title: res.title,
+          link: convert.downloadURL
         }
-
-        if (!result[format]) result[format] = []
-        if (!result[format].includes(quality)) result[format].push(quality)
-      }
-    }
-
-    return result
-  }
-
-  function pickFormat(links, type, quality) {
-    const group = links?.[type]
-    if (!group) return null
-
-    const entries = Object.entries(group).map(([id, data]) => ({
-      id,
-      ...data
-    }))
-
-    return entries.find(v => v.q === quality || v.id === quality || (v.f === type && v.q === quality)) || entries.find(v => v.q === "auto") || entries[0] || null
-  }
-
-  function findDownloadUrl(data) {
-    if (!data) return null
-
-    if (typeof data === "string") {
-      const match = data.match(/https?:\/\/[^\s"'<>]+/i)
-      return match ? match[0].replace(/\\\//g, "/") : null
-    }
-
-    if (typeof data !== "object") return null
-
-    const keys = [
-      "dlink",
-      "download",
-      "download_url",
-      "url",
-      "link",
-      "result",
-      "result_url",
-      "file",
-      "href"
-    ]
-
-    for (const key of keys) {
-      if (typeof data[key] === "string" && /^https?:\/\//i.test(data[key])) {
-        return data[key].replace(/\\\//g, "/")
-      }
-    }
-
-    for (const value of Object.values(data)) {
-      const found = findDownloadUrl(value)
-      if (found) return found
-    }
-
-    return null
-  }
-
-  async function analyze(api, url, startedAt) {
-    if (Date.now() - startedAt >= MAX_TOTAL_TIME) throw new Error("Timeout antes de analyze")
-
-    await api.get(`${BASE_URL}/`, {
-      timeout: 15000,
-      headers: {
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-      }
-    })
-
-    const body = new URLSearchParams({
-      k_query: url,
-      k_page: "home",
-      hl: "en",
-      q_auto: "0"
-    })
-
-    const res = await api.post(`${BASE_URL}/mates/analyzeV2/ajax`, body.toString(), {
-      timeout: 20000,
-      headers: {
-        "content-type": "application/x-www-form-urlencoded; charset=UTF-8"
-      }
-    })
-
-    return { code: res.status, data: res.data }
-  }
-
-  async function convert(api, vid, k) {
-    const body = new URLSearchParams({ vid, k })
-
-    const res = await api.post(`${BASE_URL}/mates/convertV2/index`, body.toString(), {
-      timeout: 20000,
-      headers: {
-        "content-type": "application/x-www-form-urlencoded; charset=UTF-8"
-      }
-    })
-
-    return { code: res.status, data: res.data }
-  }
-
-  async function poll(api, bId, startedAt) {
-    for (let i = 0; i < POLL_LIMIT; i++) {
-      if (Date.now() - startedAt >= MAX_TOTAL_TIME) break
-
-      const body = new URLSearchParams({ b_id: bId })
-
-      const res = await api.post(`${BASE_URL}/mates/convertV2/pool`, body.toString(), {
-        timeout: 10000,
-        headers: {
-          "content-type": "application/x-www-form-urlencoded; charset=UTF-8"
-        }
-      })
-
-      const url = findDownloadUrl(res.data)
-
-      if (url) {
-        return { code: res.status, data: res.data, url }
-      }
-
-      if (res.data?.c_status === "FAILED" || res.data?.status === "error") {
-        return { code: res.status, data: res.data, url: null }
-      }
-
-      if (Date.now() - startedAt >= MAX_TOTAL_TIME) break
-
-      await sleep(POLL_DELAY)
-    }
-
-    return null
-  }
-
-  async function y2mateDownload(inputUrl, type, quality) {
-    const startedAt = Date.now()
-    const api = makeApi()
-    const elapsed = () => Date.now() - startedAt
-
-    const analyzed = await analyze(api, inputUrl, startedAt)
-
-    if (analyzed.code !== 200 || analyzed.data?.status !== "ok") {
-      throw Object.assign(new Error("No se pudo analizar el enlace"), { raw: analyzed.data })
-    }
-
-    const detail = analyzed.data
-    const selected = pickFormat(detail.links, type, quality)
-
-    if (!selected?.k) {
-      throw Object.assign(new Error(`Formato ${type} ${quality} no encontrado`), {
-        available: compactAvailable(detail.links)
-      })
-    }
-
-    const converted = await convert(api, detail.vid, selected.k)
-    let resultUrl = findDownloadUrl(converted.data)
-    let pollRaw = null
-
-    if (!resultUrl && converted.data?.b_id && elapsed() < MAX_TOTAL_TIME) {
-      const pooled = await poll(api, converted.data.b_id, startedAt)
-      resultUrl = pooled?.url || null
-      pollRaw = pooled?.data || null
-    }
-
-    if (!resultUrl) {
-      throw Object.assign(
-        new Error(elapsed() >= MAX_TOTAL_TIME ? "Timeout: proceso detenido antes de 60s" : "No se encontro result_url"),
-        { raw: { convert: converted.data, pool: pollRaw } }
-      )
-    }
-
-    return {
-      title: detail.title || null,
-      vid: detail.vid || null,
-      duration: detail.t || null,
-      extractor: detail.extractor || null,
-      type,
-      quality: selected.q || quality,
-      format: selected.f || null,
-      size: selected.size || null,
-      download: resultUrl,
-      time_ms: elapsed(),
-      available: compactAvailable(detail.links)
+      };
+    } catch (e) {
+      let err = new Error(`Eror bang, nanti aja download nya, nih log eror nya: ${e.message}`); err.error = e
+      throw err
     }
   }
+
+  /* ndbotz */
 
   app.get('/download/ytmp4', async (req, res) => {
     try {
-      const { url, type, quality } = req.query
+      const { url, type = 'mp4' } = req.query
 
       if (!url) {
         return res.json({
@@ -244,11 +91,7 @@ module.exports = function (app) {
         })
       }
 
-      // type: mp3 (audio) o mp4 (video). quality ej: 128kbps, 320kbps, 720p, 1080p
-      const t = (type || "mp3").toLowerCase()
-      const q = quality || (t === "mp3" ? "128kbps" : "360p")
-
-      const result = await y2mateDownload(url, t, q)
+      const result = await ytdl(url, type || 'mp3')
 
       res.json({
         status: true,
@@ -258,8 +101,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message,
-        available: err.available || undefined
+        error: err.message
       })
     }
   })
