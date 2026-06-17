@@ -1,5 +1,3 @@
-
-// deepseek-scraper.js
 const axios = require("axios");
 const cheerio = require("cheerio");
 const { wrapper } = require("axios-cookiejar-support");
@@ -14,9 +12,8 @@ const client = wrapper(axios.create({
   withCredentials: true,
   timeout: 30000,
   headers: {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "es-ES,es;q=0.9",
     "Origin": "https://deep-seek.ai",
     "Referer": "https://deep-seek.ai/",
     "X-Forwarded-For": randomIP(),
@@ -25,124 +22,88 @@ const client = wrapper(axios.create({
   }
 }));
 
-// ==================== FUNCIÓN PRINCIPAL ====================
 async function Deepseek(prompt) {
   try {
-    console.log(`[*] Obteniendo CSRF token...`);
     const landing = await client.get("https://deep-seek.ai/");
+
     const $ = cheerio.load(landing.data);
 
-    const csrfToken = 
+    const csrfToken =
       $('meta[name="csrf-token"]').attr("content") ||
-      $('input[name="_token"]').attr("value");
+      $('input[name="_token"]').val();
 
     if (!csrfToken) {
-      return {
-        status: false,
-        prompt,
-        result: null,
-        error: "No se encontró token CSRF"
-      };
+      throw new Error("Failed to get CSRF token");
     }
 
-    console.log(`[+] CSRF Token obtenido`);
-
-    // ==================== SUBMIT PROMPT ====================
-    console.log(`[*] Enviando prompt...`);
-    const submitResponse = await client.post(
+    const response = await client.post(
       "https://deep-seek.ai/api/chat",
-      { message: prompt },
+      {
+        model: "deepseek/deepseek-chat-v3.1",
+        messages: [
+          {
+            role: "user",
+            content: prompt
+          }
+        ],
+        stream: true
+      },
       {
         headers: {
-          "X-CSRF-Token": csrfToken,
-          "Content-Type": "application/json"
-        }
+          "X-CSRF-TOKEN": csrfToken,
+          "X-Requested-With": "XMLHttpRequest",
+          "Content-Type": "application/json",
+          "X-Forwarded-For": randomIP()
+        },
+        responseType: "stream"
       }
     );
 
-    if (!submitResponse.data?.id) {
-      return {
-        status: false,
-        prompt,
-        result: null,
-        error: "Respuesta inválida del servidor"
-      };
-    }
+    return await new Promise((resolve, reject) => {
+      let result = "";
 
-    const jobId = submitResponse.data.id;
-    console.log(`[+] Job ID: ${jobId}`);
+      response.data.on("data", chunk => {
+        const lines = chunk.toString().split("\n");
 
-    // ==================== POLLING ====================
-    console.log(`[*] Esperando respuesta...`);
-    let result = "";
-    let attempts = 0;
-    const maxAttempts = 60;
+        for (const line of lines) {
+          const cleanLine = line.trim();
 
-    while (attempts < maxAttempts) {
-      try {
-        const pollResponse = await client.get(
-          `https://deep-seek.ai/api/chat/${jobId}`,
-          {
-            headers: {
-              "X-CSRF-Token": csrfToken
-            }
+          if (
+            cleanLine.startsWith("data: ") &&
+            !cleanLine.includes("[DONE]")
+          ) {
+            try {
+              const json = JSON.parse(cleanLine.substring(6));
+
+              const content =
+                json.choices?.[0]?.delta?.content;
+
+              if (content) {
+                result += content;
+              }
+            } catch {}
           }
-        );
-
-        if (pollResponse.data?.status === "completed") {
-          result = pollResponse.data.result || "";
-          console.log(`[+] Respuesta completada`);
-          break;
         }
+      });
 
-        if (pollResponse.data?.status === "failed") {
-          return {
-            status: false,
-            prompt,
-            result: null,
-            error: pollResponse.data.error || "Error en el procesamiento"
-          };
-        }
+      response.data.on("end", () => {
+        resolve({
+          prompt,
+          result: result.trim()
+        });
+      });
 
-        console.log(`[*] Intento ${attempts + 1}/${maxAttempts}...`);
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        attempts++;
-
-      } catch (pollErr) {
-        console.error(`[!] Error en polling:`, pollErr.message);
-        attempts++;
-      }
-    }
-
-    if (attempts >= maxAttempts) {
-      return {
-        status: false,
-        prompt,
-        result: null,
-        error: "Timeout: respuesta tardó demasiado"
-      };
-    }
-
-    return {
-      status: true,
-      prompt,
-      result: result.trim()
-    };
-
+      response.data.on("error", err => {
+        reject(err);
+      });
+    });
   } catch (err) {
-    // ✅ MANEJO DE ERROR SIN CIRCULAR
-    const errorMessage = err.response?.data?.message || 
-                        err.message || 
-                        "Error desconocido";
-
     return {
-      status: false,
       prompt,
-      result: null,
-      error: errorMessage
+      result: "",
+      error: err.response?.data || err.message
     };
   }
 }
 
-// ==================== EXPORTAR ====================
 module.exports = Deepseek;
