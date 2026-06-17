@@ -1,133 +1,18 @@
-/*module.exports = function (app) {
-  const axios = require('axios')
-
-  const cache = new Map()
-
-  async function ytdown(url, format = 'mp4') {
-
-    const cacheKey = `${url}_${format}`
-
-    if (cache.has(cacheKey)) {
-      return cache.get(cacheKey)
-    }
-
-    const { data } = await axios.post(
-      'https://app.ytdown.to/proxy.php',
-      new URLSearchParams({ url }),
-      {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        timeout: 20000
-      }
-    )
-
-    const api = data.api
-
-    if (api?.status === 'ERROR') {
-      throw new Error(api.message)
-    }
-
-    const type = format === 'mp3' ? 'audio' : 'video'
-
-    const media = api?.mediaItems?.find(
-      v => v.type.toLowerCase() === type
-    )
-
-    if (!media) {
-      throw new Error('Format not found')
-    }
-
-    while (true) {
-
-      const { data: res } = await axios.get(media.mediaUrl, {
-        timeout: 20000
-      })
-
-      if (res?.error === 'METADATA_NOT_FOUND') {
-        throw new Error('Metadata not found')
-      }
-
-      if (
-        res?.percent === 'Completed' &&
-        res?.fileUrl !== 'In Processing...'
-      ) {
-
-        const result = {
-          title: api.title,
-          description: api.description,
-          thumbnail: api.imagePreviewUrl,
-          uploader: api.userInfo?.name,
-          views: api.mediaStats?.viewsCount,
-          duration: media.mediaDuration,
-          quality: media.mediaQuality,
-          ext: media.mediaExtension,
-          size: media.mediaFileSize,
-          download: res.fileUrl
-        }
-
-        cache.set(cacheKey, result)
-
-        setTimeout(() => {
-          cache.delete(cacheKey)
-        }, 1000 * 60 * 30)
-
-        return result
-      }
-
-      await new Promise(r => setTimeout(r, 1500))
-    }
-  }
-
-  app.get('/download/ytdl/v2', async (req, res) => {
-    try {
-
-      const { url, format = 'mp4' } = req.query
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: "Missing parameter 'url'"
-        })
-      }
-
-      if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
-        return res.status(400).json({
-          status: false,
-          message: 'Invalid YouTube URL'
-        })
-      }
-
-      if (!['mp3', 'mp4'].includes(format)) {
-        return res.status(400).json({
-          status: false,
-          message: "Format only mp3 or mp4"
-        })
-      }
-
-      const result = await ytdown(url, format)
-
-      res.json({
-        status: true,
-        format,
-        result
-      })
-
-    } catch (e) {
-
-      res.status(500).json({
-        status: false,
-        message: e.message
-      })
-
-    }
-  })
-}
-*/
 module.exports = function (app) {
   const axios = require('axios')
   const { createApiKeyMiddleware } = require('./../../lib/apikey.js')
   const cache = new Map()
+
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+
+  const browserHeaders = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent': UA,
+    'Accept': '*/*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Origin': 'https://ytdown.to',
+    'Referer': 'https://ytdown.to/'
+  }
 
   async function ytdown(url, format = 'mp4', quality = '') {
 
@@ -141,9 +26,7 @@ module.exports = function (app) {
       'https://app.ytdown.to/proxy.php',
       new URLSearchParams({ url }),
       {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
+        headers: browserHeaders,
         timeout: 20000
       }
     )
@@ -187,11 +70,29 @@ module.exports = function (app) {
 
     const media = mediaList[0]
 
+    let attempts = 0
+    const maxAttempts = 60 // 60 * 1.5s = 90s tope, evita loop infinito si Cloudflare bloquea el polling
+
     while (true) {
 
-      const { data: res } = await axios.get(media.mediaUrl, {
-        timeout: 20000
+      attempts++
+      if (attempts > maxAttempts) {
+        throw new Error('Timeout esperando el archivo (posible bloqueo de Cloudflare)')
+      }
+
+      const { data: res, status } = await axios.get(media.mediaUrl, {
+        timeout: 20000,
+        headers: {
+          'User-Agent': UA,
+          'Accept': '*/*',
+          'Referer': 'https://ytdown.to/'
+        },
+        validateStatus: () => true
       })
+
+      if (status === 403) {
+        throw new Error('Bloqueado por Cloudflare (403) al consultar el progreso')
+      }
 
       if (res?.error === 'METADATA_NOT_FOUND') {
         throw new Error('Metadata not found')
@@ -278,9 +179,13 @@ module.exports = function (app) {
 
     } catch (e) {
 
-      res.status(500).json({
+      const isCloudflareBlock = e.response?.status === 403 || /403|cloudflare/i.test(e.message)
+
+      res.status(isCloudflareBlock ? 502 : 500).json({
         status: false,
-        message: e.message
+        message: isCloudflareBlock
+          ? 'El proveedor (ytdown.to) esta bloqueando las peticiones con Cloudflare. Puede requerir resolver el challenge con un navegador real.'
+          : e.message
       })
 
     }

@@ -1,17 +1,23 @@
 module.exports = function (app) {
   const axios = require('axios')
+  const { CookieJar } = require('tough-cookie')
+  const { wrapper } = require('axios-cookiejar-support')
   const { createApiKeyMiddleware } = require('./../../lib/apikey.js')
   const cache = new Map()
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
-  const browserHeaders = {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'User-Agent': UA,
-    'Accept': '*/*',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Origin': 'https://ytdown.to',
-    'Referer': 'https://ytdown.to/'
+  function makeClient() {
+    const jar = new CookieJar()
+    return wrapper(axios.create({
+      jar,
+      withCredentials: true,
+      timeout: 20000,
+      headers: {
+        'User-Agent': UA,
+        'Accept-Language': 'en-US,en;q=0.9'
+      }
+    }))
   }
 
   async function ytdown(url, format = 'mp4', quality = '') {
@@ -22,12 +28,25 @@ module.exports = function (app) {
       return cache.get(cacheKey)
     }
 
-    const { data } = await axios.post(
+    const client = makeClient()
+
+    // Paso previo: visitar la home para que el servidor entregue cookies de sesion/cf
+    await client.get('https://ytdown.to/', {
+      headers: {
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+      }
+    }).catch(() => null) // si falla, seguimos igual e intentamos directo
+
+    const { data } = await client.post(
       'https://app.ytdown.to/proxy.php',
       new URLSearchParams({ url }),
       {
-        headers: browserHeaders,
-        timeout: 20000
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Accept': '*/*',
+          'Origin': 'https://ytdown.to',
+          'Referer': 'https://ytdown.to/'
+        }
       }
     )
 
@@ -80,10 +99,8 @@ module.exports = function (app) {
         throw new Error('Timeout esperando el archivo (posible bloqueo de Cloudflare)')
       }
 
-      const { data: res, status } = await axios.get(media.mediaUrl, {
-        timeout: 20000,
+      const { data: res, status } = await client.get(media.mediaUrl, {
         headers: {
-          'User-Agent': UA,
           'Accept': '*/*',
           'Referer': 'https://ytdown.to/'
         },
