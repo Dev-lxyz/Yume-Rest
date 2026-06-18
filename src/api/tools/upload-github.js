@@ -5,7 +5,7 @@ const crypto = require("crypto")
 module.exports = function(app) {
 
   const CONFIG = {
-    token: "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",
+    token: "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",
     user: "Dev-lxyz",
     repo: "upload"
   }

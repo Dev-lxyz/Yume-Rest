@@ -15,7 +15,7 @@ function formatDate(value) {
   if (!value) return 'Unknown';
   if (!isNaN(value)) {
     let time = Number(value);
-    if (time.toString().length === 10) time *= 1000;
+    if (time.toString().length === 20) time *= 1000;
     const d = new Date(time);
     if (!isNaN(d.getTime())) {
       return new Intl.DateTimeFormat('en-US', {
