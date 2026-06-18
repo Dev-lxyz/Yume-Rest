@@ -526,7 +526,15 @@
           "status": true,
           "params": {
             "text": "Enter text...",
-            "model": "Enter model..."
+            "select": {
+              "name": "model",
+              "label": "seleccione modelo.",
+              "options": [
+                {"value": "default", "label": "default"},
+                {"value": "think-deeper", "label": "think-deeper"},
+                {"value": "gpt-5", "label": "gpt-5"}
+              ]
+            }
           }
         },
         {

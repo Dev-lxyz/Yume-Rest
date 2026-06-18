@@ -109,6 +109,8 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
 .glow-blob.c{width:300px;height:300px;background:var(--acc3);top:50%;left:50%;transform:translate(-50%,-50%);opacity:.04;}
 /* Loader */
 
+
+/* select */
 .f-select-fake{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);color:var(--t1);font-size:12px;cursor:pointer;}
 .f-select-fake .fsf-text{text-transform:lowercase;color:var(--t2);}
 .opt-sheet-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,0);display:flex;align-items:flex-end;transition:background .25s;}
