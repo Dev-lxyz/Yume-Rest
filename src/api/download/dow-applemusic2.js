@@ -71,7 +71,6 @@ async function scrape(appleMusicUrl) {
   }
 }
 
-// ─── Endpoint ────────────────────────────────────────────────
 module.exports = function (app) {
 
   const FILES_DIR = path.join(process.cwd(), 'files')
@@ -82,7 +81,7 @@ module.exports = function (app) {
       const { url } = req.query
 
       if (!url)
-        return res.status(400).json({ status: false, message: 'Falta ?url= / las calides no sirven x ahora ' })
+        return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
       if (!url.includes('music.apple.com'))
         return res.status(400).json({ status: false, message: 'La URL debe ser de Apple Music' })
@@ -92,14 +91,12 @@ module.exports = function (app) {
       if (!result.downloads.length)
         return res.status(404).json({ status: false, message: 'No se encontraron links de descarga' })
 
-      // Descargar el primer link (Download Mp3) a /files
       const firstUrl = result.downloads[0].url
       const file = await axios.get(firstUrl, { responseType: 'arraybuffer', timeout: 60000 })
 
-      const ext = path.extname(firstUrl.split('?')[0]) || '.mp3'
+      // Solo ID sin extensión
       const id = crypto.randomBytes(10).toString('hex')
-      const name = id + ext
-      const filePath = path.join(FILES_DIR, name)
+      const filePath = path.join(FILES_DIR, id)
       fs.writeFileSync(filePath, file.data)
 
       const baseUrl = `${req.protocol}://${req.get('host')}`
@@ -107,9 +104,9 @@ module.exports = function (app) {
       return res.json({
         status: true,
         meta: result.meta,
-        dl: `${baseUrl}/files/${name}`,
-        total: result.total,
-        downloads: result.downloads,
+        dl: `${baseUrl}/files/${id}`,
+       // total: result.total,
+      //  downloads: result.downloads,
       })
 
     } catch (err) {
