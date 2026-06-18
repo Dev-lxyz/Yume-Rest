@@ -147,7 +147,6 @@ async function getChapter(slug, chapter = 'chapter-1') {
 // ─── Endpoints ───────────────────────────────────────────────
 module.exports = function (app) {
 
-  // 🔍 SEARCH  →  /manga18/search?q=yuri&page=1
   app.get('/search/nsfw/manga18', async (req, res) => {
     try {
       const { q, page = 1, limit = 20 } = req.query
@@ -170,7 +169,7 @@ module.exports = function (app) {
   })
 
   // 📖 DETAIL  →  /manga18/detail?slug=me-a-guy-lesbian
-  app.get('/detail/nsfw/manga18', async (req, res) => {
+  app.get('/nsfw/detail/manga18', async (req, res) => {
     try {
       const { slug } = req.query
       if (!slug) return res.status(400).json({ status: false, message: 'Falta ?slug=' })
@@ -183,7 +182,7 @@ module.exports = function (app) {
   })
 
   // 📄 CHAPTER  →  /manga18/chapter?slug=me-a-guy-lesbian&chapter=chapter-1
-  app.get('/chapter/nsfw/manga18', async (req, res) => {
+  app.get('/nsfw/chapter/manga18', async (req, res) => {
     try {
       const { slug, chapter = 'chapter-1' } = req.query
       if (!slug) return res.status(400).json({ status: false, message: 'Falta ?slug=' })
@@ -196,7 +195,7 @@ module.exports = function (app) {
   })
 
   // 🏠 HOME  →  /manga18/home?page=1
-  app.get('/home/nsfw/manga18', async (req, res) => {
+  app.get('/nsfw/home/manga18', async (req, res) => {
     try {
       const { page = 1, limit = 20 } = req.query
       const html = await fetchHTML(`${BASE}/?page=${page}`)
@@ -208,7 +207,7 @@ module.exports = function (app) {
   })
 
   // ✅ COMPLETED  →  /manga18/completed?page=1
-  app.get('/completed/nsfw/manga18', async (req, res) => {
+  app.get('/nsfw/completed/manga18', async (req, res) => {
     try {
       const { page = 1, limit = 20 } = req.query
       const html = await fetchHTML(`${BASE}/completed?page=${page}`)

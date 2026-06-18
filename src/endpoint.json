@@ -1569,6 +1569,60 @@
           "status": true
         },
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗠𝗮𝗻𝗴𝗮 18*",
+          "desc": "Buscar contenido en pornhub",
+          "path": "/nsfw/search/manga18",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter query....",
+            "chapter": "Enter page...."
+          } 
+        },
+        {
+          "name": "𝗗𝗲𝘁𝗮𝗶𝗹 𝗠𝗮𝗻𝗴𝗮 18*",
+          "desc": "Detail manga18",
+          "path": "/nsfw/detail/manga18",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "slug": "Example : me-a-guy-lesbian"
+          } 
+        },
+        {
+          "name": "𝗖𝗵𝗮𝗽𝘁𝗲𝗿 𝗠𝗮𝗻𝗴𝗮 18*",
+          "desc": "chapter manga18",
+          "path": "/nsfw/chapter/manga18",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "slug": "Example : me-a-guy-lesbian",
+            "chapter": "Example : chapter-1"
+          } 
+        },
+        {
+          "name": "𝗛𝗼𝗺𝗲 𝗠𝗮𝗻𝗴𝗮 18*",
+          "desc": "Buscar contenido en manga18",
+          "path": "/nsfw/home/manga18",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "page": "Enter page....",
+            "limit": "Enter limit..."
+          } 
+        },
+        {
+          "name": "𝗖𝗼𝗺𝗽𝗹𝗲𝘁𝗲𝗱 𝗠𝗮𝗻𝗴𝗮 18*",
+          "desc": "completed manga18",
+          "path": "/nsfw/completed/manga18",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "page": "Enter page....",
+            "limit": "Enter limit..."
+          } 
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗫𝘃𝗶𝗱𝗲𝗼𝘀",
           "desc": "Buscar contenido en Xvideos",
           "path": "/nsfw/search/xvideos",
