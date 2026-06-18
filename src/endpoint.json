@@ -59,6 +59,7 @@
           "status": true,
           "params": {
             "text": "Enter text...",
+            "system": "Enter system",
             "lang": "Enter lang..."
           }
         },
