@@ -2,20 +2,18 @@ const axios = require("axios")
 const cheerio = require("cheerio")
 
 module.exports = function(app) {
-
   async function searchAnime(query) {
-
     const { data } = await axios.post(
-      "https://latanime.org/",
+      "https://tioanime.com/directorio",
       new URLSearchParams({
-        s: query
+        q: query
       }),
       {
         headers: {
           "user-agent":
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/147.0.0.0 Mobile Safari/537.36",
-          "referer": "https://latanime.org/",
-          "origin": "https://latanime.org",
+          "referer": "https://tioanime.com/",
+          "origin": "https://tioanime.com",
           "content-type":
             "application/x-www-form-urlencoded"
         },
@@ -34,7 +32,7 @@ module.exports = function(app) {
       let link = a.attr("href") || ""
 
       if (link && !link.startsWith("http")) {
-        link = "https://latanime.org" + link
+        link = "https://tioanime.com" + link
       }
 
       let image =
@@ -52,7 +50,7 @@ module.exports = function(app) {
         ""
 
       const type =
-        $(el).find(".type").text().trim() || ""
+        $(el).find(".badge").text().trim() || ""
 
       if (title && link) {
         result.push({
@@ -68,11 +66,9 @@ module.exports = function(app) {
     return result
   }
 
-  app.get("/anime/search/latanime", async (req, res) => {
+  app.get("/anime/search/tioanime", async (req, res) => {
     try {
-
       const { q } = req.query
-
       if (!q) {
         return res.status(400).json({
           status: false,
