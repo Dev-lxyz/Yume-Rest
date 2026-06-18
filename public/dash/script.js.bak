@@ -1306,19 +1306,25 @@ function buildFields(params){
   if(Array.isArray(params)){
     params.forEach(s=>{if(!s.name||!s.options)return;
       h+=`<div class="f-group"><label class="f-label">${esc(s.label||s.name)}</label>
-        <select class="f-select ep-param" data-param="${esc(s.name)}">
+        <select class="f-select ep-param" data-param="${esc(s.name)}" onchange="handleCustomOption(this)">
           <option value="">— ${esc(s.label||s.name)} —</option>
           ${s.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
-        </select></div>`;
+          <option value="__custom__">✏️ Personalizado…</option>
+        </select>
+        <input class="f-input ep-param-custom" type="text" data-param="${esc(s.name)}" placeholder="Escribe tu valor…" style="display:none;margin-top:6px">
+      </div>`;
     });
   }else{
     Object.entries(params).forEach(([k,v])=>{
       if(v&&typeof v==='object'&&v.options){
         h+=`<div class="f-group"><label class="f-label">${esc(v.label||k)}</label>
-          <select class="f-select ep-param" data-param="${esc(v.name||k)}">
+          <select class="f-select ep-param" data-param="${esc(v.name||k)}" onchange="handleCustomOption(this)">
             <option value="">— ${esc(v.label||k)} —</option>
             ${v.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
-          </select></div>`;
+            <option value="__custom__">✏️ Personalizado…</option>
+          </select>
+          <input class="f-input ep-param-custom" type="text" data-param="${esc(v.name||k)}" placeholder="Escribe tu valor…" style="display:none;margin-top:6px">
+        </div>`;
       }else{
         h+=`<div class="f-group"><label class="f-label">${esc(k)}</label>
           <input class="f-input ep-param" type="text" data-param="${esc(k)}" placeholder="${esc(String(v||''))}">
@@ -1426,6 +1432,3 @@ window.dlResp=function(key){
 window.clearResp=function(key){
   $('resp-'+key)?.classList.remove('open');const rc=$('rc-'+key);if(rc)rc.innerHTML='';delete lastResp[key];
 };
-
-
-mano agrega en dónde es de select options uno personalizado diferente ose personalizado como el k da xd defecto quiero un pro solo pasa de la línea k comenta ose línea y hasta la lineas k termina si así me pasa ese tyoe de code domas para esa línea

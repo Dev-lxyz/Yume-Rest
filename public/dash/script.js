@@ -1306,25 +1306,19 @@ function buildFields(params){
   if(Array.isArray(params)){
     params.forEach(s=>{if(!s.name||!s.options)return;
       h+=`<div class="f-group"><label class="f-label">${esc(s.label||s.name)}</label>
-        <select class="f-select ep-param" data-param="${esc(s.name)}" onchange="handleCustomOption(this)">
+        <select class="f-select ep-param" data-param="${esc(s.name)}">
           <option value="">— ${esc(s.label||s.name)} —</option>
           ${s.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
-          <option value="__custom__">✏️ Personalizado…</option>
-        </select>
-        <input class="f-input ep-param-custom" type="text" data-param="${esc(s.name)}" placeholder="Escribe tu valor…" style="display:none;margin-top:6px">
-      </div>`;
+        </select></div>`;
     });
   }else{
     Object.entries(params).forEach(([k,v])=>{
       if(v&&typeof v==='object'&&v.options){
         h+=`<div class="f-group"><label class="f-label">${esc(v.label||k)}</label>
-          <select class="f-select ep-param" data-param="${esc(v.name||k)}" onchange="handleCustomOption(this)">
+          <select class="f-select ep-param" data-param="${esc(v.name||k)}">
             <option value="">— ${esc(v.label||k)} —</option>
             ${v.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
-            <option value="__custom__">✏️ Personalizado…</option>
-          </select>
-          <input class="f-input ep-param-custom" type="text" data-param="${esc(v.name||k)}" placeholder="Escribe tu valor…" style="display:none;margin-top:6px">
-        </div>`;
+          </select></div>`;
       }else{
         h+=`<div class="f-group"><label class="f-label">${esc(k)}</label>
           <input class="f-input ep-param" type="text" data-param="${esc(k)}" placeholder="${esc(String(v||''))}">
