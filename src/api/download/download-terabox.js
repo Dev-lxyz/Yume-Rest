@@ -42,3 +42,11 @@ module.exports = function (app) {
   })
 
 }
+
+
+/*
+scraper 
+
+https://gist.github.com/Raflixyz/b1ccd75f54e6de6d5106009f20e70c77
+
+*/
