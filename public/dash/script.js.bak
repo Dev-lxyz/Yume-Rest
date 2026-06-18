@@ -108,21 +108,6 @@ body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
 .glow-blob.b{width:420px;height:420px;background:var(--acc2);bottom:-140px;right:-100px;opacity:.06;}
 .glow-blob.c{width:300px;height:300px;background:var(--acc3);top:50%;left:50%;transform:translate(-50%,-50%);opacity:.04;}
 /* Loader */
-
-
-/* select */
-.f-select-fake{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);color:var(--t1);font-size:12px;cursor:pointer;}
-.f-select-fake .fsf-text{text-transform:lowercase;color:var(--t2);}
-.opt-sheet-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,0);display:flex;align-items:flex-end;transition:background .25s;}
-.opt-sheet-overlay.open{background:rgba(0,0,0,.5);}
-.opt-sheet{width:100%;background:var(--bg1);border-radius:16px 16px 0 0;padding:10px 0 20px;transform:translateY(100%);transition:transform .25s var(--ease);}
-.opt-sheet-overlay.open .opt-sheet{transform:translateY(0);}
-.opt-sheet-handle{width:36px;height:4px;background:var(--bdr2);border-radius:99px;margin:0 auto 12px;}
-.opt-sheet-item{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;font-size:14px;font-weight:600;color:var(--t1);cursor:pointer;}
-.opt-sheet-item:active{background:var(--bg2);}
-.opt-sheet-item.sel{color:var(--acc);}
-
-
 #loader{position:fixed;inset:0;z-index:9999;background:var(--bg1);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .4s var(--ease);}
 #loader.out{opacity:0;pointer-events:none;}
 .loader-logo{width:60px;height:60px;border-radius:14px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:800;font-size:28px;color:#fff;box-shadow:0 0 40px rgba(99,102,241,.5);animation:pulseLogo 1.4s ease-in-out infinite;}
@@ -1320,22 +1305,20 @@ function buildFields(params){
   let h='';
   if(Array.isArray(params)){
     params.forEach(s=>{if(!s.name||!s.options)return;
-      h+=`<div class="f-group"><label class="f-label">${esc(s.name)}</label>
-        <div class="f-select-fake ep-param" data-param="${esc(s.name)}" data-value="" onclick="openOptionSheet(this)">
-          <span class="fsf-text">default</span><i class="fas fa-chevron-down"></i>
-        </div>
-        <div class="fsf-options" style="display:none">${s.options.map(o=>`<div data-val="${esc(o.value)}">${esc(o.label)}</div>`).join('')}</div>
-      </div>`;
+      h+=`<div class="f-group"><label class="f-label">${esc(s.label||s.name)}</label>
+        <select class="f-select ep-param" data-param="${esc(s.name)}">
+          <option value="">— ${esc(s.label||s.name)} —</option>
+          ${s.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
+        </select></div>`;
     });
   }else{
     Object.entries(params).forEach(([k,v])=>{
       if(v&&typeof v==='object'&&v.options){
-        h+=`<div class="f-group"><label class="f-label">${esc(k)}</label>
-          <div class="f-select-fake ep-param" data-param="${esc(v.name||k)}" data-value="" onclick="openOptionSheet(this)">
-            <span class="fsf-text">default</span><i class="fas fa-chevron-down"></i>
-          </div>
-          <div class="fsf-options" style="display:none">${v.options.map(o=>`<div data-val="${esc(o.value)}">${esc(o.label)}</div>`).join('')}</div>
-        </div>`;
+        h+=`<div class="f-group"><label class="f-label">${esc(v.label||k)}</label>
+          <select class="f-select ep-param" data-param="${esc(v.name||k)}">
+            <option value="">— ${esc(v.label||k)} —</option>
+            ${v.options.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
+          </select></div>`;
       }else{
         h+=`<div class="f-group"><label class="f-label">${esc(k)}</label>
           <input class="f-input ep-param" type="text" data-param="${esc(k)}" placeholder="${esc(String(v||''))}">
@@ -1345,35 +1328,6 @@ function buildFields(params){
   }
   return h||'<p class="no-params">Sin parámetros.</p>';
 }
-
-/* ── Option sheet (estilo bottom sheet nativo) ── */
-window.openOptionSheet=function(trigger){
-  const optsBox=trigger.nextElementSibling;
-  const opts=[...optsBox.querySelectorAll('div')].map(d=>({val:d.dataset.val,label:d.textContent}));
-  const current=trigger.dataset.value;
-
-  const overlay=document.createElement('div');
-  overlay.className='opt-sheet-overlay';
-  overlay.innerHTML=`
-    <div class="opt-sheet">
-      <div class="opt-sheet-handle"></div>
-      ${opts.map(o=>`<div class="opt-sheet-item ${o.val===current?'sel':''}" data-val="${esc(o.val)}">
-        ${esc(o.label)}${o.val===current?'<i class="fas fa-check"></i>':''}
-      </div>`).join('')}
-    </div>`;
-  document.body.appendChild(overlay);
-  requestAnimationFrame(()=>overlay.classList.add('open'));
-
-  overlay.addEventListener('click',e=>{
-    const item=e.target.closest('.opt-sheet-item');
-    if(item){
-      trigger.dataset.value=item.dataset.val;
-      trigger.querySelector('.fsf-text').textContent=item.textContent.replace('✓','').trim()||'default';
-      closeSheet();
-    }else if(e.target===overlay){closeSheet();}
-  });
-  function closeSheet(){overlay.classList.remove('open');setTimeout(()=>overlay.remove(),250);}
-};
 
 /* ── Toggle / Filter ──── */
 window.toggleEp=function(key){$('body-'+key)?.classList.toggle('open');$('chev-'+key)?.classList.toggle('open');};
@@ -1393,18 +1347,6 @@ window.filterAll=function(){
     const c=el.querySelector('[style*="color:var(--acc)"]')?.textContent.toLowerCase()||'';
     el.classList.toggle('hidden',q!==''&&!p.includes(q)&&!n.includes(q)&&!c.includes(q));
   });
-};
-
-function buildUrl(ci,ei,isAll){
-  const ep=DATA.categories[ci].items[ei];
-  const base=BASE+ep.path.split('?')[0];
-  const prefix=isAll?'all-':'';
-  const params=new URLSearchParams();
-  document.querySelectorAll('#form-'+prefix+ci+'-'+ei+' .ep-param').forEach(inp=>{
-    const v=(inp.tagName==='DIV'?inp.dataset.value:inp.value)?.trim()||'';
-    if(v)params.append(inp.getAttribute('data-param'),v);
-  });
-  return params.toString()?base+'?'+params:base;
 };
 
 /* ── Build URL ────────── */
