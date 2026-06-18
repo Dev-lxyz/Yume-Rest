@@ -1450,6 +1450,8 @@ async function execute(ev,ci,ei,isAll){
     REQ_LOG.push({url,status:res.status,ms,method,ip:getIp(),
       ts:pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds()),err:!ok});
 
+  btn.classList.add('loading');btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Ejecutando…';
+  resp.classList.add('open');rc.textContent='';
     let rawText='';
     if(ct.includes('application/json')){
       const raw=await res.text();rawText=raw;
