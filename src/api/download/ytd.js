@@ -17,14 +17,28 @@ module.exports = function (app) {
 
   async function getjson() {
     if (json) return json
-    const get = await axios.get('https://ytmp3.ai')
-    const html = get.data
-    const m = /var json = JSON\.parse\('([^']+)'\)/.exec(html)
-    json = JSON.parse(m[1])
-    return json
+    try {
+      const get = await axios.get('https://ytmp3.ai')
+      const html = get.data
+      const m = /var json = JSON\.parse\('([^']+)'\)/.exec(html)
+      
+      if (!m || !m[1]) {
+        throw new Error('No se pudo extraer el JSON de la página')
+      }
+      
+      json = JSON.parse(m[1])
+      return json
+    } catch (error) {
+      console.error('Error en getjson:', error.message)
+      throw error
+    }
   }
 
   function authorization() {
+    if (!json || !json[0] || !json[2]) {
+      throw new Error('JSON no está inicializado correctamente')
+    }
+    
     let e = ''
     for (let i = 0; i < json[0].length; i++) {
       e += String.fromCharCode(
@@ -42,7 +56,7 @@ module.exports = function (app) {
       /\/shorts\/([a-zA-Z0-9_-]{11})/.exec(url) ||
       /\/live\/([a-zA-Z0-9_-]{11})/.exec(url)
 
-    if (!m) throw new Error('invalid youtube url')
+    if (!m) throw new Error('Invalid YouTube URL')
     return m[1]
   }
 
@@ -140,6 +154,7 @@ module.exports = function (app) {
       })
 
     } catch (e) {
+      console.error('Error en endpoint:', e)
       return res.status(500).json({
         status: false,
         error: e.message
