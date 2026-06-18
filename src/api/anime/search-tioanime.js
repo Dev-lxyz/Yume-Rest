@@ -237,7 +237,7 @@ module.exports = function (app) {
 
   // 📖 DETAIL
   // GET /anime/detail/tioanime?url=https://tioanime.com/anime/naruto
-  app.get('/anime/detail/tioanime1', async (req, res) => {
+  app.get('/anime/detail/tioanime', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })

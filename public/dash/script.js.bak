@@ -1426,3 +1426,6 @@ window.dlResp=function(key){
 window.clearResp=function(key){
   $('resp-'+key)?.classList.remove('open');const rc=$('rc-'+key);if(rc)rc.innerHTML='';delete lastResp[key];
 };
+
+
+mano agrega en dónde es de select options uno personalizado diferente ose personalizado como el k da xd defecto quiero un pro solo pasa de la línea k comenta ose línea y hasta la lineas k termina si así me pasa ese tyoe de code domas para esa línea
