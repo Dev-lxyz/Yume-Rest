@@ -52,6 +52,17 @@
       "status": true,
       "items": [
         {
+          "name": "❀ 𝗚𝗽𝘁-3.5 𝗔𝗜",
+          "desc": "Chat with chateverywhere",
+          "path": "/ai/gpt-3.5",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "text": "Enter text...",
+            "lang": "Enter lang..."
+          }
+        },
+        {
           "name": "❀ 𝗦𝗵𝗮𝗱𝗼𝘄 𝗖𝗵𝗮𝘁",
           "desc": "Chat with shadow / Nexu's Light",
           "path": "/ai/shadow",
