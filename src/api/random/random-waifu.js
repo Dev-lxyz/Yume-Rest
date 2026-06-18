@@ -1,68 +1,40 @@
-const axios = require("axios")
-
 module.exports = function (app) {
 
-  const SFW_TYPES = [
-    "waifu",
-    "neko",
-    "shinobu",
-    "megumin"
-  ]
-
-  // 🔹 Tipos disponibles
-  app.get("/random/types", (req, res) => {
-    res.json({
-      status: true,
-      types: SFW_TYPES
-    })
-  })
-
-  // 🔹 Random Waifu usando nekos.best
-  app.get("/random/waifu", async (req, res) => {
+  app.get('/random/waifu', async (req, res) => {
     try {
+      const { nsfw, limit } = req.query
 
-      const type = SFW_TYPES[
-        Math.floor(Math.random() * SFW_TYPES.length)
-      ]
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const pageSize = Math.min(Math.max(parseInt(limit) || 10, 1), 30)
 
-      const { data } = await axios.get(
-        `https://nekos.best/api/v2/${type}`
-      )
+      const params = new URLSearchParams({
+        isNsfw: String(isNsfw),
+        orderBy: "Random",
+        page: "1",
+        pageSize: String(pageSize)
+      })
 
-      const result = data.results?.[0]
+      const apiRes = await fetch(`https://api.waifu.im/images?${params}`)
+      const data = await apiRes.json()
 
-      if (!result?.url) {
-        return res.status(500).json({
+      if (!apiRes.ok || !data?.items) {
+        return res.json({
           status: false,
-          message: "No se pudo obtener imagen"
+          error: "No se pudo obtener imagenes"
         })
       }
 
-      const extension = result.url
-        .split(".")
-        .pop()
-        .split("?")[0]
-
-      return res.json({
+      res.json({
         status: true,
-        result: {
-          name: `waifu_${Date.now()}.${extension}`,
-          extension,
-          type,
-          artist_name: result.artist_name || null,
-          artist_href: result.artist_href || null,
-          anime_name: result.anime_name || null,
-          source_url: result.source_url || null,
-          dl_url: result.url
-        },
-        timestamp_ms: Date.now(),
-        timestamp_iso: new Date().toISOString()
+        nsfw: isNsfw,
+        total: data.items.length,
+        data: data.items.map(item => item.url)
       })
 
-    } catch (e) {
-      return res.status(500).json({
+    } catch (err) {
+      res.json({
         status: false,
-        message: e.response?.data || e.message
+        error: err.message
       })
     }
   })

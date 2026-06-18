@@ -52,7 +52,6 @@ module.exports = function (app) {
         const media = this.pickBest(filtered, type)
 
         return {
-          status: true,
           title: this.clean(data.title) || 'download',
           source: url,
           type,
