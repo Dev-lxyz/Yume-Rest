@@ -1423,6 +1423,7 @@ window.copyUrlByKey=function(rawKey,isAll){
   navigator.clipboard.writeText(buildUrl(c,e,isAll==='true'));toast('URL copiada ✓');
 };
 
+
 /* ── Execute ──────────── */
 async function execute(ev,ci,ei,isAll){
   ev.preventDefault();
@@ -1449,12 +1450,14 @@ async function execute(ev,ci,ei,isAll){
     REQ_LOG.push({url,status:res.status,ms,method,ip:getIp(),
       ts:pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds()),err:!ok});
 
+
+    let rawText='';
     if(ct.includes('application/json')){
-      const raw=await res.text();
+      const raw=await res.text();rawText=raw;
       try{const p=JSON.parse(raw);lastResp[key]=p;rc.innerHTML=hl(JSON.stringify(p,null,2));}
       catch{rc.textContent=raw;}
     }else if(ct.includes('text/html')){
-      const raw=await res.text();
+      const raw=await res.text();rawText=raw;
       rc.innerHTML=(!ok?`<div style="font-size:10px;color:var(--acc3);margin-bottom:7px">⚠ HTTP ${res.status}</div>`:'')+
         `<iframe sandbox="allow-same-origin" srcdoc="${raw.replace(/"/g,'&quot;')}" style="width:100%;min-height:260px;border:none;border-radius:6px;background:#fff"></iframe>`;
     }else if(ct.includes('image/')){
@@ -1463,7 +1466,11 @@ async function execute(ev,ci,ei,isAll){
       const blob=await res.blob();rc.innerHTML=`<video controls style="width:100%"><source src="${URL.createObjectURL(blob)}"></video>`;
     }else if(ct.includes('audio/')){
       const blob=await res.blob();rc.innerHTML=`<audio controls><source src="${URL.createObjectURL(blob)}"></audio>`;
-    }else{rc.textContent=(await res.text())||'(vacío)';}
+    }else{const raw=await res.text();rawText=raw;rc.textContent=raw||'(vacío)';}
+
+    const lineCount=rawText?rawText.split('\n').length:0;
+    rtxt.textContent='HTTP '+res.status+' · '+ms+'ms'+(lineCount?' · '+lineCount+' líneas':'');
+
     toast((ok?'✓':'✗')+' HTTP '+res.status+' · '+ms+'ms');
   }catch(err){
     rdot.className='resp-dot err';rtxt.textContent='Network Error';rc.textContent='Network Error: '+err.message;
