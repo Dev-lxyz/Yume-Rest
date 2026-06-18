@@ -1,37 +1,41 @@
-const axios = require("axios");
-
 module.exports = function (app) {
-  const SFW_TYPES = ["waifu", "neko", "trap", "blowjob"];
 
-  app.get("/nsfw/types", (req, res) => {
-    res.json({
-      status: true,
-      result: { types: SFW_TYPES }
-    });
-  });
-
-  app.get("/nsfw/nsfw", async (req, res) => {
+  app.get('/random/nsfw/waifu', async (req, res) => {
     try {
-      const type = SFW_TYPES[Math.floor(Math.random() * SFW_TYPES.length)];
+      const { nsfw, limit } = req.query
 
-      const { data } = await axios.get(`https://api.waifu.pics/nsfw/${type}`);
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const count = Math.min(Math.max(parseInt(limit) || 1, 1), 10)
 
-      const extension = data.url.split(".").pop().split("?")[0];
-      const filename = `${type}_${Date.now()}.${extension}`;
+      const params = new URLSearchParams({
+        isNsfw: String(isNsfw),
+        orderBy: "Random",
+        page: "1",
+        pageSize: String(count)
+      })
 
+      const apiRes = await fetch(`https://api.waifu.im/images?${params}`)
+      const data = await apiRes.json()
+
+      if (!apiRes.ok || !data?.items?.length) {
+        return res.json({
+          status: false,
+          error: "No se pudo obtener imagen"
+        })
+      }
+
+      const urls = data.items.map(item => item.url)
       res.json({
         status: true,
-        result: {
-          type,
-          name: filename,
-          dl_url: data.url
-        }
-      });
+        result: count === 1 ? urls[0] : urls
+      })
+
     } catch (err) {
-      res.status(500).json({
+      res.json({
         status: false,
-        result: { error: err.message }
-      });
+        error: err.message
+      })
     }
-  });
-};
+  })
+
+}

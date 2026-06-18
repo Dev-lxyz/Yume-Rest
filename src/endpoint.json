@@ -1562,9 +1562,9 @@
       "warning": "Solo para mayores de 18 años",
       "items": [
         {
-          "name": "𝗡𝗦𝗙𝗪",
+          "name": "𝗪𝗮𝗶𝗳𝘂",
           "desc": "Imagenes aleatorias categoría NSFW",
-          "path": "/nsfw/nsfw",
+          "path": "/random/nsfw/waifu",
           "method": "GET",
           "status": true
         },

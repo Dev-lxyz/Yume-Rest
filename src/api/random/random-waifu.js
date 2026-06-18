@@ -5,7 +5,7 @@ module.exports = function (app) {
       const { nsfw, limit } = req.query
 
       const isNsfw = nsfw === 'true' || nsfw === '1'
-      const pageSize = Math.min(Math.max(parseInt(limit) || 10, 1), 30)
+      const pageSize = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
 
       const params = new URLSearchParams({
         isNsfw: String(isNsfw),
