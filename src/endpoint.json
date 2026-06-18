@@ -1840,9 +1840,9 @@
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗹𝗲𝗺𝗮𝘁𝗲",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗹𝗺𝗮𝘁𝗲",
           "desc": "Downloader from Applemusic.",
-          "path": "/download/aplemate",
+          "path": "/download/aplmate",
           "method": "GET",
           "status": true,
           "params": {

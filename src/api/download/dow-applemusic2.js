@@ -1,95 +1,119 @@
 const axios = require('axios')
+const { wrapper } = require('axios-cookiejar-support')
+const { CookieJar } = require('tough-cookie')
+const path = require('path')
+const fs = require('fs')
+const crypto = require('crypto')
 
-const headers = {
-  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
-  'Accept': 'application/json, text/javascript, */*; q=0.01',
-  'origin': 'https://aaplmusicdownloader.com',
-  'referer': 'https://aaplmusicdownloader.com/',
-  'sec-fetch-site': 'same-origin',
-  'sec-fetch-mode': 'cors',
-  'accept-language': 'id-ID,id;q=0.9,en-AU;q=0.8,en;q=0.7,en-US;q=0.6'
+const BASE = 'https://aplmate.com'
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'
+
+function createClient() {
+  const jar = new CookieJar()
+  return wrapper(axios.create({ jar, withCredentials: true, timeout: 30000, headers: { 'User-Agent': UA } }))
 }
 
-async function aapldown(url, quality = '320') {
+function buildHeaders(cookie, extra = {}) {
+  return { 'User-Agent': UA, 'Origin': BASE, 'Referer': `${BASE}/es1`, 'Cookie': cookie, ...extra }
+}
 
-  const init = await axios.get('https://aaplmusicdownloader.com/', { headers })
-  const cookies = init.headers['set-cookie']
-  const cookieStr = cookies ? cookies.map(c => c.split(';')[0]).join('; ') : ''
+async function scrape(appleMusicUrl) {
+  const client = createClient()
 
-  const reqheaders = { ...headers, 'Cookie': cookieStr, 'x-requested-with': 'XMLHttpRequest' }
+  const page = await client.get(`${BASE}/es1`, { responseType: 'text' })
+  const rawCookies = page.headers['set-cookie'] || []
+  const cookie = rawCookies.map(s => s.split(';')[0]).join('; ')
 
-  const metadata = await axios.get(`https://aaplmusicdownloader.com/api/song_url.php?url=${encodeURIComponent(url)}`, { headers: reqheaders })
-  const meta = metadata.data
+  const verify = await client.post(
+    `${BASE}/action/userverify`,
+    `url=${encodeURIComponent(appleMusicUrl)}`,
+    { headers: buildHeaders(cookie, { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }) }
+  )
 
-  const swdData = new URLSearchParams()
-  swdData.append('song_name', meta.name.replace(/['"]/g, ''))
-  swdData.append('artist_name', meta.artist.replace(/['"]/g, ''))
-  swdData.append('url', meta.url)
-  swdData.append('token', 'none')
-  swdData.append('zip_download', 'false')
-  swdData.append('quality', quality)
+  const { success, token: verifyToken } = verify.data
+  if (!success || !verifyToken) throw new Error('userverify no devolvió token')
 
-  const swdRes = await axios.post('https://aaplmusicdownloader.com/api/composer/swd.php', swdData, {
-    headers: { ...reqheaders, 'Content-Type': 'application/x-www-form-urlencoded' }
-  })
+  const r1 = await client.post(
+    `${BASE}/action`,
+    new URLSearchParams({ url: appleMusicUrl, 'cf-turnstile-response': verifyToken }).toString(),
+    { headers: buildHeaders(cookie, { 'Content-Type': 'application/x-www-form-urlencoded' }) }
+  )
 
-  const id3Data = new URLSearchParams()
-  id3Data.append('url', swdRes.data.dlink)
-  id3Data.append('name', meta.name)
-  id3Data.append('artist', meta.artist)
-  id3Data.append('album', meta.albumname)
-  id3Data.append('thumb', meta.thumb)
+  const j1 = r1.data
+  if (j1.error) throw new Error(`/action falló: ${j1.message}`)
+  const actionHtml = j1.html || j1.data
 
-  const id3Res = await axios.post('https://aaplmusicdownloader.com/api/composer/ffmpeg/saveid3.php', id3Data, {
-    headers: { ...reqheaders, 'Content-Type': 'application/x-www-form-urlencoded' },
-    responseType: 'text'
-  })
+  const dataMatch  = actionHtml.match(/name="data"\s+value='([^']+)'/)
+  const baseMatch  = actionHtml.match(/name="base"\s+value="([^"]+)"/)
+  const tokenMatch = actionHtml.match(/name="token"\s+value="([^"]+)"/)
+  if (!dataMatch || !baseMatch || !tokenMatch) throw new Error('No se pudieron extraer los campos del HTML')
+
+  const r2 = await client.post(
+    `${BASE}/action/track`,
+    new URLSearchParams({ data: dataMatch[1], base: baseMatch[1], token: tokenMatch[1] }).toString(),
+    { headers: buildHeaders(cookie, { 'Content-Type': 'application/x-www-form-urlencoded' }) }
+  )
+
+  const j2 = r2.data
+  if (j2.error) throw new Error(`/action/track falló: ${j2.message}`)
+  const trackHtml = j2.html || j2.data
+
+  const links = [...trackHtml.matchAll(/href="(https:\/\/cdndl\.aplmate\.com\/mp3\?token=[^"]+)"/g)].map(m => m[1])
+  const labels = [...trackHtml.matchAll(/<span><span>([^<]+)<\/span><\/span>/g)].map(m => m[1].trim())
+
+  let meta = {}
+  try { meta = JSON.parse(Buffer.from(dataMatch[1], 'base64').toString()) } catch {}
 
   return {
-    title: meta.name,
-    album: meta.albumname,
-    artist: meta.artist,
-    thumb: meta.thumb,
-    duration: meta.duration,
-    quality,
-    url_dl: `https://aaplmusicdownloader.com/api/composer/ffmpeg/saved/${id3Res.data}`
+    meta,
+    total: links.length,
+    downloads: links.map((url, i) => ({ label: labels[i] || `link-${i}`, url })),
   }
 }
 
-module.exports = function(app) {
+// ─── Endpoint ────────────────────────────────────────────────
+module.exports = function (app) {
+
+  const FILES_DIR = path.join(process.cwd(), 'files')
+  if (!fs.existsSync(FILES_DIR)) fs.mkdirSync(FILES_DIR, { recursive: true })
 
   app.get('/download/applemusic/v2', async (req, res) => {
-    const { url, quality = '320' } = req.query
-
-    if (!url) {
-      return res.status(400).json({
-        status: false,
-        error: 'Falta parámetro ?url='
-      })
-    }
-
-    const allowed = ['64', '128', '192', '256', '320', 'm4a']
-    if (!allowed.includes(quality)) {
-      return res.status(400).json({
-        status: false,
-        error: `Calidad inválida. Usa: ${allowed.join(', ')}`
-      })
-    }
-
     try {
-      const result = await aapldown(url, quality === 'm4a' ? 'original' : quality)
+      const { url } = req.query
 
-      res.json({
+      if (!url)
+        return res.status(400).json({ status: false, message: 'Falta ?url= / las calides no sirven x ahora ' })
+
+      if (!url.includes('music.apple.com'))
+        return res.status(400).json({ status: false, message: 'La URL debe ser de Apple Music' })
+
+      const result = await scrape(url)
+
+      if (!result.downloads.length)
+        return res.status(404).json({ status: false, message: 'No se encontraron links de descarga' })
+
+      // Descargar el primer link (Download Mp3) a /files
+      const firstUrl = result.downloads[0].url
+      const file = await axios.get(firstUrl, { responseType: 'arraybuffer', timeout: 60000 })
+
+      const ext = path.extname(firstUrl.split('?')[0]) || '.mp3'
+      const id = crypto.randomBytes(10).toString('hex')
+      const name = id + ext
+      const filePath = path.join(FILES_DIR, name)
+      fs.writeFileSync(filePath, file.data)
+
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+
+      return res.json({
         status: true,
-        result
+        meta: result.meta,
+        dl: `${baseUrl}/files/${name}`,
+        total: result.total,
+        downloads: result.downloads,
       })
 
     } catch (err) {
-      res.status(500).json({
-        status: false,
-        error: 'Error Apple Music',
-        detail: err.message
-      })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
