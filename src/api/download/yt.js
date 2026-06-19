@@ -1,126 +1,78 @@
 const axios = require('axios')
 
-const API = 'https://api.rifkyshre.biz.id'
-const ROUTE = '/scrape/ssyoutube'
+const API_KEY = 'dfcb6d76f2f6a9894gjkege8a4ab232222'
+const VALID_FORMATS = ['mp3', '144', '240', '360', '480', '720', '1080']
 
-// ─── Validar headers del cliente ─────────────────────────────
-function validateHeaders(req) {
-  const host = req.get('host') // tu dominio/host
-  const referer = (req.headers['referer'] || '').toLowerCase()
-  const accept = (req.headers['accept'] || '').toLowerCase()
-  const contentType = (req.headers['content-type'] || '').toLowerCase()
-  const userAgent = req.headers['user-agent'] || ''
-
-  const errors = []
-
-  if (!referer.includes(host))
-    errors.push(`Referer: https://${host}/`)
-
-  if (!accept.includes('application/json'))
-    errors.push('Accept: application/json, text/plain, */*')
-
-  if (!contentType.includes('application/json'))
-    errors.push('Content-Type: application/json')
-
-  if (!userAgent || userAgent.length < 20)
-    errors.push('User-Agent: Mozilla/5.0 ...')
-
-  return { valid: errors.length === 0, missing: errors, host }
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0',
+  'Accept': '*/*',
+  'Accept-Language': 'es-ES,es;q=0.9',
+  'Referer': 'https://en.loader.to/',
+  'Origin': 'https://en.loader.to',
 }
 
-// ─── Scraper ─────────────────────────────────────────────────
-async function scrapeSSYoutube(url) {
-  const response = await axios.post(
-    `${API}${ROUTE}`,
-    { url },
-    {
-      timeout: 60000,
-      validateStatus: () => true,
-      headers: {
-        'Content-Type': 'application/json',
-        'Origin': 'https://code.rifkyshre.biz.id',
-        'Referer': 'https://code.rifkyshre.biz.id/',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
-        'Accept': 'application/json, text/plain, */*',
-      },
-    }
-  )
+async function downloadYoutube(videoUrl, format = 'mp3') {
+  // 1. Iniciar
+  const apiUrl = `https://p.savenow.to/api/v2/download?format=${format}&url=${encodeURIComponent(videoUrl)}&apikey=${API_KEY}`
+  const { data: init } = await axios.get(apiUrl, { headers: HEADERS, timeout: 20000 })
 
-  const body = response.data
-  if (!body?.status) {
-    throw Object.assign(
-      new Error(body?.error || 'Error desconocido'),
-      { code: body?.code ?? response.status }
-    )
+  if (!init.success) throw new Error(init.message || 'No se pudo iniciar la descarga')
+
+  // 2. Esperar progreso
+  let downloadUrl = ''
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 2000))
+
+    const { data: progress } = await axios.get(`${init.progress_url}&_=${Date.now()}`, {
+      headers: HEADERS,
+      timeout: 15000,
+    })
+
+    if (progress.download_url) {
+      downloadUrl = progress.download_url
+      break
+    }
   }
 
-  return { code: body.code, result: body.data }
+  if (!downloadUrl) throw new Error('Tardó demasiado en procesarse — intenta de nuevo')
+
+  return {
+    title: init.title,
+    format: init.format || format,
+    download: downloadUrl,
+  }
 }
 
 module.exports = function (app) {
 
-  // ─── GET ────────────────────────────────────────────────────
-  app.get('/api/youtube2.php', async (req, res) => {
+  // GET /download/ytloader?url=...&format=mp3
+  app.get('/download/ytloader', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, format = 'mp3' } = req.query
 
       if (!url)
         return res.status(400).json({
           status: false,
           message: 'Falta ?url=',
         })
-/*
-      const host = req.get('host')
-      const referer = (req.headers['referer'] || '').toLowerCase()
-      const userAgent = req.headers['user-agent'] || ''
 
-      if (!referer.includes(host) || userAgent.length < 20)
-        return res.status(403).json({
-          status: false,
-          message: 'Headers requeridos faltantes',
-          required: {
-            'Referer': `https://${host}/`,
-            'User-Agent': 'Mozilla/5.0 ...',
-          },
-        })*/
-
-      const data = await scrapeSSYoutube(url)
-      return res.json({ status: true, ...data })
-
-    } catch (err) {
-      return res.status(500).json({ status: false, code: err.code, message: err.message })
-    }
-  })
-
-  app.post('/api/youtube.php', async (req, res) => {
-    try {
-      const url = req.body?.url || req.query?.url
-
-      if (!url)
+      if (!VALID_FORMATS.includes(format))
         return res.status(400).json({
           status: false,
-          message: 'Falta { url } en el body',
+          message: `Format inválido. Disponibles: ${VALID_FORMATS.join(', ')}`,
         })
 
-      const { valid, missing, host } = validateHeaders(req)
-      if (!valid)
-        return res.status(403).json({
-          status: false,
-          message: 'Headers requeridos faltantes',
-          missing,
-          required: {
-            'Referer': `https://${host}/`,
-            'Accept': 'application/json, text/plain, */*',
-            'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...',
-          },
-        })
+      const result = await downloadYoutube(url, format)
 
-      const data = await scrapeSSYoutube(url)
-      return res.json({ status: true, ...data })
+      return res.json({
+        status: true,
+        title: result.title,
+        format: result.format,
+        download: result.download,
+      })
 
     } catch (err) {
-      return res.status(500).json({ status: false, code: err.code, message: err.message })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
