@@ -32,8 +32,8 @@
     "cloudscraper": "^4.6.0",
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
+    "jsdom": "latest",
     "archiver": "latest",
-        "archiver": "latest",
     "uuid": "^9.0.1"
   }
 }
