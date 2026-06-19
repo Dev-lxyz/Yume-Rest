@@ -1,117 +1,162 @@
-module.exports = function (app) {
+const axios = require('axios')
 
-  const axios = require('axios')
-  const cheerio = require('cheerio')
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+}
 
-  async function downloadYoutubeKol(videoUrl) {
-    const { data: html, headers } = await axios.get("https://kol.id/download-video/youtube")
-    const match = html.match(/_token:\s*['"]([^'"]+)['"]/)
-    const token = match ? match[1] : null
-    if (!token) throw new Error("Token not found")
-
-    const setCookie = headers['set-cookie'] || []
-    const cookieHeader = setCookie
-      .map(c => c.split(';')[0])
-      .join('; ')
-
-    const response = await axios.post(
-      'https://kol.id/download-video/youtube',
-      new URLSearchParams({
-        url: videoUrl,
-        _token: token
-      }),
+// ─── Fuente 1: YTDown.to ──────────────────────────────────────
+async function ytdown(url, type) {
+  try {
+    const step1 = await axios.post(
+      'https://app.ytdown.to/proxy.php',
+      `url=${encodeURIComponent(url)}`,
       {
         headers: {
-          'accept': '*/*',
-          'accept-language': 'ms-MY',
-          'cache-control': 'no-cache',
-          'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'origin': 'https://kol.id',
-          'pragma': 'no-cache',
-          cookie: cookieHeader,
-          'referer': 'https://kol.id/download-video/youtube',
-          'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Mobile Safari/537.36',
-          'x-requested-with': 'XMLHttpRequest'
-        }
+          ...HEADERS,
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'Origin': 'https://app.ytdown.to',
+          'Referer': 'https://app.ytdown.to/id2/',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        timeout: 20000,
       }
     )
 
-    const $ = cheerio.load(response.data.html)
+    const videoInfo = step1.data
+    if (!videoInfo.api || videoInfo.api.status !== 'ok')
+      throw new Error('No se pudo obtener info del video')
 
-    const title = $('#title-content-here h2').text().trim()
-    const thumbnail = $('#popupCover').attr('src')
+    const { title, mediaItems } = videoInfo.api
+    const videos = mediaItems.filter(v => v.type === 'Video')
+    const audios = mediaItems.filter(v => v.type === 'Audio')
+    const target = type === 'mp3' ? audios[0] : videos[0]
 
-    const channelText = $('.channel-info').clone().children().remove().end().text().trim()
-    const avatar = $('.channel-info img').attr('src')
-    const subscribers = $('.subscriber-info').text().replace(/[()]/g, '').trim()
+    if (!target) throw new Error('Formato no disponible')
 
-    const duration = $('.time-details span')
-      .filter((i, el) => $(el).text().includes('Duration'))
-      .text()
-      .replace('Duration:', '')
-      .trim()
+    const step2 = await axios.post(
+      'https://app.ytdown.to/proxy.php',
+      `url=${encodeURIComponent(target.mediaUrl)}`,
+      {
+        headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded', 'Origin': 'https://app.ytdown.to', 'Referer': 'https://app.ytdown.to/id2/' },
+        timeout: 20000,
+      }
+    )
 
-    const downloads = []
-
-    $('.dropdown-menu a, .growth-btn').each((i, el) => {
-      const label = $(el).text().trim()
-      const url = $(el).attr('href')
-      if (!url) return
-
-      const itagMatch = url.match(/itag=(\d+)/)
-      const mimeMatch = url.match(/mime=([^&]+)/)
-
-      downloads.push({
-        label,
-        url: url.replace(/&amp;/g, '&'),
-        itag: itagMatch ? itagMatch[1] : null,
-        mime: mimeMatch ? decodeURIComponent(mimeMatch[1]) : null
-      })
-    })
+    const data = step2.data
 
     return {
-      title,
-      thumbnail,
-      channel: {
-        name: channelText,
-        avatar,
-        subscribers
+      status: true,
+      source: 'YTDown.to',
+      result: {
+        title,
+        type,
+        url: data.api.fileUrl,
+        filename: data.api.fileName,
+        size: data.api.fileSize,
       },
-      duration,
-      downloads
     }
+  } catch (error) {
+    return { status: false, error: error.message }
   }
+}
 
-  app.get('/kol', async (req, res) => {
+// ─── Fuente 2: TikTok (tikwm) ──────────────────────────────────
+async function tiktokDl(url, type) {
+  try {
+    const { data } = await axios.get(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`, {
+      headers: HEADERS,
+      timeout: 15000,
+    })
+
+    if (data.code !== 0) throw new Error(data.msg || 'Error TikTok')
+
+    const v = data.data
+    const isAudio = type === 'mp3'
+
+    return {
+      status: true,
+      source: 'TikWM',
+      result: {
+        title: v.title || 'TikTok Video',
+        type: isAudio ? 'mp3' : 'mp4',
+        url: isAudio ? v.music : (v.hdplay || v.play),
+        filename: `${(v.title || 'tiktok').replace(/[^a-zA-Z0-9]/g, '_').substring(0, 50)}.${isAudio ? 'mp3' : 'mp4'}`,
+        size: 'Unknown',
+      },
+    }
+  } catch (error) {
+    return { status: false, error: error.message }
+  }
+}
+
+// ─── Fuente 3: Instagram (igram-style) ─────────────────────────
+async function instagramDl(url) {
+  try {
+    const { data } = await axios.get('https://api.tikmate.app/api/lookup', {
+      params: { url },
+      headers: HEADERS,
+      timeout: 15000,
+    })
+
+    if (!data?.url) throw new Error('Gagal Instagram')
+
+    return {
+      status: true,
+      source: 'Instagram',
+      result: {
+        title: data.title || 'Instagram Media',
+        type: 'mp4',
+        url: data.url,
+        filename: `${(data.title || 'instagram').replace(/[^a-zA-Z0-9]/g, '_')}.mp4`,
+        size: data.size || 'Unknown',
+      },
+    }
+  } catch (error) {
+    return { status: false, error: error.message }
+  }
+}
+
+// ─── Endpoint con fallback chain ───────────────────────────────
+module.exports = function (app) {
+
+  // GET /download/universal?url=...&type=mp4
+  app.get('/yt', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, type = 'mp4' } = req.query
 
-      if (!url) {
-        return res.json({
+      if (!url)
+        return res.status(400).json({
           status: false,
-          error: "Falta parametro ?url="
+          message: 'Falta ?url=',
         })
+
+      const fmt = type.toLowerCase()
+      const isTikTok = url.includes('tiktok.com')
+      const isInstagram = url.includes('instagram.com')
+      const isYouTube = url.includes('youtube.com') || url.includes('youtu.be')
+
+      const attempts = []
+
+      if (isTikTok) attempts.push(() => tiktokDl(url, fmt))
+      else if (isInstagram) attempts.push(() => instagramDl(url))
+      else if (isYouTube) attempts.push(() => ytdown(url, fmt))
+      else {
+        // Si no detecta plataforma, intenta todas
+        attempts.push(() => ytdown(url, fmt), () => tiktokDl(url, fmt), () => instagramDl(url))
       }
 
-      const result = await downloadYoutubeKol(url)
-
-      if (!result.downloads.length) {
-        return res.json({
-          status: false,
-          error: "No se encontraron links de descarga"
-        })
+      for (const attempt of attempts) {
+        const result = await attempt()
+        if (result.status) return res.json(result)
       }
 
-      res.json({
-        status: true,
-        data: result
+      return res.status(500).json({
+        status: false,
+        message: 'Todos los métodos fallaron — la URL puede no ser soportada',
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
