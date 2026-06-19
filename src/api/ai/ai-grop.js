@@ -6,7 +6,7 @@ module.exports = function (app) {
   const MODEL = 'llama-3.3-70b-versatile'
 
   async function chat(message, systemPrompt) {
-    const apiKey = process.env.GROQ_API_KEY
+    const apiKey = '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'
 
     if (!apiKey) {
       throw new Error('Falta configurar GROQ_API_KEY en las variables de entorno del servidor')
