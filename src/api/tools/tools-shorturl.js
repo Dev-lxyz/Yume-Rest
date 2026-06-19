@@ -5,7 +5,7 @@ module.exports = function (app) {
   const owner = 'Dev-lxyz'
   const repo = 'upload'
   const filePath = 'upload/links.json'
-  const token = process.env.GITHUB_TOKEN || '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'
+  const token = process.env.GITHUB_TOKEN || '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'
 
   let urlMap = {}
   let shaCache = null
