@@ -679,6 +679,16 @@
           }
         },
         {
+          "name": "𝗕𝗿𝗮𝘁 𝗩2",
+          "desc": "Generate sticker brat",
+          "path": "/canvas/brat/v2",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "text": "Enter text..."
+          }
+        },
+        {
           "name": "𝗕𝗿𝗮𝘁 𝗩𝗶𝗱𝗲𝗼",
           "desc": "Generate sticker brat video",
           "path": "/canvas/bratv",
