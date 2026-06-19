@@ -1574,6 +1574,47 @@
           }
         },
         {
+          "name": "𝗗𝗲𝘁𝗮𝗶𝗹 𝗧𝗶𝗼𝗮𝗻𝗶𝗺𝗲",
+          "desc": "detail tioanime.",
+          "path": "/anime/detail/tioanime",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url...."
+          }
+        },
+        {
+          "name": "𝗘𝗽𝗶𝘀𝗼𝗱𝗲 𝗧𝗶𝗼𝗮𝗻𝗶𝗺𝗲",
+          "desc": "Busca links de descarga x episodio.",
+          "path": "/anime/episode/tioanime",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url...."
+          }
+        },
+        {
+          "name": "𝗟𝗮𝘀𝘁𝗲𝗱 𝗧𝗶𝗼𝗮𝗻𝗶𝗺𝗲",
+          "desc": "Busca últimos episodios.",
+          "path": "/anime/latest/tioanime",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "page": "Enter page...."
+          }
+        },
+        {
+          "name": "𝗗𝗶𝗿𝗲𝗰𝘁𝗼𝗿𝘆 𝗧𝗶𝗼𝗮𝗻𝗶𝗺𝗲",
+          "desc": "directory tioanime'.",
+          "path": "/anime/directory/tioanime",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "page": "Enter page....",
+            "genre": "Enter genre..."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗟𝗮𝘁𝗮𝗻𝗶𝗺𝗲",
           "desc": "Busca contenido de latanime.org .",
           "path": "/anime/search/latanime",
