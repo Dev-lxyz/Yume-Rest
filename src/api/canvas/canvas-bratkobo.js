@@ -10,7 +10,7 @@ module.exports = function (app) {
   const fs = require('fs')
   const path = require('path')
 
-  const __dirname = '../../../files'
+  const __dirname = 'files'
   const fontPath = path.join(__dirname, 'patrick.ttf')
   const template = 'https://raw.githubusercontent.com/Dev-lxyz/upload/main/uploads/v9ovz.jpeg'
 
