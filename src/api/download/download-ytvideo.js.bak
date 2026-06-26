@@ -1,255 +1,201 @@
+const axios = require('axios')
+const cheerio = require('cheerio')
+
+const HEADERS = {
+  'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36',
+  'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+  'accept-language': 'id,en;q=0.9',
+  'sec-ch-ua': '"Not)A;Brand";v="8", "Chromium";v="138", "Google Chrome";v="138"',
+  'sec-ch-ua-mobile': '?1',
+  'sec-ch-ua-platform': '"Android"',
+}
+
+// ─── Helpers ─────────────────────────────────────────────────
+function decodeCipher(cipherStr) {
+  if (!cipherStr) return null
+  const params = new URLSearchParams(cipherStr)
+  const urlBase = params.get('url')
+  const signature = params.get('s') || params.get('sig')
+  const sp = params.get('sp') || 'sig'
+  if (!urlBase) return null
+  return signature ? `${urlBase}&${sp}=${signature}` : urlBase
+}
+
+function extractJson(html, varName) {
+  const patterns = [
+    new RegExp(`${varName}\\s*=\\s*({.*?});`, 's'),
+    new RegExp(`${varName}\\s*=\\s*({.*?})[\\s<]`, 's'),
+    new RegExp(`window\\[['"]${varName}['"]\\]\\s*=\\s*({.*?});`, 's'),
+    new RegExp(`window\\[['"]${varName}['"]\\]\\s*=\\s*({.*?})[\\s<]`, 's'),
+  ]
+
+  for (const regex of patterns) {
+    const match = html.match(regex)
+    if (!match) continue
+    try { return JSON.parse(match[1].trim()) } catch {}
+    try { return JSON.parse(match[1].trim().replace(/;$/, '')) } catch {}
+  }
+  return null
+}
+
+function parseMedias(streamingData = {}) {
+  const all = [...(streamingData.formats || []), ...(streamingData.adaptiveFormats || [])]
+
+  return all.map(fmt => {
+    const rawUrl = fmt.url || decodeCipher(fmt.signatureCipher || fmt.cipher || '')
+    const mimeType = fmt.mimeType || ''
+    const isAudio = mimeType.includes('audio')
+
+    let ext = 'unknown'
+    if (mimeType.includes('video/mp4') || mimeType.includes('audio/mp4')) ext = 'mp4'
+    else if (mimeType.includes('webm')) ext = 'webm'
+    else if (mimeType.includes('3gp')) ext = '3gp'
+
+    return {
+      itag: fmt.itag,
+      type: isAudio ? 'audio' : 'video',
+      ext,
+      mimeType,
+      quality: fmt.qualityLabel || fmt.audioQuality || fmt.quality || null,
+      width: fmt.width || null,
+      height: fmt.height || null,
+      fps: fmt.fps || null,
+      bitrate: fmt.bitrate || null,
+      fileSize: fmt.contentLength ? parseInt(fmt.contentLength) : null,
+      durationMs: fmt.approxDurationMs ? parseInt(fmt.approxDurationMs) : null,
+      url: rawUrl,
+      hasCipher: !!(fmt.signatureCipher || fmt.cipher),
+    }
+  })
+}
+
+function extractId(input) {
+  if (!input) return null
+  // Ya es un ID
+  if (/^[a-zA-Z0-9_-]{11}$/.test(input)) return input
+  // URL larga
+  try {
+    const u = new URL(input)
+    if (u.searchParams.get('v')) return u.searchParams.get('v')
+    // youtu.be/ID
+    const parts = u.pathname.split('/').filter(Boolean)
+    return parts[0] || null
+  } catch {
+    return null
+  }
+}
+
+// ─── Core ─────────────────────────────────────────────────────
+async function getYoutubeInfo(videoId) {
+  const url = `https://m.youtube.com/watch?v=${videoId}`
+
+  const { data: html } = await axios.get(url, {
+    headers: HEADERS,
+    timeout: 20000,
+  })
+
+  if (html.includes('Our systems have detected unusual traffic'))
+    throw new Error('YouTube bloqueó la request — intenta con otra IP o más tarde')
+
+  const player = extractJson(html, 'ytInitialPlayerResponse')
+  if (!player) throw new Error('No se pudo extraer ytInitialPlayerResponse')
+
+  // OG tags con cheerio
+  const $ = cheerio.load(html)
+  const og = {}
+  $('meta').each((_, el) => {
+    const key = $(el).attr('property') || $(el).attr('name')
+    if (key && (key.startsWith('og:') || key.startsWith('twitter:'))) {
+      og[key] = $(el).attr('content')
+    }
+  })
+
+  const details = player.videoDetails || {}
+  const micro = player.microformat?.playerMicroformatRenderer || {}
+  const medias = parseMedias(player.streamingData)
+
+  return {
+    videoId: details.videoId || videoId,
+    title: details.title || og['og:title'] || null,
+    author: {
+      name: details.author || null,
+      channelId: details.channelId || null,
+      url: details.channelId ? `https://www.youtube.com/channel/${details.channelId}` : null,
+    },
+    description: details.shortDescription || micro.description?.simpleText || og['og:description'] || null,
+    viewCount: parseInt(details.viewCount || '0'),
+    durationSeconds: parseInt(details.lengthSeconds || '0'),
+    publishDate: micro.publishDate || null,
+    uploadDate: micro.uploadDate || null,
+    category: micro.category || null,
+    isLive: details.isLiveContent || false,
+    thumbnails: details.thumbnail?.thumbnails || [],
+    tags: details.keywords || [],
+    og,
+    totalMedias: medias.length,
+    medias,
+  }
+}
+
+// ─── Endpoints ────────────────────────────────────────────────
 module.exports = function (app) {
 
-  const axios = require('axios')
-  const { CookieJar } = require('tough-cookie')
-  const { wrapper } = require('axios-cookiejar-support')
-
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-
-  class Downr {
-    constructor() {
-      this.base = 'https://downr.org'
-      this.analytics = `${this.base}/.netlify/functions/analytics`
-      this.endpoint = `${this.base}/.netlify/functions/nyt`
-    }
-
-    makeClient(jar) {
-      return wrapper(axios.create({
-        jar,
-        withCredentials: true,
-        validateStatus: () => true,
-        headers: {
-          'User-Agent': UA,
-          'Accept-Language': 'en-US,en;q=0.9'
-        }
-      }))
-    }
-
-    async scrape(url, type = 'video') {
-      try {
-        if (!url) throw new Error('url is required')
-
-        type = String(type).toLowerCase().trim()
-
-        if (!['video', 'audio'].includes(type)) {
-          throw new Error('type must be video or audio')
-        }
-
-        const jar = await this.createSession()
-        const data = await this.fetchInfo(url, jar)
-
-        const medias = Array.isArray(data?.medias) ? data.medias : []
-
-        const filtered = medias.filter((media) => {
-          if (type === 'audio') return this.isAudio(media)
-          return this.isVideo(media)
-        })
-
-        if (!filtered.length) {
-          throw new Error(`No se encontraron formatos de ${type}`)
-        }
-
-        const media = this.pickBest(filtered, type)
-
-        return {
-          title: this.clean(data.title) || 'download',
-          source: url,
-          type,
-          thumbnail: data.thumbnail || data.image || data.cover || null,
-          media: this.format(media),
-          all: filtered.map((item) => this.format(item)),
-        }
-      } catch (e) {
-        return {
-          status: false,
-          msg: e instanceof Error ? e.message : String(e),
-        }
-      }
-    }
-
-    async createSession() {
-      const jar = new CookieJar()
-      const client = this.makeClient(jar)
-
-      await client.get(this.analytics, {
-        headers: {
-          Referer: `${this.base}/`,
-          Origin: this.base,
-          Accept: '*/*',
-        },
-        timeout: 30000,
-      }).catch(() => null)
-
-      return jar
-    }
-
-    async fetchInfo(url, jar, retry = false) {
-      const client = this.makeClient(jar)
-
-      const response = await client.post(this.endpoint, { url }, {
-        headers: {
-          Referer: `${this.base}/`,
-          Origin: this.base,
-          Accept: '*/*',
-          'Content-Type': 'application/json',
-        },
-        timeout: 60000,
-      })
-
-      if (response.status === 403 && !retry) {
-        const newJar = await this.createSession()
-        return this.fetchInfo(url, newJar, true)
-      }
-
-      if (response.status === 429) {
-        throw new Error('Rate limited')
-      }
-
-      if (response.status !== 200) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-
-      const data = typeof response.data === 'string' ? this.json(response.data) : response.data
-
-      if (!data) {
-        throw new Error('Respuesta inválida del servidor')
-      }
-
-      if (data.error) {
-        throw new Error(data.message || 'URL inválida o no soportada')
-      }
-
-      return data
-    }
-
-    isAudio(media = {}) {
-      const type = this.lower(media.type)
-      const ext = this.lower(media.ext)
-      const mime = this.lower(media.mime || media.mimetype || this.mimeFromUrl(media.url))
-
-      return (
-        type === 'audio' ||
-        mime.startsWith('audio/') ||
-        ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac'].includes(ext)
-      )
-    }
-
-    isVideo(media = {}) {
-      const type = this.lower(media.type)
-      const ext = this.lower(media.ext)
-      const mime = this.lower(media.mime || media.mimetype || this.mimeFromUrl(media.url))
-
-      return (
-        type === 'video' ||
-        mime.startsWith('video/') ||
-        ['mp4', 'webm', 'mov', 'mkv'].includes(ext)
-      )
-    }
-
-    pickBest(list = [], type = 'video') {
-      const sorted = [...list].sort((a, b) => {
-        if (type === 'audio') {
-          return this.num(b.bitrate) - this.num(a.bitrate)
-        }
-
-        const audioB = b.is_audio ? 1 : 0
-        const audioA = a.is_audio ? 1 : 0
-
-        if (audioB !== audioA) {
-          return audioB - audioA
-        }
-
-        const heightB = this.num(b.height)
-        const heightA = this.num(a.height)
-
-        if (heightB !== heightA) {
-          return heightB - heightA
-        }
-
-        return this.num(b.bitrate) - this.num(a.bitrate)
-      })
-
-      return sorted[0] || null
-    }
-
-    format(media = {}) {
-      return {
-        url: media.url || null,
-        type: media.type || null,
-        ext: media.ext || null,
-        quality: media.quality || media.label || null,
-        height: media.height || null,
-        width: media.width || null,
-        bitrate: media.bitrate || null,
-        size: media.size || media.filesize || media.fileSize || null,
-        audio: Boolean(media.is_audio),
-      }
-    }
-
-    mimeFromUrl(url) {
-      try {
-        return new URL(url).searchParams.get('mime') || ''
-      } catch {
-        return ''
-      }
-    }
-
-    json(text) {
-      try {
-        return JSON.parse(text)
-      } catch {
-        return null
-      }
-    }
-
-    clean(value) {
-      if (value == null) return null
-      const text = String(value).trim()
-      return text || null
-    }
-
-    lower(value) {
-      return String(value || '').toLowerCase().trim()
-    }
-
-    num(value) {
-      const n = Number(value)
-      return Number.isFinite(n) ? n : 0
-    }
-  }
-
-  const downr = new Downr()
-
+  // 📖 INFO + MEDIAS
+  // GET /yt/info2?url=https://youtu.be/xxx
+  // GET /yt/info2?url=dQw4w9WgXcQ
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, type } = req.query
-
-      if (!url) {
-        return res.json({
+      const { url } = req.query
+      if (!url)
+        return res.status(400).json({
           status: false,
-          error: "Falta parametro ?url="
+          message: 'Falta ?url= (ID o URL de YouTube)',
         })
-      }
 
-      const result = await downr.scrape(url, type || 'video')
-
-      if (!result.status) {
-        return res.json({
+      const id = extractId(url)
+      if (!id)
+        return res.status(400).json({
           status: false,
-          error: result.msg
+          message: 'URL o ID de YouTube inválido',
         })
-      }
 
-      res.json({
+      const result = await getYoutubeInfo(id)
+
+      return res.json({ status: true, ...result })
+
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
+    }
+  })
+
+  // 🎬 SOLO VIDEO FORMATS
+  // GET /yt/formats?url=xxx&type=video
+  app.get('/download/ytvideo/formats', async (req, res) => {
+    try {
+      const { url, type = 'all' } = req.query
+      if (!url)
+        return res.status(400).json({ status: false, message: 'Falta ?url=' })
+
+      const id = extractId(url)
+      if (!id)
+        return res.status(400).json({ status: false, message: 'URL o ID inválido' })
+
+      const result = await getYoutubeInfo(id)
+
+      let medias = result.medias
+      if (type === 'video') medias = medias.filter(m => m.type === 'video')
+      else if (type === 'audio') medias = medias.filter(m => m.type === 'audio')
+
+      return res.json({
         status: true,
-        data: result
+        videoId: result.videoId,
+        title: result.title,
+        total: medias.length,
+        medias,
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
