@@ -2,7 +2,7 @@ module.exports = function (app) {
   const axios = require("axios")
 
   const YURI_JSON_URL =
-    "https://raw.githubusercontent.com/shadox-xyz/Test/main/nsfw/loli.json"
+    "https://raw.githubusercontent.com/Dev-lxyz/alya/main/img/nsfw_loli.json"
 
   async function getRandomYuri() {
     const res = await axios.get(YURI_JSON_URL, { timeout: 10000 })

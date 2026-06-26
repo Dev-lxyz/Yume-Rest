@@ -128,7 +128,9 @@ module.exports = function (app) {
       if (!q) {
         return res.json({
           status: false,
-          error: "Falta parametro ?q="
+          error: "Falta parametro ?q=",
+          example: "/search/google-image?q=alya",
+          example2: "/search/google-images/filters
         })
       }
 
@@ -155,7 +157,7 @@ module.exports = function (app) {
   })
 
   // Lista de filtros disponibles para usar como query params
-  app.get('/search/google-images/filters', (req, res) => {
+  app.get('/search/google-image/filters', (req, res) => {
     res.json({
       status: true,
       data: mapping

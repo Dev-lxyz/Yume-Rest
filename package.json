@@ -1,7 +1,7 @@
 {
   "name": "Nexus-light",
   "version": "2.0",
-  "description": "A simple and customizable API documentation interface built with requiere full velocidad para esta api ya k cuenta con más de 200 endpoint Express.js.",
+  "description": "A simple and customizable API documentation interface built with requiere full velocidad para esta api ya k cuenta con más de 300 endpoint Express.js.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"

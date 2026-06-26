@@ -565,6 +565,13 @@
       "status": true,
       "items": [
         {
+          "name": "𝗖𝗼𝘀𝗽𝗹𝗮𝘆",
+          "desc": "random cosplay.",
+          "path": "/random/cosplay",
+          "method": "GET",
+          "status": true
+        },
+        {
           "name": "𝗔𝗻𝗶𝗺𝗲",
           "desc": "Imagenes aleatorias de personajes animes.",
           "path": "/random/anime",
@@ -2323,7 +2330,7 @@
         },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰 𝗩2",
-          "desc": "Downloader from Applemusic.",
+          "desc": "Downloader from Applemusic (una mrda, muy lento el endpoint).",
           "path": "/download/applemusic/v2",
           "method": "GET",
           "status": true,
@@ -2334,22 +2341,23 @@
         },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣3",
-          "desc": "Downloader from Ytmp4.",
+          "desc": "Downloader from Ytmp3.",
           "path": "/download/ytaudio",
           "method": "GET",
           "status": true,
           "params": {
-            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ"
+            "url": "Enter url..."
           }
         },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣4",
-          "desc": "Downloader from Ytmp3.",
+          "desc": "Downloader from Ytmp4.",
           "path": "/download/ytvideo",
           "method": "GET",
           "status": true,
           "params": {
-            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ"
+            "url": "Enter url...",
+            "quality": "Enter quality: 144p, 240p, 360p, 480p, 720p, 1080p"
           }
         },
         {

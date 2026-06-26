@@ -76,8 +76,7 @@ module.exports = function(app) {
 
       res.json({
         status: true,
-        creator: result.creator,
-        total: data.length,
+        count: data.length,
         result: data
       });
 

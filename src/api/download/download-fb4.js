@@ -180,7 +180,7 @@ module.exports = function (app) {
           source:      target.sourceUrl,
           facebook:    target.url,
           views:       target.views,
-          reactions:   target.reactions,
+          likes:   target.reactions,
           comments:    target.comments,
           shares:      target.shares,
           date:        uploadDate,
