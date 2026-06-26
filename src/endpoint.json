@@ -1909,6 +1909,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗚 𝗦𝘁𝗼𝗿𝘆",
+          "desc": "Downloader from Instagram story",
+          "path": "/download/igstory",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "user": "Enter user..."
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗻𝗮𝗽𝘀𝗮𝘃𝗲",
           "desc": "Downloader from snapsave.app",
           "path": "/download/snapsave",
