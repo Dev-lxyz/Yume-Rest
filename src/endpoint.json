@@ -52,6 +52,26 @@
       "status": true,
       "items": [
         {
+          "name": "𝗚𝗲𝗼𝗸 𝗜𝗔",
+          "desc": "Chat with grokai.bot.",
+          "path": "/ai/grokai",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "text": "Enter text...",
+            "select": {
+              "name": "model",
+              "label": "seleccione modelo.",
+              "options": [
+                {"value": "grok-3", "label": "grok-3"},
+                {"value": "grok-3-mini", "label": "grok-3-mini"},
+                {"value": "grok-2", "label": "grok-2"},
+                {"value": "grok-2-mini", "label": "grok-2-mini"}
+              ]
+            }
+          }
+        },
+        {
           "name": "❀ 𝗚𝗽𝘁-3.5 𝗔𝗜",
           "desc": "Chat with chateverywhere",
           "path": "/ai/gpt-3.5",

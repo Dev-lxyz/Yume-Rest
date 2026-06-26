@@ -4,7 +4,6 @@ const axios = require('axios')
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 const BASE = 'https://chatgpt.com/backend-anon'
 
-// ─── Helpers ─────────────────────────────────────────────────
 function baseCfg() {
   const cores = [8, 12, 16, 24]
   const screens = [3000, 4000, 6000]
@@ -62,7 +61,6 @@ function parseSse(raw) {
   return { answer, convId }
 }
 
-// ─── Core ─────────────────────────────────────────────────────
 async function chatgpt(prompt) {
   const deviceId = crypto.randomUUID()
   const initP = 'gAAAAAC' + Buffer.from(JSON.stringify(baseCfg())).toString('base64')
@@ -143,7 +141,6 @@ async function chatgpt(prompt) {
   return parsed
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
   // GET /ai/chatgpt?text=hola
@@ -154,7 +151,7 @@ module.exports = function (app) {
       if (!text)
         return res.status(400).json({
           status: false,
-          message: 'Falta ?text=',
+          message: 'Falta paramtero ?text=',
         })
 
       const result = await chatgpt(text)
