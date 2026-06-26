@@ -1,255 +1,332 @@
-module.exports = function (app) {
+const axios = require('axios')
+const { execFile } = require('child_process')
+const { writeFile, unlink, readFile, mkdir } = require('fs/promises')
+const { tmpdir } = require('os')
+const { join } = require('path')
+const { randomBytes } = require('crypto')
+const { existsSync } = require('fs')
 
-  const axios = require('axios')
-  const { CookieJar } = require('tough-cookie')
-  const { wrapper } = require('axios-cookiejar-support')
+const API_KEY = 'AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w'
+const SEARCH_URL = `https://youtubei.googleapis.com/youtubei/v1/search?key=${API_KEY}`
+const PLAYER_URL = `https://youtubei.googleapis.com/youtubei/v1/player?key=${API_KEY}`
+const UA = 'com.google.android.youtube/20.10.41(Linux; U; Android 16; en_US; sdk_gphone16k_x86_64 Build/BE4B.251210.005) gzip'
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+const FILES_DIR = join(process.cwd(), 'files')
 
-  class Downr {
-    constructor() {
-      this.base = 'https://downr.org'
-      this.analytics = `${this.base}/.netlify/functions/analytics`
-      this.endpoint = `${this.base}/.netlify/functions/nyt`
-    }
+// ─── Helpers ─────────────────────────────────────────────────
+function buildContext() {
+  return {
+    client: {
+      clientName: 'ANDROID',
+      clientVersion: '20.10.41',
+      androidSdkVersion: 36,
+      osName: 'Android',
+      osVersion: '16',
+      platform: 'MOBILE',
+      hl: 'en',
+      gl: 'US',
+      utcOffsetMinutes: 0,
+    },
+  }
+}
 
-    makeClient(jar) {
-      return wrapper(axios.create({
-        jar,
-        withCredentials: true,
-        validateStatus: () => true,
-        headers: {
-          'User-Agent': UA,
-          'Accept-Language': 'en-US,en;q=0.9'
-        }
-      }))
-    }
+function getHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'User-Agent': UA,
+    'Accept-Language': 'en-US',
+    'X-Goog-Api-Format-Version': '2',
+  }
+}
 
-    async scrape(url, type = 'video') {
-      try {
-        if (!url) throw new Error('url is required')
+function safeName(title) {
+  return (title || 'video').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim()
+}
 
-        type = String(type).toLowerCase().trim()
+// ─── Search ──────────────────────────────────────────────────
+function extractVideo(renderer) {
+  const title = (renderer.title?.runs || []).map(r => r.text).join('') || renderer.title?.simpleText || ''
+  const channel = renderer.longBylineText?.runs?.[0]?.text
+    || renderer.shortBylineText?.runs?.[0]?.text
+    || renderer.ownerText?.runs?.[0]?.text
+    || ''
+  return {
+    id: renderer.videoId,
+    title,
+    channel,
+    length: renderer.lengthText?.simpleText || '',
+    views: renderer.viewCountText?.simpleText || '',
+    url: `https://www.youtube.com/watch?v=${renderer.videoId}`,
+    thumbnail: `https://i.ytimg.com/vi/${renderer.videoId}/hqdefault.jpg`,
+  }
+}
 
-        if (!['video', 'audio'].includes(type)) {
-          throw new Error('type must be video or audio')
-        }
-
-        const jar = await this.createSession()
-        const data = await this.fetchInfo(url, jar)
-
-        const medias = Array.isArray(data?.medias) ? data.medias : []
-
-        const filtered = medias.filter((media) => {
-          if (type === 'audio') return this.isAudio(media)
-          return this.isVideo(media)
-        })
-
-        if (!filtered.length) {
-          throw new Error(`No se encontraron formatos de ${type}`)
-        }
-
-        const media = this.pickBest(filtered, type)
-
-        return {
-          title: this.clean(data.title) || 'download',
-          source: url,
-          type,
-          thumbnail: data.thumbnail || data.image || data.cover || null,
-          media: this.format(media),
-          all: filtered.map((item) => this.format(item)),
-        }
-      } catch (e) {
-        return {
-          status: false,
-          msg: e instanceof Error ? e.message : String(e),
-        }
-      }
-    }
-
-    async createSession() {
-      const jar = new CookieJar()
-      const client = this.makeClient(jar)
-
-      await client.get(this.analytics, {
-        headers: {
-          Referer: `${this.base}/`,
-          Origin: this.base,
-          Accept: '*/*',
-        },
-        timeout: 30000,
-      }).catch(() => null)
-
-      return jar
-    }
-
-    async fetchInfo(url, jar, retry = false) {
-      const client = this.makeClient(jar)
-
-      const response = await client.post(this.endpoint, { url }, {
-        headers: {
-          Referer: `${this.base}/`,
-          Origin: this.base,
-          Accept: '*/*',
-          'Content-Type': 'application/json',
-        },
-        timeout: 60000,
-      })
-
-      if (response.status === 403 && !retry) {
-        const newJar = await this.createSession()
-        return this.fetchInfo(url, newJar, true)
-      }
-
-      if (response.status === 429) {
-        throw new Error('Rate limited')
-      }
-
-      if (response.status !== 200) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-
-      const data = typeof response.data === 'string' ? this.json(response.data) : response.data
-
-      if (!data) {
-        throw new Error('Respuesta inválida del servidor')
-      }
-
-      if (data.error) {
-        throw new Error(data.message || 'URL inválida o no soportada')
-      }
-
-      return data
-    }
-
-    isAudio(media = {}) {
-      const type = this.lower(media.type)
-      const ext = this.lower(media.ext)
-      const mime = this.lower(media.mime || media.mimetype || this.mimeFromUrl(media.url))
-
-      return (
-        type === 'audio' ||
-        mime.startsWith('audio/') ||
-        ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac'].includes(ext)
-      )
-    }
-
-    isVideo(media = {}) {
-      const type = this.lower(media.type)
-      const ext = this.lower(media.ext)
-      const mime = this.lower(media.mime || media.mimetype || this.mimeFromUrl(media.url))
-
-      return (
-        type === 'video' ||
-        mime.startsWith('video/') ||
-        ['mp4', 'webm', 'mov', 'mkv'].includes(ext)
-      )
-    }
-
-    pickBest(list = [], type = 'video') {
-      const sorted = [...list].sort((a, b) => {
-        if (type === 'audio') {
-          return this.num(b.bitrate) - this.num(a.bitrate)
-        }
-
-        const audioB = b.is_audio ? 1 : 0
-        const audioA = a.is_audio ? 1 : 0
-
-        if (audioB !== audioA) {
-          return audioB - audioA
-        }
-
-        const heightB = this.num(b.height)
-        const heightA = this.num(a.height)
-
-        if (heightB !== heightA) {
-          return heightB - heightA
-        }
-
-        return this.num(b.bitrate) - this.num(a.bitrate)
-      })
-
-      return sorted[0] || null
-    }
-
-    format(media = {}) {
-      return {
-        url: media.url || null,
-        type: media.type || null,
-        ext: media.ext || null,
-        quality: media.quality || media.label || null,
-        height: media.height || null,
-        width: media.width || null,
-        bitrate: media.bitrate || null,
-        size: media.size || media.filesize || media.fileSize || null,
-        audio: Boolean(media.is_audio),
-      }
-    }
-
-    mimeFromUrl(url) {
-      try {
-        return new URL(url).searchParams.get('mime') || ''
-      } catch {
-        return ''
-      }
-    }
-
-    json(text) {
-      try {
-        return JSON.parse(text)
-      } catch {
-        return null
-      }
-    }
-
-    clean(value) {
-      if (value == null) return null
-      const text = String(value).trim()
-      return text || null
-    }
-
-    lower(value) {
-      return String(value || '').toLowerCase().trim()
-    }
-
-    num(value) {
-      const n = Number(value)
-      return Number.isFinite(n) ? n : 0
+function findVideoRenderers(data) {
+  const results = []
+  const sl = data.contents?.sectionListRenderer
+  if (!sl) return results
+  for (const section of sl.contents || []) {
+    for (const item of section.itemSectionRenderer?.contents || []) {
+      if (item.compactVideoRenderer) results.push(item.compactVideoRenderer)
+      if (item.videoRenderer) results.push(item.videoRenderer)
     }
   }
+  return results
+}
 
-  const downr = new Downr()
+async function search(query) {
+  const { data } = await axios.post(SEARCH_URL, {
+    context: buildContext(),
+    query,
+  }, { headers: getHeaders(), timeout: 20000 })
 
+  return findVideoRenderers(data).map(extractVideo)
+}
+
+// ─── Player ──────────────────────────────────────────────────
+async function getStreamingData(videoId) {
+  const { data } = await axios.post(PLAYER_URL, {
+    context: buildContext(),
+    videoId,
+    playbackContext: {
+      contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS' },
+    },
+  }, { headers: getHeaders(), timeout: 20000 })
+
+  return {
+    title: data.videoDetails?.title || videoId,
+    author: data.videoDetails?.author || '',
+    lengthSeconds: data.videoDetails?.lengthSeconds || '',
+    thumbnail: data.videoDetails?.thumbnail?.thumbnails?.slice(-1)[0]?.url || null,
+    streamingData: data.streamingData || {},
+  }
+}
+
+function pickFormats(streamingData, quality = '360') {
+  const formats = streamingData.formats || []
+  const adaptive = streamingData.adaptiveFormats || []
+
+  // Formato combinado (video+audio en uno)
+  const combined = formats.find(f => f.itag === 18)
+  if (combined) return { videoUrl: combined.url, audioUrl: null, combined: true }
+
+  // Seleccionar calidad de video
+  const heightMap = { '144': 144, '240': 240, '360': 360, '480': 480, '720': 720, '1080': 1080 }
+  const targetHeight = heightMap[quality] || 360
+
+  const videoFormats = adaptive
+    .filter(f => f.mimeType?.includes('video/mp4'))
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))
+
+  const video = videoFormats.find(f => f.height === targetHeight)
+    || videoFormats.find(f => f.height <= targetHeight)
+    || videoFormats[videoFormats.length - 1]
+
+  const audio = adaptive
+    .filter(f => f.mimeType?.includes('audio/mp4'))
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]
+
+  if (!video) throw new Error('No se encontró formato de video')
+
+  return { videoUrl: video.url, audioUrl: audio?.url || null, combined: false, height: video.height }
+}
+
+// ─── Download buffer ──────────────────────────────────────────
+async function downloadBuffer(url) {
+  const { data } = await axios.get(url, {
+    responseType: 'arraybuffer',
+    timeout: 300000,
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+  })
+  return Buffer.from(data)
+}
+
+// ─── FFmpeg merge ─────────────────────────────────────────────
+function mergeWithFfmpeg(videoBuf, audioBuf) {
+  return new Promise(async (resolve, reject) => {
+    const id = randomBytes(6).toString('hex')
+    const tmpVid = join(tmpdir(), `yt_${id}_v.mp4`)
+    const tmpAud = join(tmpdir(), `yt_${id}_a.mp4`)
+    const tmpOut = join(tmpdir(), `yt_${id}.mp4`)
+
+    try {
+      await writeFile(tmpVid, videoBuf)
+      await writeFile(tmpAud, audioBuf)
+
+      execFile('ffmpeg', [
+        '-i', tmpVid,
+        '-i', tmpAud,
+        '-c:v', 'copy',
+        '-c:a', 'aac',
+        '-movflags', '+faststart',
+        '-y', tmpOut,
+      ], async (err) => {
+        try {
+          if (err) return reject(new Error('FFmpeg error: ' + err.message))
+          const merged = await readFile(tmpOut)
+          resolve(merged)
+        } finally {
+          unlink(tmpVid).catch(() => {})
+          unlink(tmpAud).catch(() => {})
+          unlink(tmpOut).catch(() => {})
+        }
+      })
+    } catch (e) {
+      unlink(tmpVid).catch(() => {})
+      unlink(tmpAud).catch(() => {})
+      reject(e)
+    }
+  })
+}
+
+// ─── Endpoints ────────────────────────────────────────────────
+module.exports = function (app) {
+
+  // Asegurar /files
+  mkdir(FILES_DIR, { recursive: true }).catch(() => {})
+
+  // 🔍 SEARCH
+  // GET /yt/search?q=amorfoda&limit=10
+  app.get('/yt/search', async (req, res) => {
+    try {
+      const { q, limit = '10' } = req.query
+      if (!q) return res.status(400).json({ status: false, message: 'Falta ?q=' })
+
+      const results = await search(q)
+      const lim = Math.min(parseInt(limit) || 10, 20)
+
+      return res.json({
+        status: true,
+        query: q,
+        total: results.slice(0, lim).length,
+        results: results.slice(0, lim),
+      })
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
+    }
+  })
+
+  // 📖 INFO
+  // GET /yt/info?id=dQw4w9WgXcQ
+  app.get('/yt/info', async (req, res) => {
+    try {
+      const { id } = req.query
+      if (!id) return res.status(400).json({ status: false, message: 'Falta ?id=' })
+
+      const info = await getStreamingData(id)
+      const formats = [
+        ...(info.streamingData.formats || []),
+        ...(info.streamingData.adaptiveFormats || []),
+      ].map(f => ({
+        itag: f.itag,
+        mimeType: f.mimeType,
+        quality: f.qualityLabel || f.audioQuality || null,
+        height: f.height || null,
+        bitrate: f.bitrate || null,
+        size: f.contentLength ? (parseInt(f.contentLength) / 1024 / 1024).toFixed(2) + ' MB' : null,
+      }))
+
+      return res.json({
+        status: true,
+        id,
+        title: info.title,
+        author: info.author,
+        duration: info.lengthSeconds + 's',
+        thumbnail: info.thumbnail,
+        formats,
+      })
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
+    }
+  })
+
+  // ⬇️ DOWNLOAD VIDEO (guarda en /files)
+  // GET /yt/download?id=dQw4w9WgXcQ&quality=360
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, type } = req.query
+      const { id, quality = '360' } = req.query
+      if (!id) return res.status(400).json({ status: false, message: 'Falta ?id=' })
 
-      if (!url) {
-        return res.json({
+      const validQ = ['144', '240', '360', '480', '720', '1080']
+      if (!validQ.includes(quality))
+        return res.status(400).json({
           status: false,
-          error: "Falta parametro ?url="
+          message: `Quality inválida. Disponibles: ${validQ.join(', ')}`,
         })
+
+      const info = await getStreamingData(id)
+      const { videoUrl, audioUrl, combined, height } = pickFormats(info.streamingData, quality)
+
+      let finalBuf
+
+      if (combined || !audioUrl) {
+        finalBuf = await downloadBuffer(videoUrl)
+      } else {
+        const [videoBuf, audioBuf] = await Promise.all([
+          downloadBuffer(videoUrl),
+          downloadBuffer(audioUrl),
+        ])
+        finalBuf = await mergeWithFfmpeg(videoBuf, audioBuf)
       }
 
-      const result = await downr.scrape(url, type || 'video')
+      const fileName = `${randomBytes(10).toString('hex')}.mp4`
+      const filePath = join(FILES_DIR, fileName)
+      await writeFile(filePath, finalBuf)
 
-      if (!result.status) {
-        return res.json({
-          status: false,
-          error: result.msg
-        })
-      }
+      const baseUrl = `${req.protocol}://${req.get('host')}`
 
-      res.json({
+      return res.json({
         status: true,
-        data: result
+        title: info.title,
+        author: info.author,
+        duration: info.lengthSeconds + 's',
+        thumbnail: info.thumbnail,
+        quality: height ? height + 'p' : quality + 'p',
+        size: (finalBuf.length / 1024 / 1024).toFixed(2) + ' MB',
+        download: `${baseUrl}/files/${fileName}`,
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
+      return res.status(500).json({ status: false, message: err.message })
+    }
+  })
+
+  // 🎵 DOWNLOAD AUDIO (MP4 audio stream)
+  // GET /yt/audio?id=dQw4w9WgXcQ
+  app.get('/yt/audio', async (req, res) => {
+    try {
+      const { id } = req.query
+      if (!id) return res.status(400).json({ status: false, message: 'Falta ?id=' })
+
+      const info = await getStreamingData(id)
+      const adaptive = info.streamingData.adaptiveFormats || []
+
+      const audio = adaptive
+        .filter(f => f.mimeType?.includes('audio/mp4'))
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]
+
+      if (!audio) throw new Error('No se encontró formato de audio')
+
+      const buf = await downloadBuffer(audio.url)
+      const fileName = `${randomBytes(10).toString('hex')}.m4a`
+      const filePath = join(FILES_DIR, fileName)
+      await writeFile(filePath, buf)
+
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+
+      return res.json({
+        status: true,
+        title: info.title,
+        author: info.author,
+        duration: info.lengthSeconds + 's',
+        thumbnail: info.thumbnail,
+        size: (buf.length / 1024 / 1024).toFixed(2) + ' MB',
+        download: `${baseUrl}/files/${fileName}`,
       })
+
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
