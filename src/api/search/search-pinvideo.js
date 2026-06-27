@@ -4,12 +4,10 @@ const { CookieJar } = require('tough-cookie')
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
 
-// ─── Core ─────────────────────────────────────────────────────
 async function searchPinterestVideos(q) {
   const jar = new CookieJar()
   const client = wrapper(axios.create({ jar, withCredentials: true, timeout: 20000 }))
 
-  // 1. Init cookies
   await client.get('https://id.pinterest.com/', {
     headers: {
       'user-agent': UA,
@@ -61,12 +59,38 @@ async function searchPinterestVideos(q) {
     .filter(p => p.videos?.video_list)
     .map(p => {
       const vList = p.videos.video_list
-      const videoUrl = vList.V_HLSV4?.url || vList.V_HLSV3_MOBILE?.url || null
+
+      // ─── Priorizar MP4 directo sobre HLS ──────────────────
+      const mp4Url =
+        vList.V_720P?.url ||
+        vList.V_480P?.url ||
+        vList.V_360P?.url ||
+        vList.V_DASH_MAIN?.url ||
+        vList.V_EXP7?.url ||
+        vList.V_EXP6?.url ||
+        vList.V_EXP5?.url ||
+        vList.V_EXP4?.url ||
+        vList.V_EXP3?.url ||
+        vList.V_EXP2?.url ||
+        vList.V_EXP1?.url ||
+        // Fallback: convertir HLS a MP4 cambiando la ruta
+        (() => {
+          const hls = vList.V_HLSV4?.url || vList.V_HLSV3_MOBILE?.url || null
+          if (!hls) return null
+          // https://v1.pinimg.com/videos/iht/hls/xx/xx/xx/id.m3u8
+          // →  https://v1.pinimg.com/videos/mc/720p/xx/xx/xx/id.mp4
+          return hls
+            .replace('/hls/', '/mc/720p/')
+            .replace('.m3u8', '.mp4')
+        })()
+
+      if (!mp4Url) return null
+
       return {
         id: p.id,
         title: p.grid_title || p.title || null,
         description: p.description || null,
-        video: videoUrl,
+        video: mp4Url,
         thumbnail: p.images?.orig?.url || null,
         duration: p.videos?.duration || null,
         link: 'https://www.pinterest.com/pin/' + p.id,
@@ -75,7 +99,7 @@ async function searchPinterestVideos(q) {
         likes: p.reaction_counts?.['1'] || 0,
       }
     })
-    .filter(p => p.video)
+    .filter(Boolean)
 
   return {
     apiStatus: data?.resource_response?.status === 'success' ? 'success' : 'failed',
@@ -85,10 +109,8 @@ async function searchPinterestVideos(q) {
   }
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  // GET /search/pinterest?q=Ferrari
   app.get('/search/pinterest-video', async (req, res) => {
     try {
       const { q } = req.query
