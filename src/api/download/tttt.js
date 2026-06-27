@@ -3,7 +3,7 @@ module.exports = function (app) {
   const axios = require('axios')
 
   const RYZE_URL = 'https://ryzecodes.xyz/api/scrapers/65/run'
-  const RYZE_KEY = 'ryzksi06'
+  const RYZE_KEY = 'ryzk09aw'
 
   const CDN_URL = 'https://u.fare.ink/api/upload-url'
   const STORAGES = ['up1', 'b2']
