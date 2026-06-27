@@ -35,7 +35,7 @@ async function cnvcx(url, format = 'mp3') {
   // 3. Convertir
   const { data: convert } = await axios.post(
     'https://cnv.cx/v2/converter',
-    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=1080&vCodec=h264`,
+    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=720&vCodec=h264`,
     {
       headers: {
         ...HEADERS,
