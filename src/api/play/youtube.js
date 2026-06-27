@@ -44,7 +44,7 @@ module.exports = function (app) {
     // 3. Convertir
     const { data: convert } = await axios.post(
       'https://cnv.cx/v2/converter',
-      `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=720&vCodec=h264`,
+      `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=128&videoQuality=720&vCodec=h264`,
       {
         headers: {
           ...HEADERS,
@@ -124,7 +124,7 @@ module.exports = function (app) {
 
   app.get('/api/play/youtube', async (req, res) => {
     try {
-      const { q, format = 'mp3', proxy = 'false' } = req.query
+      const { q, format = 'mp3', proxy = true } = req.query
 
       if (!q) {
         return res.status(400).json({
@@ -155,11 +155,11 @@ module.exports = function (app) {
       // convertir con cnv.cx
       const result = await cnvcx(videoUrl, format)
 
-      let cdnInfo = null
+      let dl = null
 
       if (useProxy) {
         const cdn = await uploadToCdn(result.download, result.filename || `download.${format}`)
-        cdnInfo = {
+        dl = {
           url       : cdn.url,
           filename  : cdn.name || result.filename,
           size      : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
@@ -181,10 +181,8 @@ module.exports = function (app) {
           url        : videoUrl,
           format,
           filename   : result.filename,
-          download   : {
-            url  : result.download,
-            proxy: useProxy,
-            ...(cdnInfo && { cdn: cdnInfo })
+          size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
+          dl: cdn.url
           }
         }
       })

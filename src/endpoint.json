@@ -3179,8 +3179,7 @@
           "status": true,
           "params": {
             "q": "Enter q...",
-            "format": "Enter Format : audio: 96, 128, 256, 320 vídeo : 144, 240, 360, 720, 1080",
-            "proxy": "true, false"
+            "format": "Enter Format : mp3, mp4, m4a, webm"
           }
         },
         {
