@@ -163,13 +163,15 @@ module.exports = function (app) {
           duration : result.duration || searchMeta?.duration,
           views,
           likes    : result.likes || null,
+          format,
           published: result.published || searchMeta?.uploaded,
           thumbnail: result.thumbnail || searchMeta?.thumbnail,
           url      : videoUrl,
-          format,
-          filename : cdn.name || result.filename,
-          size     : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
-          dl       : cdn.url
+          download: {
+            url       : cdn.url
+            filename : cdn.name || result.filename,
+            size     : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null
+          }
         }
       })
 
