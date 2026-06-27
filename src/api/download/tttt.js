@@ -12,6 +12,20 @@ module.exports = function (app) {
     return STORAGES[Math.floor(Math.random() * STORAGES.length)]
   }
 
+  function formatDuration(seconds) {
+    const s = parseInt(seconds) || 0
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    const sec = s % 60
+
+    const parts = []
+    if (h > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`)
+    if (m > 0) parts.push(`${m} minuto${m > 1 ? 's' : ''}`)
+    if (sec > 0 || parts.length === 0) parts.push(`${sec} segundo${sec !== 1 ? 's' : ''}`)
+
+    return parts.join(', ')
+  }
+
   async function ryzeYtdl(url, format = 'video') {
     const { data } = await axios.post(RYZE_URL, {
       input: { url, format }
@@ -84,13 +98,12 @@ module.exports = function (app) {
         data: {
           title: result.title,
           author: result.author,
-          duration: result.lengthSeconds,
+          duration: formatDuration(result.lengthSeconds),
           format: fmt,
           quality: "360p",
+          size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
           dl: {
             url: cdn.publicUrl,
-            filename: cdn.filename,
-            size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
             storage: cdn.storage
           }
         }
