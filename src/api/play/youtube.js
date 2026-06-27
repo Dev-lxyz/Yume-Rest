@@ -21,7 +21,6 @@ module.exports = function (app) {
   })
 
   async function cnvcx(url, format = 'mp3') {
-    // 1. Key
     const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
       headers: HEADERS,
       timeout: 10000,
@@ -29,7 +28,6 @@ module.exports = function (app) {
 
     if (!keyData?.key) throw new Error('No se pudo obtener la key')
 
-    // 2. Info del video
     const { data: info } = await axios.post(
       'https://cnv.cx/v2/getVideoInfo',
       `link=${encodeURIComponent(url)}`,
@@ -41,7 +39,6 @@ module.exports = function (app) {
 
     if (!info?.title) throw new Error('No se pudo obtener info del video')
 
-    // 3. Convertir
     const { data: convert } = await axios.post(
       'https://cnv.cx/v2/converter',
       `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=128&videoQuality=720&vCodec=h264`,
@@ -62,7 +59,6 @@ module.exports = function (app) {
       title: info.title || null,
       channel: info.channelTitle || null,
       duration: info.videoTime || null,
-      description: info.description || null,
       views: info.viewCount || null,
       likes: info.likeCount || null,
       published: info.publishedAt || null,
@@ -102,7 +98,7 @@ module.exports = function (app) {
       title    : r.title?.runs?.[0]?.text || '',
       author   : r.ownerText?.runs?.[0]?.text || '',
       duration : r.lengthText?.simpleText || '0:00',
-      views    : (r.viewCountText?.simpleText || '').replace(/ views?/i, '').trim(),
+      views    : (r.viewCountText?.simpleText || '').replace(/[^0-9,.]/g, '').trim(),
       uploaded : r.publishedTimeText?.simpleText || '',
       thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || '',
     }
@@ -124,7 +120,7 @@ module.exports = function (app) {
 
   app.get('/api/play/youtube', async (req, res) => {
     try {
-      const { q, format = 'mp3', proxy = true } = req.query
+      const { q, format = 'mp3' } = req.query
 
       if (!q) {
         return res.status(400).json({
@@ -141,9 +137,6 @@ module.exports = function (app) {
         })
       }
 
-      const useProxy = proxy === 'true'
-
-      // buscar en YouTube si no es una URL directa
       let videoUrl = q
       let searchMeta = null
 
@@ -152,38 +145,31 @@ module.exports = function (app) {
         videoUrl = searchMeta.url
       }
 
-      // convertir con cnv.cx
       const result = await cnvcx(videoUrl, format)
 
-      let dl = null
+      // subir siempre al CDN
+      const cdn = await uploadToCdn(result.download, result.filename || `download.${format}`)
 
-      if (useProxy) {
-        const cdn = await uploadToCdn(result.download, result.filename || `download.${format}`)
-        dl = {
-          url       : cdn.url,
-          filename  : cdn.name || result.filename,
-          size      : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
-          expiration: cdn.expiration || '5m'
-        }
-      }
+      const views = (result.views || searchMeta?.views || '')
+        .toString()
+        .replace(/[^0-9,.]/g, '')
+        .trim()
 
       return res.json({
         status: true,
         result: {
-          title      : result.title || searchMeta?.title,
-          channel    : result.channel || searchMeta?.author,
-          duration   : result.duration || searchMeta?.duration,
-          description: result.description,
-          views      : result.views || searchMeta?.views,
-          likes      : result.likes,
-          published  : result.published || searchMeta?.uploaded,
-          thumbnail  : result.thumbnail || searchMeta?.thumbnail,
-          url        : videoUrl,
+          title    : result.title || searchMeta?.title,
+          channel  : result.channel || searchMeta?.author,
+          duration : result.duration || searchMeta?.duration,
+          views,
+          likes    : result.likes || null,
+          published: result.published || searchMeta?.uploaded,
+          thumbnail: result.thumbnail || searchMeta?.thumbnail,
+          url      : videoUrl,
           format,
-          filename   : result.filename,
-          size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
-          dl: cdn.url
-          }
+          filename : cdn.name || result.filename,
+          size     : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
+          dl       : cdn.url
         }
       })
 
