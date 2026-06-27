@@ -385,7 +385,10 @@
           "method": "GET",
           "status": true,
           "params": {
-            "text": "Enter text..."
+            "text": "Enter text...",
+            "conversationId": "Enter conversationId...",
+            "deviceId": "Enter deviceId...",
+            "search": "Enter ect.."
           }
         },
         {
