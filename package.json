@@ -33,10 +33,6 @@
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
-    
-    "yt-search": "latest",
-    
-    
     "uuid": "^9.0.1"
   }
 }
