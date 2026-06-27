@@ -763,6 +763,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗪𝗵𝗮𝘁𝘀𝗮𝗽𝗽 𝗚𝗿𝗼𝘂𝗽",
+          "desc": "search from WhatsApp groups públicos",
+          "path": "/search/whatsapp/group",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "query": "Enter Query....",
+            "limit": "Enter limit..."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗟𝗸21",
           "desc": "search from lk21.",
           "path": "/sticker/lk21",
