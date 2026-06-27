@@ -23,12 +23,12 @@ const FONT_ASSETS = [
 ]
 
 const MENU_ICONS = [
-  { unicode: '\uf3e5', text: 'Balas',           color: '#000000' },
-  { unicode: '\uf064', text: 'Teruskan',         color: '#000000' },
-  { unicode: '\uf0c5', text: 'Salin',            color: '#000000' },
-  { unicode: '\uf1ab', text: 'Terjemahkan',      color: '#000000' },
-  { unicode: '\uf2ed', text: 'Hapus untuk saya', color: '#000000' },
-  { unicode: '\uf024', text: 'Laporkan',         color: '#ea4335' },
+  { unicode: '\uf3e5', text: 'Reply',           color: '#000000' },
+  { unicode: '\uf064', text: 'Forward',         color: '#000000' },
+  { unicode: '\uf0c5', text: 'Copy',            color: '#000000' },
+  { unicode: '\uf1ab', text: 'Translate',      color: '#000000' },
+  { unicode: '\uf2ed', text: 'Delete for me', color: '#000000' },
+  { unicode: '\uf024', text: 'Report',         color: '#ea4335' },
 ]
 
 const config = {
@@ -217,19 +217,14 @@ async function render(username, chatText, avatarSrc) {
   return fileName
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
-
-  // Precarga assets al arrancar
   ensureAssets().catch(console.error)
-
-  // GET /maker/tiktokchat?username=Ditzzx&text=hola&avatar=https://...
   app.get('/maker/tiktok', async (req, res) => {
     try {
       const {
-        username = 'xd',
+        username,
         text,
-        avatar = 'https://raw.githubusercontent.com/Ditzzx-vibecoder/Assets/6b71d84a580f385bd7ee36402df5341ead4770a0/Image/artworks-gWLRE6HyPH3DgVMG-ZFFxtg-t500x500.jpg',
+        avatar,
       } = req.query
 
       if (!text)
