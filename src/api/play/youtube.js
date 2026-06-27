@@ -168,9 +168,9 @@ module.exports = function (app) {
           thumbnail: result.thumbnail || searchMeta?.thumbnail,
           url      : videoUrl,
           download: {
-            url       : cdn.url
-            filename : cdn.name || result.filename,
-            size     : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null
+            url: cdn.url,
+            filename: cdn.name || result.filename,
+            size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null
           }
         }
       })
