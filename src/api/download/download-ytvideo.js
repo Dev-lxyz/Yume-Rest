@@ -1,92 +1,163 @@
-const axios = require('axios')
-
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
-  'Accept': '*/*',
-  'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
-  'Origin': 'https://mp3yt.is',
-  'Referer': 'https://mp3yt.is/',
-}
-
-const FORMATS = ['mp3', 'mp4', 'm4a', 'webm']
-
-// ─── Core ─────────────────────────────────────────────────────
-async function cnvcx(url, format = 'mp3') {
-  // 1. Key
-  const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
-    headers: HEADERS,
-    timeout: 10000,
-  })
-
-  if (!keyData?.key) throw new Error('No se pudo obtener la key')
-
-  // 2. Info del video
-  const { data: info } = await axios.post(
-    'https://cnv.cx/v2/getVideoInfo',
-    `link=${encodeURIComponent(url)}`,
-    {
-      headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 15000,
-    }
-  )
-
-  if (!info?.title) throw new Error('No se pudo obtener info del video')
-
-  // 3. Convertir
-  const { data: convert } = await axios.post(
-    'https://cnv.cx/v2/converter',
-    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=720&vCodec=h264`,
-    {
-      headers: {
-        ...HEADERS,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'key': keyData.key,
-      },
-      timeout: 30000,
-    }
-  )
-
-  if (convert.status !== 'tunnel' || !convert.url)
-    throw new Error(convert.message || convert.error || 'Conversión fallida')
-
-  return {
-    title: info.title || null,
-    channel: info.channelTitle || null,
-    duration: info.videoTime || null,
-    thumbnail: info.thumbnail || null,
-    format,
-    filename: convert.filename || null,
-    download: convert.url,
-  }
-}
-
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  // GET /download/cnvcx?url=https://youtu.be/xxx&format=mp3
+  const axios = require('axios')
+
+  const CDN_URL = 'https://u.fare.ink/api/upload-url'
+  const STORAGES = ['up1', 'b2']
+
+  function randomStorage() {
+    return STORAGES[Math.floor(Math.random() * STORAGES.length)]
+  }
+
+  function formatDuration(seconds) {
+    const s = parseInt(seconds) || 0
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    const sec = s % 60
+
+    const parts = []
+    if (h > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`)
+    if (m > 0) parts.push(`${m} minuto${m > 1 ? 's' : ''}`)
+    if (sec > 0 || parts.length === 0) parts.push(`${sec} segundo${sec !== 1 ? 's' : ''}`)
+
+    return parts.join(', ')
+  }
+
+  function convertid(url) {
+    const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|embed|watch|shorts)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    const match = url.match(regex)
+    return match ? match[1] : null
+  }
+
+  async function resolveid(input) {
+    const direct = convertid(input)
+    if (direct) return direct
+
+    const { data } = await axios.get(
+      `https://test.flvto.online/search/?q=${encodeURIComponent(input)}`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
+          origin: 'https://v5.ytmp4.is',
+          referer: 'https://v5.ytmp4.is/'
+        },
+        timeout: 10000
+      }
+    )
+
+    if (!data.items || !data.items.length)
+      throw new Error('No results found')
+
+    return data.items[0].id
+  }
+
+  async function ytmp4is(input, format = 'mp4') {
+    const youtube_id = await resolveid(input)
+    if (!youtube_id) throw new Error('Invalid yt url or query')
+
+    const { data } = await axios.post(
+      'https://ht.flvto.online/converter',
+      { id: youtube_id, fileType: format },
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
+          'Content-Type': 'application/json',
+          origin: 'https://ht.flvto.online',
+          referer: `https://ht.flvto.online/button?url=https://www.youtube.com/watch?v=${youtube_id}&fileType=${format}`
+        },
+        timeout: 15000
+      }
+    )
+
+    if (format === 'mp3') {
+      return {
+        title: data.title,
+        type: 'mp3',
+        duration: data.duration,
+        download: data.link
+      }
+    }
+
+    if (format === 'mp4') {
+      if (!Array.isArray(data.formats) || !data.formats.length)
+        throw new Error('No formats found')
+
+      const sorted = data.formats.sort((a, b) => b.height - a.height)
+      const selected =
+        sorted.find(v => v.qualityLabel === '720p') ||
+        sorted[0]
+
+      return {
+        title: data.title,
+        type: 'mp4',
+        quality: selected.qualityLabel,
+        download: selected.url
+      }
+    }
+  }
+
+  async function uploadToCdn(fileUrl, storage) {
+    const { data } = await axios.post(CDN_URL, {
+      url: fileUrl,
+      storage
+    }, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 60000
+    })
+
+    if (!data.success) throw new Error('CDN upload failed')
+    return data.file
+  }
+
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, format = 'mp4' } = req.query
+      const { url, format = 'mp4', storage } = req.query
 
-      if (!url)
-        return res.status(400).json({
+      if (!url) {
+        return res.json({
           status: false,
-          message: 'Falta ?url=',
-          formats: FORMATS,
+          error: "Falta parametro ?url="
         })
+      }
 
-      if (!FORMATS.includes(format))
-        return res.status(400).json({
+      const fmt = (format || 'mp4').toLowerCase()
+
+      if (!['mp3', 'mp4'].includes(fmt)) {
+        return res.json({
           status: false,
-          message: `Format inválido. Disponibles: ${FORMATS.join(', ')}`,
+          error: "Parametro ?format= invalido, usa 'mp4' o 'mp3'"
         })
+      }
 
-      const result = await cnvcx(url, format)
+      const result = await ytmp4is(url, fmt)
 
-      return res.json({ status: true, ...result })
+      if (!result.download) {
+        throw new Error('No se obtuvo URL de descarga')
+      }
+
+      const selectedStorage = storage || randomStorage()
+      const cdn = await uploadToCdn(result.download, selectedStorage)
+
+      res.json({
+        status: true,
+        data: {
+          title   : result.title,
+          type    : result.type,
+          duration: result.duration ? formatDuration(result.duration) : null,
+          quality : result.quality || null,
+          size    : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
+          dl      : {
+            url    : cdn.publicUrl,
+            storage: cdn.storage
+          }
+        }
+      })
 
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        error: err.response?.data?.error || err.message
+      })
     }
   })
 
