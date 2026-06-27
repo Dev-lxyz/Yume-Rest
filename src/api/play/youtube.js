@@ -2,9 +2,6 @@
 module.exports = function (app) {
 
   const axios  = require('axios')
-  const path   = require('path')
-  const fs     = require('fs')
-  const crypto = require('crypto')
 
   const QUALITY_VIDEO = ['144', '240', '360', '720', '1080']
   const QUALITY_AUDIO = ['96', '128', '256', '320']
@@ -87,15 +84,19 @@ module.exports = function (app) {
     return { title, download: dl.data.download_link }
   }
 
-  // ─── helper: save buffer to /files and return filename + local path ───────
-  function saveToFiles(buffer, ext) {
-    const filesDir = path.join(process.cwd(), 'files')
-    if (!fs.existsSync(filesDir)) fs.mkdirSync(filesDir, { recursive: true })
+  // sube por URL directa al CDN adoolab (sin descargar al servidor)
+  async function uploadToCdn(fileUrl, filename) {
+    const { data } = await axios.post('https://cdn.adoolab.xyz/api/upload-url', {
+      url: fileUrl,
+      expiration: '5m',
+      customName: filename.replace(/\.[^.]+$/, '') // sin extension
+    }, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 60000
+    })
 
-    const name     = crypto.randomBytes(16).toString('hex') + ext
-    const filePath = path.join(filesDir, name)
-    fs.writeFileSync(filePath, buffer)
-    return { name, filePath }
+    if (!data?.url) throw new Error('CDN no devolvio URL')
+    return data
   }
 
   // ─── GET /api/play/youtube ────────────────────────────────────────────────
@@ -110,7 +111,6 @@ module.exports = function (app) {
         })
       }
 
-      // ── resolve type ──────────────────────────────────────────────────────
       let type = null
       if (QUALITY_AUDIO.includes(String(format))) type = 'mp3'
       if (QUALITY_VIDEO.includes(String(format))) type = 'mp4'
@@ -122,10 +122,8 @@ module.exports = function (app) {
         })
       }
 
-      // proxy solo para audio
       const useProxy = proxy === 'true' && type === 'mp3'
 
-      // ── search YouTube ────────────────────────────────────────────────────
       const { data: html } = await instance.get(
         'https://www.youtube.com/results',
         { params: { search_query: q } }
@@ -151,41 +149,30 @@ module.exports = function (app) {
       const videoUrl = 'https://youtu.be/' + r.videoId
       const views    = (r.viewCountText?.simpleText || '').replace(/ views?/i, '').trim()
 
-      // ── download link via cnvmp3 ──────────────────────────────────────────
-      const result = await downloadFromCnvmp3(videoUrl, format, type)
-
-      const ext      = type === 'mp3' ? '.mp3' : '.mp4'
-      const rawTitle = r.title?.runs?.[0]?.text || result.title || 'download'
+      const result    = await downloadFromCnvmp3(videoUrl, format, type)
+      const ext       = type === 'mp3' ? '.mp3' : '.mp4'
+      const rawTitle  = r.title?.runs?.[0]?.text || result.title || 'download'
       const safeTitle = sanitizeFilename(rawTitle)
       const filename  = safeTitle + ext
 
-      // ── build base response ───────────────────────────────────────────────
-      let size     = null
-      let fileInfo = null   // set when proxy saves to /files
+      let size    = null
+      let cdnInfo = null
 
       if (useProxy) {
-        // ── proxy mode: download buffer → save to /files ──────────────────
-        const fileRes = await axios.get(result.download, {
-          responseType: 'arraybuffer',
-          timeout: 120000,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
-            'referer'   : 'https://cnvmp3.com/'
-          }
-        })
-
-        const buffer = Buffer.from(fileRes.data)
-        size = (buffer.length / 1024 / 1024).toFixed(2) + ' MB'
-
-        const saved = saveToFiles(buffer, ext)
-        fileInfo = { name: saved.name }
-
+        // sube al CDN por URL directa, sin descargar al servidor
+        const cdn = await uploadToCdn(result.download, filename)
+        cdnInfo = {
+          url       : cdn.url,
+          filename  : cdn.name || filename,
+          size      : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
+          expiration: cdn.expiration || '5m'
+        }
+        size = cdnInfo.size
       } else {
-        // ── direct mode: just HEAD for size ──────────────────────────────
         try {
           const head  = await axios.head(result.download, { timeout: 15000 })
           const bytes = parseInt(head.headers['content-length'] || 0)
-          if (bytes) size = (bytes / 1024 / 1024).toFixed(2) + ' MB'
+          if (bytes) size = (bytes / 1048576).toFixed(2) + ' MB'
         } catch {}
       }
 
@@ -200,23 +187,15 @@ module.exports = function (app) {
           views,
           uploaded : r.publishedTimeText?.simpleText || '',
           thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || '',
-          audio    : type === 'mp3',   // ← true/false
-          video    : type === 'mp4',   // ← true/false
+          audio    : type === 'mp3',
+          video    : type === 'mp4',
           quality  : type === 'mp3' ? `${format}kbps` : `${format}p`,
           download : {
             url     : result.download,
-            filename,                  // ← "titulo-del-video.mp3"
+            filename,
             size,
             proxy   : useProxy,
-            ...(fileInfo && { file: `${req.protocol}://${req.get('host')}/files/${fileInfo.name}` }), 
-            dev: `agregue esto si proxy está en false\nconst file = await axios.get(res.download.url, {
-        responseType: 'arraybuffer',
-        timeout: 5000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
-          'referer': 'https://cnvmp3.com/'
-        }
-      })` // solo si proxy=true
+            ...(cdnInfo && { cdn: cdnInfo })
           }
         }
       })
