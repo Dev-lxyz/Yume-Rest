@@ -6,6 +6,11 @@ module.exports = function (app) {
   const RYZE_KEY = 'ryzksi06'
 
   const CDN_URL = 'https://u.fare.ink/api/upload-url'
+  const STORAGES = ['up1', 'b2']
+
+  function randomStorage() {
+    return STORAGES[Math.floor(Math.random() * STORAGES.length)]
+  }
 
   async function ryzeYtdl(url, format = 'video') {
     const { data } = await axios.post(RYZE_URL, {
@@ -25,7 +30,7 @@ module.exports = function (app) {
     return data.result
   }
 
-  async function uploadToCdn(fileUrl, storage = 'up1') {
+  async function uploadToCdn(fileUrl, storage) {
     const { data } = await axios.post(CDN_URL, {
       url: fileUrl,
       storage
@@ -63,7 +68,6 @@ module.exports = function (app) {
 
       const result = await ryzeYtdl(url, fmt)
 
-      // elegir la URL a subir: videoUrl para video, audioUrl para audio
       const mediaUrl = fmt === 'audio'
         ? (result.audioUrl || result.videoUrl)
         : (result.videoUrl || result.audioUrl)
@@ -72,8 +76,8 @@ module.exports = function (app) {
         throw new Error('No se obtuvo URL de media para subir al CDN')
       }
 
-      // subir directo al CDN sin descargar al servidor
-      const cdn = await uploadToCdn(mediaUrl, storage || 'up1')
+      const selectedStorage = storage || randomStorage()
+      const cdn = await uploadToCdn(mediaUrl, selectedStorage)
 
       res.json({
         status: true,
@@ -82,10 +86,11 @@ module.exports = function (app) {
           author: result.author,
           duration: result.lengthSeconds,
           format: fmt,
+          quality: "360p",
           dl: {
             url: cdn.publicUrl,
             filename: cdn.filename,
-            size: cdn.size,
+            size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
             storage: cdn.storage
           }
         }
