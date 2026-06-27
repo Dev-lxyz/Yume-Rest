@@ -2418,13 +2418,12 @@
           "method": "GET",
           "status": true,
           "params": {
-            "url": "Enter url...",
-            "quality": "Enter quality: 144p, 240p, 360p, 480p, 720p, 1080p"
+            "url": "Enter url..."
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣3 𝗩2",
-          "desc": "Downloader from YouTube V2.",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗺𝗽3",
+          "desc": "Downloader from youtube ytmp3.",
           "path": "/download/ytmp3",
           "method": "GET",
           "status": true,
@@ -2433,13 +2432,14 @@
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣4 𝗩2",
-          "desc": "Downloader from YouTube V2.",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗺𝗽4",
+          "desc": "Downloader from youtube ytmp4.",
           "path": "/download/ytmp4",
           "method": "GET",
           "status": true,
           "params": {
-            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ"
+            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ",
+            "quality": "Enter quality: 144p, 240p, 360p, 480p, 720p, 1080p"
           }
         },
         {
