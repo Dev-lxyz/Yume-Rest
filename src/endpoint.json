@@ -760,6 +760,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗟𝗸21",
+          "desc": "search from lk21.",
+          "path": "/sticker/lk21",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter query...",
+            "page": "Enter page..."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗠𝘂𝘀𝗹𝗶𝗺𝗮𝗶",
           "desc": "search from muslimai.io",
           "path": "/search/muslimai",
