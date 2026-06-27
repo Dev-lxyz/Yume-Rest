@@ -1,10 +1,16 @@
-// routes/youtube.js  (CommonJS – module.exports = function(app){...})
 module.exports = function (app) {
 
-  const axios  = require('axios')
+  const axios = require('axios')
 
-  const QUALITY_VIDEO = ['144', '240', '360', '720', '1080']
-  const QUALITY_AUDIO = ['96', '128', '256', '320']
+  const HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
+    'Accept': '*/*',
+    'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Origin': 'https://mp3yt.is',
+    'Referer': 'https://mp3yt.is/',
+  }
+
+  const FORMATS = ['mp3', 'mp4', 'm4a', 'webm']
 
   const instance = axios.create({
     timeout: 6000,
@@ -14,82 +20,99 @@ module.exports = function (app) {
     }
   })
 
-  function extractYouTubeId(url) {
-    const regex = /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|embed|watch|shorts)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})(?:[&?]|$)/
-    const match = url.match(regex)
-    return match ? match[1] : null
-  }
-
-  function mapAudioQuality(bitrate) {
-    if (bitrate == 320) return 0
-    if (bitrate == 256) return 1
-    if (bitrate == 128) return 4
-    if (bitrate == 96)  return 5
-    return 4
-  }
-
-  function sanitizeFilename(name = '') {
-    return name.replace(/[/\\?%*:|"<>]/g, '-').trim() || 'download'
-  }
-
-  async function apiRequest(url, data) {
-    return axios.post(url, data, {
-      headers: {
-        'User-Agent'  : 'Mozilla/5.0 (Linux; Android 10)',
-        'Content-Type': 'application/json',
-        'origin'      : 'https://cnvmp3.com',
-        'referer'     : 'https://cnvmp3.com/v54'
-      },
-      timeout: 60000
+  async function cnvcx(url, format = 'mp3') {
+    // 1. Key
+    const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
+      headers: HEADERS,
+      timeout: 10000,
     })
-  }
 
-  async function downloadFromCnvmp3(yturl, quality, type) {
-    const youtube_id = extractYouTubeId(yturl)
-    if (!youtube_id) throw new Error('URL de YouTube inválida')
+    if (!keyData?.key) throw new Error('No se pudo obtener la key')
 
-    const formatValue  = type === 'mp4' ? 0 : 1
-    let   finalQuality
+    // 2. Info del video
+    const { data: info } = await axios.post(
+      'https://cnv.cx/v2/getVideoInfo',
+      `link=${encodeURIComponent(url)}`,
+      {
+        headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: 15000,
+      }
+    )
 
-    if (type === 'mp4') {
-      finalQuality = QUALITY_VIDEO.includes(String(quality)) ? parseInt(quality) : 360
-    } else {
-      finalQuality = QUALITY_AUDIO.includes(String(quality))
-        ? mapAudioQuality(parseInt(quality))
-        : mapAudioQuality(128)
+    if (!info?.title) throw new Error('No se pudo obtener info del video')
+
+    // 3. Convertir
+    const { data: convert } = await axios.post(
+      'https://cnv.cx/v2/converter',
+      `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=720&vCodec=h264`,
+      {
+        headers: {
+          ...HEADERS,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'key': keyData.key,
+        },
+        timeout: 30000,
+      }
+    )
+
+    if (convert.status !== 'tunnel' || !convert.url)
+      throw new Error(convert.message || convert.error || 'Conversión fallida')
+
+    return {
+      title: info.title || null,
+      channel: info.channelTitle || null,
+      duration: info.videoTime || null,
+      description: info.description || null,
+      views: info.viewCount || null,
+      likes: info.likeCount || null,
+      published: info.publishedAt || null,
+      thumbnail: info.thumbnail || null,
+      format,
+      filename: convert.filename || null,
+      download: convert.url,
     }
-
-    const check = await apiRequest('https://cnvmp3.com/check_database.php', {
-      youtube_id, quality: finalQuality, formatValue
-    })
-
-    if (check.data?.success) {
-      return { title: check.data.data.title, download: check.data.data.server_path }
-    }
-
-    const yturlfull = `https://www.youtube.com/watch?v=${youtube_id}`
-
-    const viddata = await apiRequest('https://cnvmp3.com/get_video_data.php', {
-      url: yturlfull, token: '1234'
-    })
-    if (viddata.data.error) throw new Error(viddata.data.error)
-
-    const title = viddata.data.title
-
-    const dl = await apiRequest('https://cnvmp3.com/download_video_ucep.php', {
-      url: yturlfull, quality: finalQuality, title, formatValue
-    })
-    if (dl.data.error) throw new Error(dl.data.error)
-
-    return { title, download: dl.data.download_link }
   }
 
-  // sube por URL directa al CDN adoolab (sin descargar al servidor)
+  async function searchYouTube(q) {
+    const { data: html } = await instance.get(
+      'https://www.youtube.com/results',
+      { params: { search_query: q } }
+    )
+
+    const match = html.match(/var ytInitialData = (.*?);<\/script>/)
+    if (!match) throw new Error('No se pudo obtener data de YouTube')
+
+    const json = JSON.parse(match[1])
+    const contents =
+      json.contents
+        ?.twoColumnSearchResultsRenderer
+        ?.primaryContents
+        ?.sectionListRenderer
+        ?.contents?.[0]
+        ?.itemSectionRenderer
+        ?.contents || []
+
+    const first = contents.find(v => v.videoRenderer)
+    if (!first) throw new Error('No se encontraron resultados')
+
+    const r = first.videoRenderer
+    return {
+      videoId  : r.videoId,
+      url      : 'https://youtu.be/' + r.videoId,
+      title    : r.title?.runs?.[0]?.text || '',
+      author   : r.ownerText?.runs?.[0]?.text || '',
+      duration : r.lengthText?.simpleText || '0:00',
+      views    : (r.viewCountText?.simpleText || '').replace(/ views?/i, '').trim(),
+      uploaded : r.publishedTimeText?.simpleText || '',
+      thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || '',
+    }
+  }
+
   async function uploadToCdn(fileUrl, filename) {
     const { data } = await axios.post('https://cdn.adoolab.xyz/api/upload-url', {
       url: fileUrl,
       expiration: '5m',
-      customName: filename.replace(/\.[^.]+$/, '') // sin extension
+      customName: filename.replace(/\.[^.]+$/, '')
     }, {
       headers: { 'Content-Type': 'application/json' },
       timeout: 60000
@@ -99,102 +122,68 @@ module.exports = function (app) {
     return data
   }
 
-  // ─── GET /api/play/youtube ────────────────────────────────────────────────
   app.get('/api/play/youtube', async (req, res) => {
     try {
-      const { q, format = '128', proxy = 'false' } = req.query
+      const { q, format = 'mp3', proxy = 'false' } = req.query
 
       if (!q) {
         return res.status(400).json({
-          status : false,
-          message: "Falta el parámetro 'q'"
+          status: false,
+          message: "Falta el parámetro 'q'",
+          formats: FORMATS
         })
       }
 
-      let type = null
-      if (QUALITY_AUDIO.includes(String(format))) type = 'mp3'
-      if (QUALITY_VIDEO.includes(String(format))) type = 'mp4'
-
-      if (!type) {
+      if (!FORMATS.includes(format)) {
         return res.status(400).json({
-          status : false,
-          message: 'Format inválido. Audio: 96,128,256,320 | Video: 144,240,360,720,1080'
+          status: false,
+          message: `Format inválido. Disponibles: ${FORMATS.join(', ')}`
         })
       }
 
-      const useProxy = proxy === 'true' && type === 'mp3'
+      const useProxy = proxy === 'true'
 
-      const { data: html } = await instance.get(
-        'https://www.youtube.com/results',
-        { params: { search_query: q } }
-      )
+      // buscar en YouTube si no es una URL directa
+      let videoUrl = q
+      let searchMeta = null
 
-      const match = html.match(/var ytInitialData = (.*?);<\/script>/)
-      if (!match) throw new Error('No se pudo obtener data de YouTube')
+      if (!q.includes('youtu')) {
+        searchMeta = await searchYouTube(q)
+        videoUrl = searchMeta.url
+      }
 
-      const json     = JSON.parse(match[1])
-      const contents =
-        json.contents
-          ?.twoColumnSearchResultsRenderer
-          ?.primaryContents
-          ?.sectionListRenderer
-          ?.contents?.[0]
-          ?.itemSectionRenderer
-          ?.contents || []
+      // convertir con cnv.cx
+      const result = await cnvcx(videoUrl, format)
 
-      const first = contents.find(v => v.videoRenderer)
-      if (!first) throw new Error('No se encontraron resultados')
-
-      const r        = first.videoRenderer
-      const videoUrl = 'https://youtu.be/' + r.videoId
-      const views    = (r.viewCountText?.simpleText || '').replace(/ views?/i, '').trim()
-
-      const result    = await downloadFromCnvmp3(videoUrl, format, type)
-      const ext       = type === 'mp3' ? '.mp3' : '.mp4'
-      const rawTitle  = r.title?.runs?.[0]?.text || result.title || 'download'
-      const safeTitle = sanitizeFilename(rawTitle)
-      const filename  = safeTitle + ext
-
-      let size    = null
       let cdnInfo = null
 
       if (useProxy) {
-        // sube al CDN por URL directa, sin descargar al servidor
-        const cdn = await uploadToCdn(result.download, filename)
+        const cdn = await uploadToCdn(result.download, result.filename || `download.${format}`)
         cdnInfo = {
           url       : cdn.url,
-          filename  : cdn.name || filename,
+          filename  : cdn.name || result.filename,
           size      : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
           expiration: cdn.expiration || '5m'
         }
-        size = cdnInfo.size
-      } else {
-        try {
-          const head  = await axios.head(result.download, { timeout: 15000 })
-          const bytes = parseInt(head.headers['content-length'] || 0)
-          if (bytes) size = (bytes / 1048576).toFixed(2) + ' MB'
-        } catch {}
       }
 
       return res.json({
         status: true,
         result: {
-          title    : rawTitle,
-          videoId  : r.videoId,
-          author   : r.ownerText?.runs?.[0]?.text || '',
-          url      : videoUrl,
-          duration : r.lengthText?.simpleText || '0:00',
-          views,
-          uploaded : r.publishedTimeText?.simpleText || '',
-          thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || '',
-          audio    : type === 'mp3',
-          video    : type === 'mp4',
-          quality  : type === 'mp3' ? `${format}kbps` : `${format}p`,
-          download : {
-            url     : result.download,
-            filename,
-            size,
-            proxy   : useProxy,
+          title      : result.title || searchMeta?.title,
+          channel    : result.channel || searchMeta?.author,
+          duration   : result.duration || searchMeta?.duration,
+          description: result.description,
+          views      : result.views || searchMeta?.views,
+          likes      : result.likes,
+          published  : result.published || searchMeta?.uploaded,
+          thumbnail  : result.thumbnail || searchMeta?.thumbnail,
+          url        : videoUrl,
+          format,
+          filename   : result.filename,
+          download   : {
+            url  : result.download,
+            proxy: useProxy,
             ...(cdnInfo && { cdn: cdnInfo })
           }
         }
@@ -204,4 +193,5 @@ module.exports = function (app) {
       return res.status(500).json({ status: false, message: e.message })
     }
   })
+
 }
