@@ -738,6 +738,24 @@
       ]
     },
     {
+      "name": "MAKER",
+      "status": true,
+      "items": [
+        {
+          "name": "𝗧𝗶𝗸𝘁𝗼𝗸 𝗤𝘂𝗼𝘁𝗲 𝗖𝗵𝗮𝘁",
+          "desc": "Generate quaoted titkok.",
+          "path": "/maker/tiktok",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "username": "Enter user...",
+            "text": "Enter texto...",
+            "avatar": "Enter avatar..."
+          }
+        }
+      ]
+    },
+    {
       "name": "SEARCH",
       "status": true,
       "items": [
