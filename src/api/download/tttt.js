@@ -2,117 +2,92 @@ module.exports = function (app) {
 
   const axios = require('axios')
 
-  const RYZE_URL = 'https://ryzecodes.xyz/api/scrapers/65/run'
-  const RYZE_KEY = 'ryzk09aw'
-
-  const CDN_URL = 'https://u.fare.ink/api/upload-url'
-  const STORAGES = ['up1', 'b2']
-
-  function randomStorage() {
-    return STORAGES[Math.floor(Math.random() * STORAGES.length)]
-  }
-
-  function formatDuration(seconds) {
-    const s = parseInt(seconds) || 0
-    const h = Math.floor(s / 3600)
-    const m = Math.floor((s % 3600) / 60)
-    const sec = s % 60
-
-    const parts = []
-    if (h > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`)
-    if (m > 0) parts.push(`${m} minuto${m > 1 ? 's' : ''}`)
-    if (sec > 0 || parts.length === 0) parts.push(`${sec} segundo${sec !== 1 ? 's' : ''}`)
-
-    return parts.join(', ')
-  }
-
-  async function ryzeYtdl(url, format = 'video') {
-    const { data } = await axios.post(RYZE_URL, {
-      input: { url, format }
-    }, {
-      headers: {
-        'Content-Type': 'application/json',
-        'X-API-Key': RYZE_KEY
-      },
-      timeout: 30000
-    })
-
-    if (!data.success || !data.result?.status) {
-      throw new Error(data.result?.error || data.error || 'No se pudo procesar el enlace')
+  class SpotifyDL {
+    constructor() {
+      this.api = {
+        meta: 'https://spotify.dlapi.app/api/Gettrack',
+        convert: 'https://master.dlapi.app/api/v1/convert',
+        task: 'https://master.dlapi.app/api/v1/tasks'
+      }
+      this.client = axios.create({
+        headers: {
+          Authorization: 'Bearer pGLXoCsVu0hcstAecIDwlrlbcrUzv0e1cWBJ0yuB',
+          'Content-Type': 'application/json',
+          'User-Agent': 'Spotmate/1.0'
+        },
+        timeout: 30000
+      })
     }
 
-    return data.result
-  }
-
-  async function uploadToCdn(fileUrl, storage) {
-    const { data } = await axios.post(CDN_URL, {
-      url: fileUrl,
-      storage
-    }, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 60000
-    })
-
-    if (!data.success) {
-      throw new Error('CDN upload failed')
+    valid(url) {
+      return /^(https?:\/\/)?(open\.)?spotify\.com\/(track|album|playlist|artist)\/[a-zA-Z0-9]+/.test(url)
     }
 
-    return data.file
+    async meta(url) {
+      const { data } = await this.client.get(this.api.meta, { params: { spotify_url: url } })
+      if (!data) throw new Error('API Data Empty')
+      return data
+    }
+
+    async convert(url, format = 'mp3') {
+      const { data: init } = await this.client.post(this.api.convert, { url, format })
+      if (init?.download_url) return init.download_url
+
+      const taskId = init?.task_id || init?.id
+      if (!taskId) throw new Error('No Task ID received')
+
+      for (let i = 0; i < 60; i++) {
+        await new Promise(r => setTimeout(r, 3000))
+        const { data: status } = await this.client.get(`${this.api.task}/${taskId}`)
+        if (status?.status === 'finished' || status?.status === 'completed') {
+          return status?.result?.download_url || status?.download_url
+        }
+        if (status?.status === 'failed') throw new Error('Server-side processing failed')
+      }
+
+      throw new Error('Task Timeout')
+    }
+
+    async download({ url, format = 'mp3' }) {
+      if (!this.valid(url)) throw new Error('Invalid Spotify URL')
+      const data = await this.meta(url)
+      const targetUrl = data?.external_urls?.spotify || url
+      const downloadUrl = await this.convert(targetUrl, format)
+      return {
+        title   : data.name,
+        artist  : data.artists?.map(a => a.name).join(', '),
+        album   : data.album?.name,
+        duration: data.duration_ms,
+        cover   : data.album?.images?.[0]?.url,
+        download: downloadUrl
+      }
+    }
   }
 
-  app.get('/download/mp4', async (req, res) => {
+  const spotify = new SpotifyDL()
+
+  app.get('/download/spotify-dl', async (req, res) => {
     try {
-      const { url, format = 'video', storage } = req.query
+      const { url, format } = req.query
 
       if (!url) {
         return res.json({
           status: false,
-          error: "Falta parametro ?url="
+          error: 'Falta parametro ?url='
         })
       }
 
-      const fmt = (format || 'video').toLowerCase()
-
-      if (!['video', 'audio'].includes(fmt)) {
-        return res.json({
-          status: false,
-          error: "Parametro ?format= invalido, usa 'video' o 'audio'"
-        })
-      }
-
-      const result = await ryzeYtdl(url, fmt)
-
-      const mediaUrl = fmt === 'audio'
-        ? (result.audioUrl || result.videoUrl)
-        : (result.videoUrl || result.audioUrl)
-
-      if (!mediaUrl) {
-        throw new Error('No se obtuvo URL de media para subir al CDN')
-      }
-
-      const selectedStorage = storage || randomStorage()
-      const cdn = await uploadToCdn(mediaUrl, selectedStorage)
+      const result = await spotify.download({ url, format: format || 'mp3' })
 
       res.json({
         status: true,
-        data: {
-          title: result.title,
-          author: result.author,
-          duration: formatDuration(result.lengthSeconds),
-          format: fmt,
-          quality: "360p",
-          size: cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
-          dl: {
-            url: cdn.publicUrl,
-            storage: cdn.storage
-          }
-        }
+        data: result
       })
 
     } catch (err) {
       res.json({
         status: false,
-        error: err.response?.data?.error || err.message
+        error: err.message
       })
     }
   })
