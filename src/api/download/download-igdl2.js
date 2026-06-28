@@ -3,6 +3,11 @@ module.exports = function (app) {
   const axios = require('axios')
   const crypto = require('node:crypto')
 
+  function fmt(n) {
+    if (n === null || n === undefined) return null
+    return n.toLocaleString('de-DE')
+  }
+
   async function parsePost(targetUrl) {
     try {
       const [se, tst] = ['82314e32a384d00f055de496b4737acde3cbb2f851b90e1a70625f6d3bb56401', 1778140969163]
@@ -71,8 +76,8 @@ module.exports = function (app) {
             })
           : null,
         stats: {
-          likes: meta.like_count ?? null,
-          comments: meta.comment_count ?? null
+          likes: fmt(meta.like_count ?? null),
+          comments: fmt(meta.comment_count ?? null)
         },
         top_comments: (meta.comments || []).slice(0, 5).map(c => ({
           username: c.username,
