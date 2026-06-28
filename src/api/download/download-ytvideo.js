@@ -1,162 +1,110 @@
 module.exports = function (app) {
 
   const axios = require('axios')
+  const qs = require('qs')
+  const cheerio = require('cheerio')
 
-  const CDN_URL = 'https://u.fare.ink/api/upload-url'
-  const STORAGES = ['up1', 'b2']
-
-  function randomStorage() {
-    return STORAGES[Math.floor(Math.random() * STORAGES.length)]
-  }
-
-  function formatDuration(seconds) {
-    const s = parseInt(seconds) || 0
-    const h = Math.floor(s / 3600)
-    const m = Math.floor((s % 3600) / 60)
-    const sec = s % 60
-
-    const parts = []
-    if (h > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`)
-    if (m > 0) parts.push(`${m} minuto${m > 1 ? 's' : ''}`)
-    if (sec > 0 || parts.length === 0) parts.push(`${sec} segundo${sec !== 1 ? 's' : ''}`)
-
-    return parts.join(', ')
-  }
-
-  function convertid(url) {
-    const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|embed|watch|shorts)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
-    const match = url.match(regex)
-    return match ? match[1] : null
-  }
-
-  async function resolveid(input) {
-    const direct = convertid(input)
-    if (direct) return direct
-
-    const { data } = await axios.get(
-      `https://test.flvto.online/search/?q=${encodeURIComponent(input)}`,
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
-          origin: 'https://v5.ytmp4.is',
-          referer: 'https://v5.ytmp4.is/'
-        },
-        timeout: 10000
-      }
-    )
-
-    if (!data.items || !data.items.length)
-      throw new Error('No results found')
-
-    return data.items[0].id
-  }
-
-  async function ytmp4is(input, format = 'mp4') {
-    const youtube_id = await resolveid(input)
-    if (!youtube_id) throw new Error('Invalid yt url or query')
-
-    const { data } = await axios.post(
-      'https://ht.flvto.online/converter',
-      { id: youtube_id, fileType: format },
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
-          'Content-Type': 'application/json',
-          origin: 'https://ht.flvto.online',
-          referer: `https://ht.flvto.online/button?url=https://www.youtube.com/watch?v=${youtube_id}&fileType=${format}`
-        },
-        timeout: 15000
-      }
-    )
-
-    if (format === 'mp3') {
-      return {
-        title: data.title,
-        type: 'mp3',
-        duration: data.duration,
-        download: data.link
+  class YouTubeMP4Downloader {
+    constructor() {
+      this.baseUrl = 'https://youtubemp4.to'
+      this.headers = {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        'Accept-Language': 'id-ID,id;q=0.9',
+        Referer: `${this.baseUrl}/HAOT/`,
+        Origin: this.baseUrl
       }
     }
 
-    if (format === 'mp4') {
-      if (!Array.isArray(data.formats) || !data.formats.length)
-        throw new Error('No formats found')
-
-      const sorted = data.formats.sort((a, b) => b.height - a.height)
-      const selected =
-        sorted.find(v => v.qualityLabel === '720p') ||
-        sorted[0]
-
-      return {
-        title: data.title,
-        type: 'mp4',
-        quality: selected.qualityLabel,
-        download: selected.url
+    async fetchCookies() {
+      try {
+        const res = await axios.head(`${this.baseUrl}/HAOT/`, { headers: this.headers, timeout: 10000 })
+        return res.headers['set-cookie'] ? res.headers['set-cookie'].join('; ') : ''
+      } catch {
+        return ''
       }
+    }
+
+    async downloadVideo(url) {
+      const cookies = await this.fetchCookies()
+      const headers = {
+        ...this.headers,
+        Cookie: cookies,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+
+      const { data } = await axios.post(
+        `${this.baseUrl}/download_ajax/`,
+        qs.stringify({ url }),
+        { headers, timeout: 20000 }
+      )
+
+      return this.parseDownloadPage(data)
+    }
+
+    parseDownloadPage(data) {
+      const $ = cheerio.load(data?.result || '')
+      const title = $('.meta h2').text().trim() || 'Unknown'
+      const thumbnail = $('.poster img').attr('src') || ''
+      const allFormats = []
+
+      $('.results-other table tbody tr').each((_, el) => {
+        const qualityText = $(el).find('td').eq(0).text().trim()
+        const sizeText = $(el).find('td').eq(1).text().trim()
+        const linkUrl = $(el).find('td a').attr('href') || ''
+        if (linkUrl) allFormats.push({ quality: qualityText, size: sizeText, link: linkUrl })
+      })
+
+      const audioFormats = allFormats.filter(f => /audio|mp3|kbps|kbit/i.test(f.quality))
+      const bestAudio = audioFormats.length > 0 ? audioFormats[0] : null
+
+      const filteredVideos = allFormats.filter(f => {
+        if (/audio|mp3|kbps|kbit/i.test(f.quality)) return false
+        const match = f.quality.match(/\d+/)
+        if (match) return ['480', '720', '1080'].includes(match[0])
+        return false
+      })
+
+      return { title, thumbnail, audio: bestAudio, video: filteredVideos }
     }
   }
 
-  async function uploadToCdn(fileUrl, storage) {
-    const { data } = await axios.post(CDN_URL, {
-      url: fileUrl,
-      storage
-    }, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 60000
-    })
-
-    if (!data.success) throw new Error('CDN upload failed')
-    return data.file
-  }
+  const downloader = new YouTubeMP4Downloader()
 
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, format = 'mp4', storage } = req.query
+      const { url } = req.query
 
       if (!url) {
         return res.json({
           status: false,
-          error: "Falta parametro ?url="
+          error: 'Falta parametro ?url='
         })
       }
 
-      const fmt = (format || 'mp4').toLowerCase()
+      const result = await downloader.downloadVideo(url)
 
-      if (!['mp3', 'mp4'].includes(fmt)) {
+      if (!result) {
         return res.json({
           status: false,
-          error: "Parametro ?format= invalido, usa 'mp4' o 'mp3'"
+          error: 'No se pudo obtener los links de descarga'
         })
       }
-
-      const result = await ytmp4is(url, fmt)
-
-      if (!result.download) {
-        throw new Error('No se obtuvo URL de descarga')
-      }
-
-      const selectedStorage = storage || randomStorage()
-      const cdn = await uploadToCdn(result.download, selectedStorage)
 
       res.json({
         status: true,
         data: {
-          title   : result.title,
-          type    : result.type,
-          duration: result.duration ? formatDuration(result.duration) : null,
-          quality : result.quality || null,
-          size    : cdn.size ? `${(cdn.size / 1048576).toFixed(2)} MB` : null,
-          dl      : {
-            url    : cdn.publicUrl,
-            storage: cdn.storage
-          }
+          title    : result.title,
+          thumbnail: result.thumbnail,
+          audio    : result.audio,
+          video    : result.video
         }
       })
 
     } catch (err) {
       res.json({
         status: false,
-        error: err.response?.data?.error || err.message
+        error: err.message
       })
     }
   })
