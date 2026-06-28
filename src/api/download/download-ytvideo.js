@@ -71,7 +71,7 @@ module.exports = function (app) {
 
   const downloader = new YouTubeMP4Downloader()
 
-  app.get('/download/ytvideo', async (req, res) => {
+  app.get('/download/youtubemp4', async (req, res) => {
     try {
       const { url } = req.query
 
