@@ -52,6 +52,16 @@
       "status": true,
       "items": [
         {
+          "name": "❀ 𝗡𝗮𝗻𝗼 𝗕𝗮𝗻𝗮𝗻𝗮 𝗚𝗲𝗻𝗲𝗿𝗮𝘁",
+          "desc": "generat imagen nanobanana",
+          "path": "/ai/nanobana/generat",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter text..."
+          }
+        },
+        {
           "name": "𝗚𝗲𝗼𝗸 𝗜𝗔",
           "desc": "Chat with grokai.bot.",
           "path": "/ai/grokai",

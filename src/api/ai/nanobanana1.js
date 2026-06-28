@@ -86,7 +86,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/ai/imagine', async (req, res) => {
+  app.get('/ai/nanobana/generat', async (req, res) => {
     try {
       const { prompt, ratio } = req.query
 
@@ -94,7 +94,7 @@ module.exports = function (app) {
         return res.json({
           status: false,
           error: "Falta parametro ?prompt=",
-          ratios: ["1:1", "16:9", "9:16", "4:3", "3:4"]
+          ratio: ["1:1", "16:9", "9:16", "4:3", "3:4"]
         })
       }
 
