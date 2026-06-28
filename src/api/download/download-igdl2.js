@@ -35,15 +35,26 @@ module.exports = function (app) {
   function getScriptItem(html) {
     const $ = cheerio.load(html)
     let scriptJson = null
-    $('script[type="application/json"]').each((_, el) => {
-      const content = $(el).html()
-      if (content && content.includes('xdt_api__v1__media__shortcode__web_info')) {
+
+    $('script').each((_, el) => {
+      const content = $(el).html() || ''
+      if (
+        content.includes('xdt_api__v1__media__shortcode__web_info') ||
+        content.includes('shortcode_media')
+      ) {
         try { scriptJson = JSON.parse(content) } catch (_) {}
       }
     })
-    if (!scriptJson) throw new Error('Data script tidak ditemukan (IP bloqueada o URL inválida).')
-    const item = scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[1]?.__bbox?.result?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0]
-    if (!item) throw new Error('Struct item tidak ditemukan dalam JSON.')
+
+    if (!scriptJson) throw new Error('Script no encontrado, IG cambió estructura o IP bloqueada.')
+
+    const item =
+      scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[1]?.__bbox?.result?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
+      scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[0]?.__bbox?.result?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
+      scriptJson?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
+      scriptJson?.items?.[0]
+
+    if (!item) throw new Error('Item no encontrado, estructura de IG cambió.')
     return item
   }
 
@@ -56,8 +67,8 @@ module.exports = function (app) {
       const isVideo = !!item.video_dash_manifest
 
       const meta = {
-        id: item.id,
-        shortcode: item.code,
+        id: item.id || null,
+        shortcode: item.code || null,
         title: item.caption?.text || null,
         date: item.taken_at
           ? new Date(item.taken_at * 1000).toLocaleString('es-ES', {
@@ -66,22 +77,28 @@ module.exports = function (app) {
               second: '2-digit', hour12: true
             })
           : null,
-        hosting: 'instagram.com'
+        hosting: 'instagram.com',
+        source: targetUrl
       }
 
       const author = {
         id: item.user?.pk || null,
         username: item.user?.username || null,
         fullName: item.user?.full_name || null,
-        profilePic: item.user?.hd_profile_pic_url_info?.url || null,
-        verified: item.user?.is_verified || false
+        profilePic: item.user?.hd_profile_pic_url_info?.url || item.user?.profile_pic_url || null,
+        verified: item.user?.is_verified || false,
+        isPrivate: item.user?.is_private || false,
+        followers: fmt(item.user?.follower_count ?? null),
+        following: fmt(item.user?.following_count ?? null),
+        posts: fmt(item.user?.media_count ?? null)
       }
 
       const stats = {
         likes: fmt(item.like_count ?? null),
         comments: fmt(item.comment_count ?? null),
-        views: fmt(item.play_count ?? null),
-        shares: fmt(item.reshare_count ?? null)
+        views: fmt(item.play_count ?? item.view_count ?? null),
+        shares: fmt(item.reshare_count ?? null),
+        duration: item.video_duration ? `${Math.floor(item.video_duration / 60)}m ${Math.floor(item.video_duration % 60)}s` : null
       }
 
       let media = {}
@@ -102,6 +119,7 @@ module.exports = function (app) {
             resolution: `${v.width}x${v.height}`
           }))
         }))
+
       } else if (isVideo) {
         const parser = new XMLParser({ ignoreAttributes: false })
         const manifest = parser.parse(item.video_dash_manifest)
@@ -137,6 +155,7 @@ module.exports = function (app) {
         media.thumbnail = item.image_versions2?.candidates?.[0]?.url || null
         media.videos = videoTracks
         media.audios = audioTracks
+
       } else {
         media.type = 'image'
         media.thumbnail = item.image_versions2?.candidates?.[0]?.url || null
@@ -161,7 +180,6 @@ module.exports = function (app) {
       }
 
       const result = await parsePost(url)
-
       res.json({ status: true, data: result })
 
     } catch (err) {
