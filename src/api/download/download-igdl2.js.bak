@@ -62,6 +62,7 @@ module.exports = function (app) {
       const meta = result.meta || {}
 
       return {
+        success: true,
         username: meta.username || null,
         hosting: meta.hosting || null,
         shortcode: meta.shortcode || null,
