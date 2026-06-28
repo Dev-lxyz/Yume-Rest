@@ -1,78 +1,186 @@
 module.exports = function (app) {
 
-  const axios = require('axios')
-  const { wrapper } = require('axios-cookiejar-support')
-  const { CookieJar } = require('tough-cookie')
+  const cheerio = require('cheerio')
+  const makeFetchCookie = require('fetch-cookie')
 
-  const BASE = 'https://j2download.com'
-  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36'
+  const BASE = 'https://id.tunexa.io'
+  const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
 
-  async function getTokens() {
-    const jar = new CookieJar()
-    const client = wrapper(axios.create({ jar, withCredentials: true }))
-
-    await client.get(BASE, {
-      headers: {
-        'user-agent': UA,
-        'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-      }
-    })
-
-    const cookies = await jar.getCookies(BASE)
-    const apiToken = cookies.find(c => c.key === 'api_token')?.value
-    const csrfToken = cookies.find(c => c.key === 'csrf_token')?.value
-
-    if (!apiToken || !csrfToken) throw new Error('Gagal ambil token')
-
-    return { apiToken, csrfToken, client }
+  const hdrs = {
+    'User-Agent': UA,
+    'Origin': BASE,
+    'Referer': `${BASE}/`,
+    'X-Requested-With': 'XMLHttpRequest'
   }
 
-  async function j2dl(url) {
-    const { apiToken, csrfToken, client } = await getTokens()
+  async function solveTurnstile() {
+    const res = await fetch('https://cf-solver-renofc.my.id/api/solvebeta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: BASE, siteKey: '0x4AAAAAACvMRVBY7pAdKlfv', mode: 'turnstile-min' })
+    })
+    const data = await res.json()
+    if (!data?.token?.result?.token) throw new Error('Solver gagal: ' + JSON.stringify(data))
+    return data.token.result.token
+  }
 
-    const res = await client.post(`${BASE}/api/autolink`, {
-      data: { url, unlock: true }
-    }, {
+  async function getCsrfToken(fetchw) {
+    const res = await fetchw(BASE, { headers: { 'User-Agent': UA } })
+    const html = await res.text()
+    const $ = cheerio.load(html)
+    const token = $('meta[name="csrf-token"]').attr('content')
+    if (!token) throw new Error('No se pudo obtener el CSRF token')
+    return token
+  }
+
+  async function getFormats(fetchw, videoUrl, csrfToken) {
+    const res = await fetchw(`${BASE}/format-options`, {
+      method: 'POST',
+      headers: { ...hdrs, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: new URLSearchParams({ video_url: videoUrl, _token: csrfToken })
+    })
+    return res.json()
+  }
+
+  async function convert(fetchw, videoUrl, csrfToken, cfToken, opts = {}) {
+    const {
+      download_type = 'audio',
+      audio_format = 'mp3',
+      audio_quality = '320K',
+      selected_itag = '',
+      selected_ext = 'mp3',
+      selected_quality_label = '320K',
+      prefetched_title = '',
+      prefetched_duration = '',
+      prefetched_thumbnail = ''
+    } = opts
+
+    const body = new URLSearchParams({
+      _token: csrfToken,
+      video_url: videoUrl,
+      trim_audio: 'false',
+      start_time: '',
+      end_time: '',
+      download_type,
+      audio_format,
+      audio_quality,
+      selected_itag,
+      selected_ext,
+      selected_quality_label,
+      is_fast: '0',
+      prefetched_title,
+      prefetched_duration,
+      prefetched_thumbnail,
+      separate_vocals: '0',
+      detect_original_audio: '',
+      youtube_target: 'video',
+      'cf-turnstile-response': cfToken
+    })
+
+    const res = await fetchw(`${BASE}/convert`, {
+      method: 'POST',
       headers: {
-        'accept': 'application/json, text/plain, */*',
-        'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-        'content-type': 'application/json',
-        'user-agent': UA,
-        'origin': BASE,
-        'referer': `${BASE}/`,
-        'x-csrf-token': csrfToken,
-        'cookie': `api_token=${apiToken}; csrf_token=${csrfToken}`,
+        ...hdrs,
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'X-CSRF-TOKEN': csrfToken
       },
-      timeout: 30000
+      body
     })
 
-    return res.data
+    return res.json()
   }
 
-  app.get('/download/j2dl', async (req, res) => {
+  async function pollStatus(fetchw, conversionId, interval = 3000, maxTry = 30) {
+    for (let i = 0; i < maxTry; i++) {
+      await new Promise(r => setTimeout(r, interval))
+      const ts = Date.now()
+      const res = await fetchw(`${BASE}/conversion-status/${conversionId}?_ts=${ts}`, {
+        headers: hdrs
+      })
+      const data = await res.json()
+      if (data.status === 'done') return data
+      if (data.status === 'error') throw new Error(JSON.stringify(data))
+    }
+    throw new Error('Timeout polling')
+  }
+
+  async function tunexaDown(videoUrl, opts = {}) {
+    // CookieJar fresco por request
+    const fetchw = makeFetchCookie(globalThis.fetch)
+
+    const csrfToken = await getCsrfToken(fetchw)
+    const formats = await getFormats(fetchw, videoUrl, csrfToken)
+
+    const opts2 = {
+      prefetched_title    : formats.video?.title || '',
+      prefetched_duration : formats.video?.duration || '',
+      prefetched_thumbnail: formats.video?.thumbnail || '',
+      ...opts
+    }
+
+    const cfToken = await solveTurnstile()
+    const conv = await convert(fetchw, videoUrl, csrfToken, cfToken, opts2)
+
+    if (!conv.conversion_id) throw new Error(JSON.stringify(conv))
+
+    const result = await pollStatus(fetchw, conv.conversion_id)
+
+    return {
+      title       : result.title,
+      duration    : result.duration,
+      thumbnail   : result.thumbnail,
+      download_url: result.download_url,
+      format      : result.audio_format
+    }
+  }
+
+  app.get('/download/tunexa', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, format = 'mp3', quality } = req.query
 
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?url=',
-          platforms: ['Spotify', 'YouTube', 'SoundCloud', 'Deezer', 'Apple Music', 'y más']
+          error: 'Falta parametro ?url='
         })
       }
 
-      const result = await j2dl(url)
+      const fmt = format.toLowerCase()
+
+      let opts
+
+      if (fmt === 'mp4') {
+        const q = quality || '1080'
+        opts = {
+          download_type         : 'video',
+          audio_format          : 'mp4',
+          audio_quality         : 'best',
+          selected_itag         : `bestvideo[height<=${q}][ext=mp4]+bestaudio[ext=m4a]/best[height<=${q}]`,
+          selected_ext          : 'mp4',
+          selected_quality_label: `${q}p_merged`
+        }
+      } else {
+        const q = quality || '320K'
+        opts = {
+          download_type         : 'audio',
+          audio_format          : 'mp3',
+          audio_quality         : q,
+          selected_ext          : 'mp3',
+          selected_quality_label: q
+        }
+      }
+
+      const result = await tunexaDown(url, opts)
 
       res.json({
         status: true,
-        data: result
+        data  : result
       })
 
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        error : err.message
       })
     }
   })
