@@ -62,13 +62,12 @@ module.exports = function (app) {
       const meta = result.meta || {}
 
       return {
-        success: true,
         username: meta.username || null,
         hosting: meta.hosting || null,
         shortcode: meta.shortcode || null,
         title: meta.title || null,
         thumbnail: result.thumb || null,
-        taken_at: meta.taken_at
+        date: meta.taken_at
           ? new Date(meta.taken_at * 1000).toLocaleString('es-ES', {
               weekday: 'long', year: 'numeric', month: 'long',
               day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -99,7 +98,6 @@ module.exports = function (app) {
   app.get('/download/igdl/v2', async (req, res) => {
     try {
       const { url } = req.query
-
       if (!url) {
         return res.json({
           status: false,
@@ -111,7 +109,6 @@ module.exports = function (app) {
 
       res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         data: result
       })
 
