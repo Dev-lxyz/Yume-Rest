@@ -28,7 +28,7 @@
     "@octokit/rest": "^22.0.1",
     "axios-cookiejar-support": "^5.0.0",
     "tough-cookie": "^4.1.3",
-
+    "fast-xml-parser": "latest",
     
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
