@@ -1387,7 +1387,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "emoji": "ᥱm᥆ȷі: 🍜"
+            "emoji": "Enter emoji : 🥢"
           }
         },
         {
@@ -2311,7 +2311,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗣𝗶𝗻𝘁𝗲𝗿𝗲𝘀𝘁",
           "desc": "Downloader from pinterest.",
-          "path": "/download/pindl.php",
+          "path": "/download/pinterest",
           "method": "GET",
           "status": true,
           "params": {

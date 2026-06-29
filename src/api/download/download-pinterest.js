@@ -58,7 +58,7 @@ module.exports = function (app) {
 
     return {
       status: true,
-      pin_id: pinId,
+      id: pinId,
       link: `https://www.pinterest.com/pin/${pinId}/`,
       type,
       title: b?.title?.trim() || b?.closeupUnifiedDescription?.trim() || "(sin título)",
