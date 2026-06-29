@@ -32,7 +32,7 @@
     
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
-    "jsdom": "latest"
-
+    "jsdom": "latest",
+    "uuid": "^9.0.1"
   }
 }
