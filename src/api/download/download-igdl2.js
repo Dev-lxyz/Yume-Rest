@@ -1,190 +1,272 @@
-module.exports = function (app) {
+const axios = require('axios')
+const cheerio = require('cheerio')
+const { XMLParser } = require('fast-xml-parser')
+const { wrapper } = require('axios-cookiejar-support')
+const { CookieJar } = require('tough-cookie')
 
-  const axios = require('axios')
-  const cheerio = require('cheerio')
-  const { XMLParser } = require('fast-xml-parser')
+// 🔢 Formatear números
+const formatNumber = (num) => {
+  if (!num && num !== 0) return undefined
+  return Number(num).toLocaleString('en-US')
+}
 
-  function fmt(n) {
-    if (n === null || n === undefined) return null
-    return n.toLocaleString('de-DE')
+// 📦 Convertir bytes a MB
+const toMB = (bytes) => {
+  if (!bytes) return null
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB'
+}
+
+// ─── Cliente axios con cookie jar ───────────────────────────
+const jar = new CookieJar()
+const client = wrapper(axios.create({
+  jar,
+  withCredentials: true,
+  timeout: 20000,
+  maxRedirects: 5,
+  headers: {
+    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Accept-Encoding': 'gzip, deflate, br',
+    'Connection': 'keep-alive',
+    'Upgrade-Insecure-Requests': '1',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none',
+    'Sec-Fetch-User': '?1',
+    'DNT': '1',
+    'X-IG-App-ID': '936619743392459',
+    'X-ASBD-ID': '198387',
+    'X-IG-WWW-Claim': '0',
   }
+}))
 
-  const igHeaders = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
-    'cache-control': 'max-age=0',
-    'dpr': '2',
-    'viewport-width': '980',
-    'sec-ch-ua': '"Chromium";v="136", "Google Chrome";v="136", "Not.A/Brand";v="99"',
-    'sec-ch-ua-mobile': '?1',
-    'sec-ch-ua-platform': '"Android"',
-    'sec-ch-ua-platform-version': '"15.0.0"',
-    'sec-ch-ua-model': '"25028RN03A"',
-    'sec-ch-ua-full-version-list': '"Chromium";v="136.0.7103.125", "Google Chrome";v="136.0.7103.125", "Not.A/Brand";v="99.0.0.0"',
-    'sec-ch-prefers-color-scheme': 'light',
-    'dnt': '1',
-    'upgrade-insecure-requests': '1',
-    'sec-fetch-site': 'same-origin',
-    'sec-fetch-mode': 'navigate',
-    'sec-fetch-user': '?1',
-    'sec-fetch-dest': 'document',
-    'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-    'priority': 'u=0, i'
-  }
-
-  function getScriptItem(html) {
-    const $ = cheerio.load(html)
-    let scriptJson = null
-
-    $('script').each((_, el) => {
-      const content = $(el).html() || ''
-      if (
-        content.includes('xdt_api__v1__media__shortcode__web_info') ||
-        content.includes('shortcode_media')
-      ) {
-        try { scriptJson = JSON.parse(content) } catch (_) {}
-      }
+// ─── Pre-calentar cookies visitando IG primero ──────────────
+let cookiesWarmed = false
+async function warmCookies() {
+  if (cookiesWarmed) return
+  try {
+    await client.get('https://www.instagram.com/', {
+      headers: { Referer: 'https://www.google.com/' }
     })
+    cookiesWarmed = true
+  } catch {}
+}
 
-    if (!scriptJson) throw new Error('Script no encontrado, IG cambió estructura o IP bloqueada.')
-
-    const item =
-      scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[1]?.__bbox?.result?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
-      scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[0]?.__bbox?.result?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
-      scriptJson?.data?.xdt_api__v1__media__shortcode__web_info?.items?.[0] ||
-      scriptJson?.items?.[0]
-
-    if (!item) throw new Error('Item no encontrado, estructura de IG cambió.')
-    return item
-  }
-
-  async function parsePost(targetUrl) {
-    try {
-      const response = await axios.get(targetUrl, { headers: igHeaders, timeout: 10000 })
-      const item = getScriptItem(response.data)
-
-      const isSlide = item.carousel_media && item.carousel_media.length > 0
-      const isVideo = !!item.video_dash_manifest
-
-      const meta = {
-        id: item.id || null,
-        shortcode: item.code || null,
-        title: item.caption?.text || null,
-        date: item.taken_at
-          ? new Date(item.taken_at * 1000).toLocaleString('es-ES', {
-              weekday: 'long', year: 'numeric', month: 'long',
-              day: 'numeric', hour: '2-digit', minute: '2-digit',
-              second: '2-digit', hour12: true
-            })
-          : null,
-        hosting: 'instagram.com',
-        source: targetUrl
-      }
-
-      const author = {
-        id: item.user?.pk || null,
-        username: item.user?.username || null,
-        fullName: item.user?.full_name || null,
-        profilePic: item.user?.hd_profile_pic_url_info?.url || item.user?.profile_pic_url || null,
-        verified: item.user?.is_verified || false,
-        isPrivate: item.user?.is_private || false,
-        followers: fmt(item.user?.follower_count ?? null),
-        following: fmt(item.user?.following_count ?? null),
-        posts: fmt(item.user?.media_count ?? null)
-      }
-
-      const stats = {
-        likes: fmt(item.like_count ?? null),
-        comments: fmt(item.comment_count ?? null),
-        views: fmt(item.play_count ?? item.view_count ?? null),
-        shares: fmt(item.reshare_count ?? null),
-        duration: item.video_duration ? `${Math.floor(item.video_duration / 60)}m ${Math.floor(item.video_duration % 60)}s` : null
-      }
-
-      let media = {}
-
-      if (isSlide) {
-        media.type = 'slide'
-        media.total_slides = item.carousel_media.length
-        media.thumbnail = item.image_versions2?.candidates?.[0]?.url || null
-        media.slides = item.carousel_media.map((s, i) => ({
-          index: i + 1,
-          slide_id: s.id,
-          images: (s.image_versions2?.candidates || []).map(img => ({
-            url: img.url,
-            resolution: `${img.width}x${img.height}`
-          })),
-          videos: (s.video_versions || []).map(v => ({
-            url: v.url,
-            resolution: `${v.width}x${v.height}`
-          }))
-        }))
-
-      } else if (isVideo) {
-        const parser = new XMLParser({ ignoreAttributes: false })
-        const manifest = parser.parse(item.video_dash_manifest)
-        const period = manifest.MPD?.Period
-        if (!period) throw new Error('Tag Period no encontrado en el manifest.')
-
-        const adaptationSets = Array.isArray(period.AdaptationSet) ? period.AdaptationSet : [period.AdaptationSet]
-        let videoTracks = []
-        let audioTracks = []
-
-        adaptationSets.forEach(set => {
-          if (!set) return
-          const reps = Array.isArray(set.Representation) ? set.Representation : [set.Representation]
-          reps.forEach(rep => {
-            if (!rep) return
-            const track = {
-              url: rep.BaseURL,
-              bandwidth: parseInt(rep['@_bandwidth']) || 0,
-              codecs: rep['@_codecs'] || '',
-              mimeType: rep['@_mimeType'] || ''
-            }
-            if (set['@_contentType'] === 'video') {
-              videoTracks.push({ ...track, resolution: `${rep['@_width']}x${rep['@_height']}`, quality: rep['@_FBQualityLabel'] || '' })
-            } else if (set['@_contentType'] === 'audio') {
-              audioTracks.push(track)
-            }
-          })
-        })
-
-        videoTracks.sort((a, b) => b.bandwidth - a.bandwidth)
-
-        media.type = 'video'
-        media.thumbnail = item.image_versions2?.candidates?.[0]?.url || null
-        media.videos = videoTracks
-        media.audios = audioTracks
-
-      } else {
-        media.type = 'image'
-        media.thumbnail = item.image_versions2?.candidates?.[0]?.url || null
-        media.images = (item.image_versions2?.candidates || []).map(img => ({
-          url: img.url,
-          resolution: `${img.width}x${img.height}`
-        }))
-      }
-
-      return { success: true, ...meta, author, stats, media }
-
-    } catch (error) {
-      throw new Error(`Error: ${error.message}`)
-    }
-  }
+module.exports = function (app) {
 
   app.get('/download/igdl/v2', async (req, res) => {
     try {
       const { url } = req.query
+
       if (!url) {
-        return res.json({ status: false, error: 'Falta parametro ?url=' })
+        return res.status(400).json({
+          status: false,
+          message: 'Falta ?url='
+        })
       }
 
-      const result = await parsePost(url)
-      res.json({ status: true, data: result })
+      // Normalizar URL
+      const cleanUrl = url.split('?')[0].replace(/\/$/, '') + '/'
+
+      // Calentar cookies si es la primera vez
+      await warmCookies()
+
+      const response = await client.get(cleanUrl, {
+        headers: {
+          'Referer': 'https://www.instagram.com/',
+          'Origin': 'https://www.instagram.com',
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
+          'X-CSRFToken': await jar.getCookies('https://www.instagram.com')
+            .then(c => c.find(x => x.key === 'csrftoken')?.value || '')
+            .catch(() => ''),
+        }
+      })
+
+      const $ = cheerio.load(response.data)
+
+      let scriptJson = null
+
+      $('script[type="application/json"]').each((_, el) => {
+        const content = $(el).html()
+        if (content && content.includes('xdt_api__v1__media__shortcode__web_info')) {
+          try { scriptJson = JSON.parse(content) } catch {}
+        }
+      })
+
+      if (!scriptJson) {
+        // Resetear cookies y reintentar una vez
+        cookiesWarmed = false
+        await warmCookies()
+        const retry = await client.get(cleanUrl, {
+          headers: { 'Referer': 'https://www.instagram.com/' }
+        })
+        const $2 = cheerio.load(retry.data)
+        $2('script[type="application/json"]').each((_, el) => {
+          const content = $2(el).html()
+          if (content && content.includes('xdt_api__v1__media__shortcode__web_info')) {
+            try { scriptJson = JSON.parse(content) } catch {}
+          }
+        })
+      }
+
+      if (!scriptJson) throw new Error('IG bloqueó o cambió estructura — intenta de nuevo')
+
+      const item =
+        scriptJson.require?.[0]?.[3]?.[0]?.__bbox?.require?.[0]?.[3]?.[1]?.__bbox?.result?.data
+          ?.xdt_api__v1__media__shortcode__web_info?.items?.[0]
+
+      if (!item) throw new Error('Media no encontrada')
+
+      // 🔥 METADATA
+      const metadata = {}
+
+      if (item.id) metadata.id = item.id
+      if (item.code) metadata.code = item.code
+      if (item.caption?.text) metadata.caption = item.caption.text
+      if (item.taken_at) metadata.created_at = new Date(item.taken_at * 1000).toLocaleString()
+      if (item.like_count) metadata.likes = formatNumber(item.like_count)
+      if (item.comment_count) metadata.comments = formatNumber(item.comment_count)
+
+      const views = item.play_count ?? item.video_view_count ?? item.view_count
+      if (views) metadata.views = formatNumber(views)
+
+      const shares = item.reshare_count ?? item.share_count
+      if (shares) metadata.shares = formatNumber(shares)
+
+      const duration =
+        item.video_duration ??
+        (item.clips_metadata?.original_sound_info?.duration_in_ms
+          ? item.clips_metadata.original_sound_info.duration_in_ms / 1000
+          : null)
+      if (duration) metadata.duration = duration
+
+      // 👤 AUTHOR
+      const author = {}
+      if (item.user?.pk) author.id = item.user.pk
+      if (item.user?.username) author.username = item.user.username
+      author.fullName = item.user?.full_name || item.user?.username || null
+      if (item.user?.hd_profile_pic_url_info?.url)
+        author.profilePic = item.user.hd_profile_pic_url_info.url
+      if (item.user?.is_verified !== undefined)
+        author.verified = item.user.is_verified
+
+      // 🎥 VIDEO
+      let video = null
+      let audio = null
+
+      if (item.video_versions?.length) {
+        const best = item.video_versions.sort((a, b) => b.width - a.width)[0]
+        video = {
+          url: best.url,
+          resolution: `${best.width}x${best.height}`,
+          hasAudio: true,
+          size: toMB(best.filesize),
+        }
+      }
+
+      // 🔁 DASH fallback
+      if (!video && item.video_dash_manifest) {
+        const parser = new XMLParser({ ignoreAttributes: false })
+        const manifest = parser.parse(item.video_dash_manifest)
+        const sets = manifest.MPD?.Period?.AdaptationSet || []
+        const arr = Array.isArray(sets) ? sets : [sets]
+        let videos = [], audios = []
+
+        arr.forEach((set) => {
+          const reps = Array.isArray(set.Representation) ? set.Representation : [set.Representation]
+          reps.forEach((rep) => {
+            if (!rep) return
+            const base = { url: rep.BaseURL, bandwidth: parseInt(rep['@_bandwidth']) || 0 }
+            if (set['@_contentType'] === 'video') {
+              videos.push({
+                ...base,
+                resolution: `${rep['@_width']}x${rep['@_height']}`,
+                quality: rep['@_FBQualityLabel'] || '',
+                size: base.bandwidth ? ((base.bandwidth / 8) / (1024 * 1024)).toFixed(2) + ' MB' : null,
+              })
+            }
+            if (set['@_contentType'] === 'audio') {
+              audios.push({
+                ...base,
+                size: base.bandwidth ? ((base.bandwidth / 8) / (1024 * 1024)).toFixed(2) + ' MB' : null,
+              })
+            }
+          })
+        })
+
+        video = videos.find((v) => v.quality.includes('720')) ||
+          videos.sort((a, b) => b.bandwidth - a.bandwidth)[0]
+        if (video) video.hasAudio = false
+        audio = audios.sort((a, b) => b.bandwidth - a.bandwidth)[0] || null
+      }
+
+      // 🖼️ CARRUSEL
+      if (item.carousel_media?.length) {
+        const medias = item.carousel_media.map((m) => {
+          if (m.video_versions?.length) {
+            const best = m.video_versions.sort((a, b) => b.width - a.width)[0]
+            return {
+              type: 'video',
+              url: best.url,
+              resolution: `${best.width}x${best.height}`,
+              size: toMB(best.filesize),
+            }
+          }
+          const img = m.image_versions2?.candidates?.[0]
+          return {
+            type: 'image',
+            url: img?.url || null,
+            resolution: img ? `${img.width}x${img.height}` : null,
+          }
+        })
+
+        return res.json({
+          status: true,
+          type: 'carousel',
+          ...(Object.keys(metadata).length && { metadata }),
+          ...(Object.keys(author).length && { author }),
+          total: medias.length,
+          medias,
+        })
+      }
+
+      // 🖼️ IMAGEN sola
+      if (!video && item.image_versions2) {
+        return res.json({
+          status: true,
+          type: 'image',
+          ...(Object.keys(metadata).length && { metadata }),
+          ...(Object.keys(author).length && { author }),
+          images: item.image_versions2.candidates.map((x) => ({
+            url: x.url,
+            resolution: `${x.width}x${x.height}`,
+          })),
+        })
+      }
+
+      // 🎬 VIDEO
+      return res.json({
+        status: true,
+        type: 'video',
+        ...(Object.keys(metadata).length && { metadata }),
+        ...(Object.keys(author).length && { author }),
+        media: {
+          ...(video && { video }),
+          ...(audio && { audio }),
+          ...(item.image_versions2?.candidates && {
+            thumbnails: item.image_versions2.candidates.map((x) => ({
+              url: x.url,
+              resolution: `${x.width}x${x.height}`,
+            })),
+          }),
+        },
+      })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
-}
+}*/
