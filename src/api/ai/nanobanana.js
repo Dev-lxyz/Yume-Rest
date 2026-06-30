@@ -1,532 +1,132 @@
+const axios = require('axios')
+const crypto = require('crypto')
+
 module.exports = function (app) {
-  const fs = require("fs");
-  const path = require("path");
-  const os = require("os");
-  const crypto = require("crypto");
 
-  const cookie = [
-    '',
-    '',
-  ].join(';');
-
-  const ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
-
-  async function init() {
-    const res = await fetch(
-      'https://gemini.google.com/app',
-      {
-        headers: {
-          cookie,
-          'user-agent': ua
-        }
-      }
-    );
-
-    const html = await res.text();
-
-    const at =
-      html.match(
-        /"SNlM0e":"([^"]+)"/
-      )?.[1];
-
-    const fsid =
-      html.match(
-        /"FdrFJe":"(-?\d+)"/
-      )?.[1];
-
-    const bl =
-      html.match(
-        /"cfb2h":"([^"]+)"/
-      )?.[1];
-
-    if (!at || !fsid || !bl) {
-      throw new Error(
-        'failed get session'
-      );
+  const config = {
+    baseUrl: "https://apiv1.deepfakemaker.io/api",
+    sSalt: "NHGNy5YFz7HeFb",
+    publicKey: "-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDa2oPxMZe71V4dw2r8rHWt59gH\nW5INRmlhepe6GUanrHykqKdlIB4kcJiu8dHC/FJeppOXVoKz82pvwZCmSUrF/1yr\nrnmUDjqUefDu8myjhcbio6CnG5TtQfwN2pz3g6yHkLgp8cFfyPSWwyOCMMMsTU9s\nsnOjvdDb4wiZI8x3UwIDAQAB\n-----END PUBLIC KEY-----",
+    headers: {
+      "Access-Control-Allow-Credentials": "true",
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (Android 15; Mobile; SM-F958; rv:130.0) Gecko/130.0 Firefox/130.0",
+      "Referer": "https://deepfakemaker.io/nano-banana-ai/"
     }
-
-    return {
-      at,
-      fsid,
-      bl
-    };
   }
 
-  async function upload(filepath) {
-    const filename =
-      path.basename(filepath);
-
-    const filebuf =
-      fs.readFileSync(filepath);
-
-    const filesize =
-      filebuf.length;
-
-    const mime =
-      filepath.endsWith('.png')
-        ? 'image/png'
-        : 'image/jpeg';
-
-    const startres = await fetch(
-      'https://push.clients6.google.com/upload/',
-      {
-        method: 'POST',
-        headers: {
-          'push-id': 'feeds/mcudyrk2a4khkz',
-          'x-tenant-id': 'bard-storage',
-          'x-client-pctx': 'CgcSBWjK7pYx',
-          'x-goog-upload-header-content-length': String(filesize),
-          'x-goog-upload-protocol': 'resumable',
-          'x-goog-upload-command': 'start',
-          'content-type': 'application/x-www-form-urlencoded;charset=utf-8',
-          cookie,
-          'user-agent': ua
-        },
-        body: `File name: ${filename}`
-      }
-    );
-
-    const uploadurl =
-      startres.headers.get(
-        'x-goog-upload-url'
-      );
-
-    if (!uploadurl) {
-      throw new Error(
-        'gagal dapat upload url'
-      );
-    }
-
-    const finalres = await fetch(
-      uploadurl,
-      {
-        method: 'POST',
-        headers: {
-          'push-id': 'feeds/mcudyrk2a4khkz',
-          'x-tenant-id': 'bard-storage',
-          'x-client-pctx': 'CgcSBWjK7pYx',
-          'x-goog-upload-command': 'upload, finalize',
-          'x-goog-upload-offset': '0',
-          'content-type': mime,
-          cookie,
-          'user-agent': ua
-        },
-        body: filebuf
-      }
-    );
-
-    const contribpath =
-      await finalres.text();
-
-    if (
-      !contribpath.startsWith(
-        '/contrib_service'
-      )
-    ) {
-      throw new Error(
-        'upload gagal: ' +
-          contribpath
-      );
-    }
-
-    return {
-      contribpath:
-        contribpath.trim(),
-      filename,
-      mime
-    };
+  const createRandomStr = (length) => {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    return Array.from(crypto.randomBytes(length), (b) => chars[b % chars.length]).join("")
   }
 
-  async function send(
-    text,
-    session,
-    img = null
-  ) {
-    const {
-      at,
-      fsid,
-      bl
-    } = session;
+  const getSecurityParams = (appId) => {
+    const t = Math.floor(Date.now() / 1000).toString()
+    const nonce = crypto.randomUUID()
+    const tempAesKey = createRandomStr(16)
+    const secretKey = crypto.publicEncrypt(
+      { key: config.publicKey, padding: crypto.constants.RSA_PKCS1_PADDING },
+      Buffer.from(tempAesKey)
+    ).toString("base64")
+    const dataToSign = `${appId}:${config.sSalt}:${t}:${nonce}:${secretKey}`
+    const cipher = crypto.createCipheriv("aes-128-cbc", Buffer.from(tempAesKey, "utf8"), Buffer.from(tempAesKey, "utf8"))
+    const sign = cipher.update(dataToSign, "utf8", "base64") + cipher.final("base64")
 
-    const reqid =
-      Math.floor(
-        Math.random() * 9000000
-      ) + 100000;
+    return { app_id: appId, t, nonce, sign, secret_key: secretKey }
+  }
 
-    const uuid =
-      crypto.randomUUID().toUpperCase();
+  const delay = (ms) => new Promise((res) => setTimeout(res, ms))
 
-    const imgdata = img
-      ? [[[
-          img.contribpath,
-          1,
-          null,
-          img.mime
-        ],
-        img.filename,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        [0]]]
-      : null;
+  // imageBuffer puede venir de una URL (descargada) o de un upload directo
+  async function nanobanana(prompt, imageBuffer) {
+    const userId = createRandomStr(64).toLowerCase()
+    const fileHash = crypto.createHash("sha256").update(imageBuffer).digest("hex")
+    const filename = `${createRandomStr(32)}_${Date.now()}.jpg`
 
-    const msg = JSON.stringify([
-      [
-        text,
-        0,
-        null,
-        imgdata,
-        null,
-        null,
-        0
-      ],
-      ['id'],
-      [
-        '',
-        '',
-        '',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        ''
-      ],
-      '',
-      '',
-      null,
-      [1],
-      1,
-      null,
-      null,
-      1,
-      0,
-      null,
-      null,
-      null,
-      null,
-      null,
-      [[0]],
-      0,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      1,
-      null,
-      null,
-      [4],
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      [1],
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      0,
-      null,
-      null,
-      null,
-      null,
-      null,
-      uuid,
-      null,
-      [],
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      2,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      5
-    ]);
+    const uploadSignRes = await axios.post(
+      `${config.baseUrl}/user/v2/upload-sign`,
+      { filename, hash: fileHash, user_id: userId },
+      { params: getSecurityParams("ai_df"), headers: config.headers }
+    )
 
-    const freq = JSON.stringify([
-      null,
-      msg
-    ]);
+    const fileSignData = uploadSignRes.data?.data
+    if (!fileSignData?.url) throw new Error("Gagal mendapatkan link upload storage internal.")
 
-    const body =
-      new URLSearchParams();
+    await axios.put(fileSignData.url, imageBuffer, {
+      headers: { "content-type": "image/jpeg", "content-length": imageBuffer.length }
+    })
 
-    body.set('f.req', freq);
-    body.set('at', at);
-
-    const url = new URL(
-      'https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate'
-    );
-
-    url.searchParams.set(
-      'bl',
-      bl
-    );
-
-    url.searchParams.set(
-      'f.sid',
-      fsid
-    );
-
-    url.searchParams.set(
-      'hl',
-      'id'
-    );
-
-    url.searchParams.set(
-      '_reqid',
-      String(reqid)
-    );
-
-    url.searchParams.set(
-      'rt',
-      'c'
-    );
-
-    const res = await fetch(
-      url.toString(),
+    const taskRes = await axios.post(`${config.baseUrl}/replicate/v1/free/nano/banana/task`,
       {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded;charset=utf-8',
-          'user-agent': ua,
-          cookie,
-          'x-same-domain': '1',
-          'x-goog-ext-73010989-jspb': '[0]',
-          'x-goog-ext-73010990-jspb': '[0,0,0]',
-          'x-goog-ext-525001261-jspb': `[1,null,null,null,"fbb127bbb056c959",null,null,0,[4],null,null,1,null,null,5,null,"${uuid}"]`
-        },
-        body: body.toString()
-      }
-    );
+        prompt,
+        platform: "nano_banana",
+        images: [`https://cdn.deepfakemaker.io/${fileSignData.object_name}`],
+        output_format: "png",
+        user_id: userId
+      },
+      { params: getSecurityParams("ai_df"), headers: config.headers }
+    )
 
-    return res.text();
-  }
+    const taskData = taskRes.data?.data
+    if (!taskData) throw new Error(taskRes.data?.msg || "Gagal membuat task antrean gambar.")
 
-  function parse(raw) {
-    const seen = new Set();
-    const images = [];
-    const thoughts = [];
-    let text = '';
+    let resultImageUrl = null
+    let retries = 25
 
-    for (const line of raw.split('\n')) {
-      if (!line.startsWith('[[')) {
-        continue;
+    while (!resultImageUrl && retries > 0) {
+      await delay(2500)
+
+      const pollParams = {
+        ...getSecurityParams("ai_df"),
+        user_id: userId,
+        ...taskData
       }
 
-      try {
-        const outer =
-          JSON.parse(line);
+      const checkRes = await axios.get(`${config.baseUrl}/replicate/v1/free/nano/banana/task`, {
+        params: pollParams,
+        headers: config.headers
+      })
 
-        for (const item of outer) {
-          if (
-            item[0] !== 'wrb.fr' ||
-            !item[2]
-          ) {
-            continue;
-          }
-
-          for (const [
-            ,
-            url
-          ] of item[2].matchAll(
-            /"(https:\/\/lh3\.googleusercontent\.com\/gg-dl\/[^"]+)"/g
-          )) {
-            if (!seen.has(url)) {
-              seen.add(url);
-
-              images.push({
-                url
-              });
-            }
-          }
-
-          const inner =
-            JSON.parse(item[2]);
-
-          const t7 =
-            inner?.[2]?.['7'];
-
-          if (t7) {
-            const tooltext =
-              t7?.[1]?.[1]?.[2];
-
-            if (
-              typeof tooltext ===
-                'string' &&
-              !seen.has(tooltext)
-            ) {
-              seen.add(tooltext);
-
-              thoughts.push(
-                tooltext
-              );
-            }
-
-            const finaltext =
-              t7?.[5]?.[0];
-
-            if (
-              typeof finaltext ===
-                'string' &&
-              !seen.has(finaltext)
-            ) {
-              seen.add(finaltext);
-
-              thoughts.push(
-                finaltext
-              );
-            }
-          }
-
-          const candidates =
-            inner?.[4]?.[0]?.[1]?.[0];
-
-          if (!candidates) {
-            continue;
-          }
-
-          for (const part of candidates) {
-            const t =
-              part?.[1]?.[0];
-
-            if (
-              typeof t === 'string'
-            ) {
-              text += t;
-            }
-          }
-        }
-
-      } catch {}
+      if (checkRes.data?.msg === "success" && checkRes.data?.data?.generate_url) {
+        resultImageUrl = checkRes.data.data.generate_url
+        break
+      }
+      retries--
     }
 
-    return {
-      thinking: thoughts,
-      result_url: images
-    };
+    if (!resultImageUrl) throw new Error("Timeout esperando el resultado")
+
+    return resultImageUrl
   }
 
-  app.get("/ai/nanobanana", async (req, res) => {
-      try {
-        const {
-          image,
-          prompt
-        } = req.query;
+  // GET con ?image=URL&prompt=texto
+  app.get('/ai/nanobanana', async (req, res) => {
+    try {
+      const { image, prompt } = req.query
 
-        if (!image) {
-          return res.status(400).json({
-            status: false,
-            error:
-              "Falta el parámetro ?image="
-          });
-        }
-
-        if (!prompt) {
-          return res.status(400).json({
-            status: false,
-            error:
-              "Falta el parámetro ?prompt="
-          });
-        }
-
-        const imgRes =
-          await fetch(image);
-
-        if (!imgRes.ok) {
-          throw new Error(
-            "Error al descargar imagen"
-          );
-        }
-
-        const buffer =
-          Buffer.from(
-            await imgRes.arrayBuffer()
-          );
-
-        const ext =
-          image.includes(".png")
-            ? "png"
-            : "jpg";
-
-        const tempPath =
-          path.join(
-            os.tmpdir(),
-            `${Date.now()}.${ext}`
-          );
-
-        fs.writeFileSync(
-          tempPath,
-          buffer
-        );
-
-        const session =
-          await init();
-
-        const img =
-          await upload(tempPath);
-
-        const raw = await send(
-          prompt,
-          session,
-          img
-        );
-
-        const result =
-          parse(raw);
-
-        fs.unlinkSync(tempPath);
-
-        res.json({
-          status: true,
-          result
-        });
-
-      } catch (err) {
-        console.error(
-          "[NANOBANANA]",
-          err.message
-        );
-
-        res.status(500).json({
-          status: false,
-          error:
-            err.message ||
-            "Error al generar"
-        });
+      if (!image || !prompt) {
+        return res.json({ status: false, error: "Faltan parametros ?image= y ?prompt=" })
       }
+
+      // Descargar la imagen desde la URL proporcionada
+      const imgRes = await axios.get(image, { responseType: "arraybuffer" })
+      const imageBuffer = Buffer.from(imgRes.data)
+
+      const resultUrl = await nanobanana(prompt, imageBuffer)
+
+      res.json({
+        status: true,
+        prompt,
+        image_url: resultUrl
+      })
+
+    } catch (err) {
+      res.json({
+        status: false,
+        error: err.message,
+        response: err.response?.data || null
+      })
     }
-  );
-};
+  })
+
+}
