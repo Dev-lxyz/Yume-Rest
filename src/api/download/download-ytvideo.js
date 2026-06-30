@@ -56,7 +56,7 @@ async function cnvcx(url, format = 'mp3') {
     thumbnail: info.thumbnail || null,
     format,
     filename: convert.filename || null,
-    download: convert.url,
+    dl: convert.url,
   }
 }
 
@@ -83,7 +83,7 @@ module.exports = function (app) {
 
       const result = await cnvcx(url, format)
 
-      return res.json({ status: true, ...result })
+      return res.json({ status: true, data: { ...result } })
 
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
