@@ -1,111 +1,92 @@
+const axios = require('axios')
+
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
+  'Accept': '*/*',
+  'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
+  'Origin': 'https://mp3yt.is',
+  'Referer': 'https://mp3yt.is/',
+}
+
+const FORMATS = ['mp3', 'mp4', 'm4a', 'webm']
+
+// ─── Core ─────────────────────────────────────────────────────
+async function cnvcx(url, format = 'mp3') {
+  // 1. Key
+  const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
+    headers: HEADERS,
+    timeout: 10000,
+  })
+
+  if (!keyData?.key) throw new Error('No se pudo obtener la key')
+
+  // 2. Info del video
+  const { data: info } = await axios.post(
+    'https://cnv.cx/v2/getVideoInfo',
+    `link=${encodeURIComponent(url)}`,
+    {
+      headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 15000,
+    }
+  )
+
+  if (!info?.title) throw new Error('No se pudo obtener info del video')
+
+  // 3. Convertir
+  const { data: convert } = await axios.post(
+    'https://cnv.cx/v2/converter',
+    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=480&vCodec=h264`,
+    {
+      headers: {
+        ...HEADERS,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'key': keyData.key,
+      },
+      timeout: 30000,
+    }
+  )
+
+  if (convert.status !== 'tunnel' || !convert.url)
+    throw new Error(convert.message || convert.error || 'Conversión fallida')
+
+  return {
+    title: info.title || null,
+    channel: info.channelTitle || null,
+    duration: info.videoTime || null,
+    thumbnail: info.thumbnail || null,
+    format,
+    filename: convert.filename || null,
+    download: convert.url,
+  }
+}
+
+// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  const axios = require('axios')
-  const qs = require('qs')
-  const cheerio = require('cheerio')
-
-  class YouTubeMP4Downloader {
-    constructor() {
-      this.baseUrl = 'https://youtubemp4.to'
-      this.headers = {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-        'Accept-Language': 'id-ID,id;q=0.9',
-        Referer: `${this.baseUrl}/HAOT/`,
-        Origin: this.baseUrl
-      }
-    }
-
-    async fetchCookies() {
-      try {
-        const res = await axios.head(`${this.baseUrl}/HAOT/`, { headers: this.headers, timeout: 10000 })
-        return res.headers['set-cookie'] ? res.headers['set-cookie'].join('; ') : ''
-      } catch {
-        return ''
-      }
-    }
-
-    async downloadVideo(url) {
-      const cookies = await this.fetchCookies()
-      const headers = {
-        ...this.headers,
-        Cookie: cookies,
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest'
-      }
-
-      const { data } = await axios.post(
-        `${this.baseUrl}/download_ajax/`,
-        qs.stringify({ url }),
-        { headers, timeout: 20000 }
-      )
-
-      return this.parseDownloadPage(data)
-    }
-
-    parseDownloadPage(data) {
-      const $ = cheerio.load(data?.result || '')
-      const title = $('.meta h2').text().trim() || 'Unknown'
-      const thumbnail = $('.poster img').attr('src') || ''
-      const allFormats = []
-
-      $('.results-other table tbody tr').each((_, el) => {
-        const qualityText = $(el).find('td').eq(0).text().trim()
-        const sizeText = $(el).find('td').eq(1).text().trim()
-        const linkUrl = $(el).find('td a').attr('href') || ''
-        if (linkUrl) allFormats.push({ quality: qualityText, size: sizeText, link: linkUrl })
-      })
-
-      const audioFormats = allFormats.filter(f => /audio|mp3|kbps|kbit/i.test(f.quality))
-      const bestAudio = audioFormats.length > 0 ? audioFormats[0] : null
-
-      const filteredVideos = allFormats.filter(f => {
-        if (/audio|mp3|kbps|kbit/i.test(f.quality)) return false
-        const match = f.quality.match(/\d+/)
-        if (match) return ['480', '720', '1080'].includes(match[0])
-        return false
-      })
-
-      return { title, thumbnail, audio: bestAudio, video: filteredVideos }
-    }
-  }
-
-  const downloader = new YouTubeMP4Downloader()
-
-  app.get('/download/youtubemp4', async (req, res) => {
+  // GET /download/cnvcx?url=https://youtu.be/xxx&format=mp3
+  app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, format = 'mp4' } = req.query
 
-      if (!url) {
-        return res.json({
+      if (!url)
+        return res.status(400).json({
           status: false,
-          error: 'Falta parametro ?url='
+          message: 'Falta ?url=',
+          formats: FORMATS,
         })
-      }
 
-      const result = await downloader.downloadVideo(url)
-
-      if (!result) {
-        return res.json({
+      if (!FORMATS.includes(format))
+        return res.status(400).json({
           status: false,
-          error: 'No se pudo obtener los links de descarga'
+          message: `Format inválido. Disponibles: ${FORMATS.join(', ')}`,
         })
-      }
 
-      res.json({
-        status: true,
-        data: {
-          title    : result.title,
-          thumbnail: result.thumbnail,
-          audio    : result.audio,
-          video    : result.video
-        }
-      })
+      const result = await cnvcx(url, format)
+
+      return res.json({ status: true, ...result })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
