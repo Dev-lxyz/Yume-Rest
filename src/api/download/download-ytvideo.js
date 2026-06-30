@@ -55,6 +55,7 @@ async function cnvcx(url, format = 'mp3') {
     duration: info.videoTime || null,
     thumbnail: info.thumbnail || null,
     format,
+    quality: "480p",
     filename: convert.filename || null,
     dl: convert.url,
   }
