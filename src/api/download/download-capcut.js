@@ -55,7 +55,7 @@ module.exports = function (app) {
       const { url } = req.query
 
       if (!url)
-        return res.json({ status: false, error: 'Falta parametro ?url=' })
+        return res.json({ status: false, error: 'Falta parametro ?url=', example: "/download/capcut?url=https://www.capcut.com/tv2/ZSmekgy5T/" })
 
       if (!url.includes('capcut.com'))
         return res.json({ status: false, error: 'URL debe ser de CapCut' })
