@@ -1295,16 +1295,6 @@
       "status": true,
       "items": [
         {
-          "name": "𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗩𝗶𝗱 𝗶𝗻𝗳𝗼",
-          "desc": "saca información de un vídeo de Instagram",
-          "path": "/tools/iginfo",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "url": "Enter url"
-          }
-        },
-        {
           "name": "𝗩𝗶𝗱𝗲𝗼 𝗘𝗻𝗵𝗮𝗻𝗰𝗲𝗿",
           "desc": "Convierte videos a alta calidad 2k, 4k.",
           "path": "/tools/video-enhancer",
