@@ -155,7 +155,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/yt', async (req, res) => {
+  app.get('/download/youtube', async (req, res) => {
     try {
       const { url } = req.query
 
