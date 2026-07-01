@@ -1,56 +1,71 @@
+const axios = require('axios')
+
 module.exports = function (app) {
-  const fetch = require("node-fetch");
-  const cangcut = async (url) => {
-    if (!url) throw new Error("Falta el parámetro ?url=");
 
-    const body = new URLSearchParams({
-      url,
-      token: "153d8f770cb72578abab74c2e257fb85a1fd60dcb0330e32706763c90448ae01",
-      hash: "aHR0cHM6Ly93d3cuY2FwY3V0LmNvbS90djIvWlNVQnVFVVBWLw==1037YXBp",
-    });
+  async function capcutDl(url) {
+    const res = await axios.get(url, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36'
+      },
+      maxRedirects: 5,
+      timeout: 15000
+    })
 
-    try {
-      const r = await fetch("https://anydownloader.com/wp-json/api/download/", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Origin: "https://anydownloader.com",
-          Referer:
-            "https://anydownloader.com/en/online-capcut-video-downloader-without-watermark/",
-          "User-Agent": "Mozilla/5.0",
-        },
-        body,
-      });
+    if (!/\/template-detail\/\d/.test(res.request.res.responseUrl))
+      throw new Error('URL inválida, debe ser un template de CapCut')
 
-      // verificar si el status es ok
-      if (!r.ok) throw new Error(`HTTP error! status: ${r.status}`);
+    const script = res.data.match(/id="__MODERN_ROUTER_DATA__">(.*?)<\/script>/)?.[1]
+    if (!script) throw new Error('No se pudo extraer datos del template')
 
-      const text = await r.text();
+    const data = JSON.parse(script).loaderData['template-detail_$']
+    const detail = data.templateDetail
 
-      // intentar parsear JSON
-      try {
-        return JSON.parse(text);
-      } catch {
-        throw new Error("La respuesta no es JSON válida. Respuesta: " + text.slice(0, 200));
-      }
-    } catch (e) {
-      throw new Error(e.message);
+    return {
+      id: detail.templateId,
+      title: detail.structuredData.name,
+      region: detail.ugcLang,
+      duration: detail.templateDuration,
+      upload_date: new Date(detail.createTime * 1000).toLocaleString('es-ES', {
+        day: '2-digit', month: 'long', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: true
+      }),
+      stats: {
+        plays:    detail.playAmount?.toLocaleString('de-DE')    || '0',
+        uses:     detail.usageAmount?.toLocaleString('de-DE')   || '0',
+        likes:    detail.likeAmount?.toLocaleString('de-DE')    || '0',
+        comments: detail.commentAmount?.toLocaleString('de-DE') || '0',
+      },
+      author: {
+        name:   detail.author.name,
+        avatar: detail.author.avatarUrl,
+        bio:    detail.author.description || null,
+      },
+      video_detail: {
+        ratio:  detail.videoRatio,
+        height: detail.videoHeight,
+        width:  detail.videoWidth,
+      },
+      cover: detail.coverUrl,
+      video: detail.videoUrl,
     }
-  };
+  }
 
-  app.get("/download/capcut", async (req, res) => {
+  app.get('/download/capcut', async (req, res) => {
     try {
-      const { url } = req.query;
-      if (!url) return res.status(400).json({ status: false, error: "Falta ?url=" });
+      const { url } = req.query
 
-      const result = await cangcut(url);
+      if (!url)
+        return res.json({ status: false, error: 'Falta parametro ?url=' })
 
-      res.status(200).json({
-        status: true,
-        result: result,
-      });
-    } catch (error) {
-      res.status(500).json({ status: false, error: error.message });
+      if (!url.includes('capcut.com'))
+        return res.json({ status: false, error: 'URL debe ser de CapCut' })
+
+      const result = await capcutDl(url)
+      res.json({ status: true, ...result })
+
+    } catch (err) {
+      res.json({ status: false, error: err.message })
     }
-  });
-};
+  })
+
+}
