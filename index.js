@@ -329,17 +329,15 @@ app.get('/status-page', async (req, res) => {
   // Usar datos cacheados (se actualizan cada 5 segundos)
   const { mem, cpu, cpuSpeed, cpuTemp, disk, osInfo, net, processes } = await getSystemInfo()
 
-  const latency = Date.now() - start
-
   res.json({
     creator: settings.apiSettings.creator,
     uptime: uptimeFormatted,
-    total_requests: requestCount,
+    requests: requestCount,
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
-    active_users: Object.keys(userRequests).length,
-    current_date: new Date().toISOString(),
-    api_latency_ms: latency,
+    users: Object.keys(userRequests).length,
+    date: new Date().toISOString(),
+    latency: Date.now() - start + "ms",
     version: settings.version,
     user: {
       ip: ip,
@@ -391,9 +389,9 @@ app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'da
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
 
-app.get('/perfil', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/perfil.html')) })
-app.get('/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
-app.get('/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
+app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/perfil.html')) })
+app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
+app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
 
 
 app.use((req, res) => { res.status(404).sendFile(process.cwd() + "/public/404.html") })
