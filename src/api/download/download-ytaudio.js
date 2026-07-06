@@ -1,48 +1,93 @@
-const axios = require('axios')
-const qs = require('qs')
-
 module.exports = function (app) {
 
+  const ENDPOINT = 'etacloud.org'
+
   const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36',
-    'Accept-Encoding': 'gzip, deflate, br, zstd',
-    'sec-ch-ua-platform': '"Android"',
-    'sec-ch-ua': '"Chromium";v="146", "Not-A.Brand";v="24", "Google Chrome";v="146"',
-    'sec-ch-ua-mobile': '?1',
-    'x-requested-with': 'XMLHttpRequest',
-    'dnt': '1',
-    'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-    'origin': 'https://app.ytdown.to',
-    'sec-fetch-site': 'same-origin',
-    'sec-fetch-mode': 'cors',
-    'sec-fetch-dest': 'empty',
-    'referer': 'https://app.ytdown.to/id23/',
-    'accept-language': 'id,en-US;q=0.9,en;q=0.8,ja;q=0.7',
-    'priority': 'u=1, i'
+    "User-Agent": "Mozilla/5.0 (Linux; Android 16; Infinix X6837 Build/BP2A.250605.031.A2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.217 Mobile Safari/537.36",
+    "Accept": "*/*",
+    "Origin": "https://y2mate.cc",
+    "Referer": "https://y2mate.cc/",
+    "X-Requested-With": "com.xbrowser.play",
+    "Sec-Fetch-Site": "cross-site",
+    "Sec-Fetch-Mode": "cors"
   }
 
-  async function ytdown(url) {
-    const { data } = await axios.post(
-      'https://app.ytdown.to/proxy.php',
-      qs.stringify({ url }),
-      { headers: HEADERS }
-    )
+  const getTs = () => Date.now()
+  const appendParam = (url, params) => url.includes('?') ? `${url}&${params}` : `${url}?${params}`
+
+  async function safeFetch(url, options = {}) {
+    options.headers = { ...HEADERS, ...options.headers }
+    const res = await fetch(url, options)
+    const text = await res.text()
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new Error(`Bloqueado por el servidor. HTTP ${res.status}: ${text.substring(0, 100)}`)
+    }
+  }
+
+  async function executeConvert(url, videoId, format) {
+    const baseUrl = url.includes('&v=') ? url.split('&v=')[0] : url
+    const fetchUrl = appendParam(baseUrl, `v=${videoId}&f=${format}&_=${getTs()}`)
+    const data = await safeFetch(fetchUrl)
+    if (data.error > 0) throw new Error(`Error de conversión. Código: ${data.error}`)
+    if (data.redirect === 1) return executeConvert(data.redirectURL, videoId, format)
     return data
   }
 
+  async function ytmp3(youtubeUrl, format = 'mp3') {
+    const match = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([a-zA-Z0-9-_]{11})/.exec(youtubeUrl)
+    if (!match) throw new Error('URL de YouTube inválida')
+
+    const videoId = match[1]
+
+    // Auth
+    const authData = await safeFetch(`https://eta.${ENDPOINT}/api/v1/auth?_=${getTs()}`)
+    if (authData.error > 0) throw new Error('Autorización fallida')
+
+    // Init
+    const initData = await safeFetch(`https://eta.${ENDPOINT}/api/v1/init?_=${getTs()}`, {
+      headers: { 'Authorization': `Bearer ${authData.key}` }
+    })
+    if (initData.error > 0) throw new Error('Inicialización fallida')
+
+    // Convert
+    const convertData = await executeConvert(initData.convertURL, videoId, format)
+    let finalData = convertData
+
+    // Poll progress
+    let retries = 0
+    while (finalData.progress !== undefined && finalData.progress < 3 && retries < 30) {
+      await new Promise(r => setTimeout(r, 3000))
+      const progressUrl = appendParam(convertData.progressURL, `_=${getTs()}`)
+      finalData = await safeFetch(progressUrl)
+      if (finalData.error > 0) throw new Error('Error en el servidor durante la conversión')
+      retries++
+    }
+
+    if (retries >= 30) throw new Error('Timeout esperando conversión')
+
+    return {
+      videoId,
+      format,
+      title: finalData.title || convertData.title || null,
+      downloadURL: finalData.downloadURL || convertData.downloadURL || null,
+    }
+  }
+
+  // GET /download/ytmp3-eta?url=...&format=mp3
   app.get('/download/ytaudio', async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) return res.json({ status: false, error: 'Falta parametro ?url=' })
+      const { url, format = 'mp3' } = req.query
 
-      const data = await ytdown(url)
+      if (!url)
+        return res.json({ status: false, error: 'Falta parametro ?url=' })
 
-      // Si la API devuelve error
-      if (data?.error || !data) {
-        return res.json({ status: false, error: data?.message || 'No se pudo procesar el video' })
-      }
+      if (!['mp3', 'mp4'].includes(format))
+        return res.json({ status: false, error: 'Formato inválido, usa mp3 o mp4' })
 
-      res.json({ status: true, ...data })
+      const result = await ytmp3(url, format)
+      res.json({ status: true, ...result })
 
     } catch (err) {
       res.json({ status: false, error: err.message })
