@@ -1,92 +1,124 @@
+const https = require('https')
+const { randomUUID } = require('crypto')
+
 module.exports = function (app) {
 
-  const ENDPOINT = 'etacloud.org'
+  const BASE = 'metube.io'
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36'
 
-  const HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Linux; Android 16; Infinix X6837 Build/BP2A.250605.031.A2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.217 Mobile Safari/537.36",
-    "Accept": "*/*",
-    "Origin": "https://y2mate.cc",
-    "Referer": "https://y2mate.cc/",
-    "X-Requested-With": "com.xbrowser.play",
-    "Sec-Fetch-Site": "cross-site",
-    "Sec-Fetch-Mode": "cors"
-  }
+  const _sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
-  const getTs = () => Date.now()
-  const appendParam = (url, params) => url.includes('?') ? `${url}&${params}` : `${url}?${params}`
+  const _req = (method, path, body, extra = {}) =>
+    new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : null
+      const opts = {
+        hostname: BASE,
+        path,
+        method,
+        headers: {
+          'User-Agent': UA,
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Content-Type': 'application/json',
+          'Referer': `https://${BASE}/`,
+          'Origin': `https://${BASE}`,
+          ...extra,
+        },
+      }
+      if (payload) opts.headers['Content-Length'] = Buffer.byteLength(payload)
 
-  async function safeFetch(url, options = {}) {
-    options.headers = { ...HEADERS, ...options.headers }
-    const res = await fetch(url, options)
-    const text = await res.text()
-    try {
-      return JSON.parse(text)
-    } catch {
-      throw new Error(`Bloqueado por el servidor. HTTP ${res.status}: ${text.substring(0, 100)}`)
-    }
-  }
-
-  async function executeConvert(url, videoId, format) {
-    const baseUrl = url.includes('&v=') ? url.split('&v=')[0] : url
-    const fetchUrl = appendParam(baseUrl, `v=${videoId}&f=${format}&_=${getTs()}`)
-    const data = await safeFetch(fetchUrl)
-    if (data.error > 0) throw new Error(`Error de conversión. Código: ${data.error}`)
-    if (data.redirect === 1) return executeConvert(data.redirectURL, videoId, format)
-    return data
-  }
-
-  async function ytmp3(youtubeUrl, format = 'mp3') {
-    const match = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([a-zA-Z0-9-_]{11})/.exec(youtubeUrl)
-    if (!match) throw new Error('URL de YouTube inválida')
-
-    const videoId = match[1]
-
-    // Auth
-    const authData = await safeFetch(`https://eta.${ENDPOINT}/api/v1/auth?_=${getTs()}`)
-    if (authData.error > 0) throw new Error('Autorización fallida')
-
-    // Init
-    const initData = await safeFetch(`https://eta.${ENDPOINT}/api/v1/init?_=${getTs()}`, {
-      headers: { 'Authorization': `Bearer ${authData.key}` }
+      const req = https.request(opts, (res) => {
+        let raw = ''
+        res.on('data', c => raw += c)
+        res.on('end', () => {
+          try { resolve(JSON.parse(raw)) } catch { resolve(raw) }
+        })
+      })
+      req.on('error', reject)
+      if (payload) req.write(payload)
+      req.end()
     })
-    if (initData.error > 0) throw new Error('Inicialización fallida')
 
-    // Convert
-    const convertData = await executeConvert(initData.convertURL, videoId, format)
-    let finalData = convertData
+  const _headers = (visitorId) => ({
+    'x-visitor-id': visitorId,
+    'Cookie': `Next-Locale=en; sy_visitor_id=${visitorId}`,
+  })
 
-    // Poll progress
-    let retries = 0
-    while (finalData.progress !== undefined && finalData.progress < 3 && retries < 30) {
-      await new Promise(r => setTimeout(r, 3000))
-      const progressUrl = appendParam(convertData.progressURL, `_=${getTs()}`)
-      finalData = await safeFetch(progressUrl)
-      if (finalData.error > 0) throw new Error('Error en el servidor durante la conversión')
-      retries++
-    }
+  const _get  = (path, vid)       => _req('GET',  path, null, _headers(vid))
+  const _post = (path, body, vid) => _req('POST', path, body, _headers(vid))
 
-    if (retries >= 30) throw new Error('Timeout esperando conversión')
+  const _pollTask = async (taskId, vid, retries = 0) => {
+    if (retries > 60) throw new Error('Timeout esperando task')
+    const r = await _get(`/api/v1/tasks/${taskId}`, vid).then(x => x?.data)
+    if (r?.status === 'SUCCESS') return r
+    if (r?.status === 'FAILED') throw new Error('Task fallido: ' + r.error_message)
+    await _sleep(4000)
+    return _pollTask(taskId, vid, retries + 1)
+  }
+
+  const _pollNotes = async (videoId, language, vid, retries = 0) => {
+    if (retries > 60) throw new Error('Timeout generando resumen')
+    const r = await _get(
+      `/api/v1/videos/${videoId}/generated-notes?output_language=${language}&limit=20`,
+      vid
+    ).then(x => x?.data)
+    if (r?.items?.length > 0 && r?.active_task === null) return r
+    await _sleep(5000)
+    return _pollNotes(videoId, language, vid, retries + 1)
+  }
+
+  async function summarize(url, language = 'en') {
+    const vid = randomUUID()
+
+    const processRes = await _post('/api/v1/videos/process', { url, language }, vid)
+    if (!processRes?.data?.id) throw new Error('No se pudo procesar el video: ' + JSON.stringify(processRes))
+
+    const { id: taskId, related_id: videoId, status, parameters } = processRes.data
+
+    if (status !== 'SUCCESS') await _pollTask(taskId, vid)
+
+    const notes = await _pollNotes(videoId, language, vid)
+
+    const [chunksRes, summaryRes] = await Promise.all([
+      _get(`/api/v1/videos/${videoId}/chunks?language=${language}`, vid),
+      _get(`/api/v1/videos/${videoId}/summary?language=${language}&limit=20`, vid),
+    ])
+
+    const note = notes.items?.[0]
+    const transcript = chunksRes?.data?.video_chunks?.[0]?.chunks?.map(c => ({
+      id: c.id,
+      time_range: c.time_range,
+      start_ms: c.start_ms,
+      end_ms: c.end_ms,
+      text: c.chunk_text,
+    })) ?? []
 
     return {
-      videoId,
-      format,
-      title: finalData.title || convertData.title || null,
-      downloadURL: finalData.downloadURL || convertData.downloadURL || null,
+      video_id: videoId,
+      youtube_video_id: parameters?.youtube_video_id ?? null,
+      title: summaryRes?.data?.title ?? null,
+      language,
+      summary_type: note?.prompt_slug ?? null,
+      summary_name: note?.prompt_name ?? null,
+      model_used: note?.model_used ?? null,
+      content_markdown: note?.content_markdown ?? null,
+      transcript,
+      created_at: note?.created_at ?? null,
     }
   }
 
-  // GET /download/ytmp3-eta?url=...&format=mp3
-  app.get('/download/ytaudio', async (req, res) => {
+  // GET /tools/yt-summary?url=...&lang=en
+  app.get('/tools/ytaudio', async (req, res) => {
     try {
-      const { url, format = 'mp3' } = req.query
+      const { url, lang = 'en' } = req.query
 
       if (!url)
         return res.json({ status: false, error: 'Falta parametro ?url=' })
 
-      if (!['mp3', 'mp4'].includes(format))
-        return res.json({ status: false, error: 'Formato inválido, usa mp3 o mp4' })
+      if (!/youtube\.com|youtu\.be/.test(url))
+        return res.json({ status: false, error: 'URL debe ser de YouTube' })
 
-      const result = await ytmp3(url, format)
+      const result = await summarize(url, lang)
       res.json({ status: true, ...result })
 
     } catch (err) {
