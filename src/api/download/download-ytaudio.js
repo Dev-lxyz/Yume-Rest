@@ -1,128 +1,109 @@
-const https = require('https')
-const { randomUUID } = require('crypto')
+const axios = require('axios')
 
 module.exports = function (app) {
 
-  const BASE = 'metube.io'
-  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36'
+  function convertid(url) {
+    const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|embed|watch|shorts)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    const match = url.match(regex)
+    return match ? match[1] : null
+  }
 
-  const _sleep = (ms) => new Promise(r => setTimeout(r, ms))
+  async function resolveid(input) {
+    const direct = convertid(input)
+    if (direct) return direct
 
-  const _req = (method, path, body, extra = {}) =>
-    new Promise((resolve, reject) => {
-      const payload = body ? JSON.stringify(body) : null
-      const opts = {
-        hostname: BASE,
-        path,
-        method,
+    const { data } = await axios.get(
+      `https://test.flvto.online/search/?q=${encodeURIComponent(input)}`,
+      {
         headers: {
-          'User-Agent': UA,
-          'Accept': 'application/json, text/plain, */*',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'Content-Type': 'application/json',
-          'Referer': `https://${BASE}/`,
-          'Origin': `https://${BASE}`,
-          ...extra,
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
+          origin: 'https://v5.ytmp4.is',
+          referer: 'https://v5.ytmp4.is/'
         },
+        timeout: 10000
       }
-      if (payload) opts.headers['Content-Length'] = Buffer.byteLength(payload)
+    )
 
-      const req = https.request(opts, (res) => {
-        let raw = ''
-        res.on('data', c => raw += c)
-        res.on('end', () => {
-          try { resolve(JSON.parse(raw)) } catch { resolve(raw) }
-        })
-      })
-      req.on('error', reject)
-      if (payload) req.write(payload)
-      req.end()
-    })
+    if (!data.items || !data.items.length)
+      throw new Error('No results found')
 
-  const _headers = (visitorId) => ({
-    'x-visitor-id': visitorId,
-    'Cookie': `Next-Locale=en; sy_visitor_id=${visitorId}`,
-  })
-
-  const _get  = (path, vid)       => _req('GET',  path, null, _headers(vid))
-  const _post = (path, body, vid) => _req('POST', path, body, _headers(vid))
-
-  const _pollTask = async (taskId, vid, retries = 0) => {
-    if (retries > 60) throw new Error('Timeout esperando task')
-    const r = await _get(`/api/v1/tasks/${taskId}`, vid).then(x => x?.data)
-    if (r?.status === 'SUCCESS') return r
-    if (r?.status === 'FAILED') throw new Error('Task fallido: ' + r.error_message)
-    await _sleep(4000)
-    return _pollTask(taskId, vid, retries + 1)
+    return data.items[0].id
   }
 
-  const _pollNotes = async (videoId, language, vid, retries = 0) => {
-    if (retries > 60) throw new Error('Timeout generando resumen')
-    const r = await _get(
-      `/api/v1/videos/${videoId}/generated-notes?output_language=${language}&limit=20`,
-      vid
-    ).then(x => x?.data)
-    if (r?.items?.length > 0 && r?.active_task === null) return r
-    await _sleep(5000)
-    return _pollNotes(videoId, language, vid, retries + 1)
-  }
+  async function ytmp4is(input, format = 'mp4') {
+    const youtube_id = await resolveid(input)
+    if (!youtube_id) throw new Error('Invalid yt url or query')
 
-  async function summarize(url, language = 'en') {
-    const vid = randomUUID()
+    const { data } = await axios.post(
+      'https://ht.flvto.online/converter',
+      { id: youtube_id, fileType: format },
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
+          'Content-Type': 'application/json',
+          origin: 'https://ht.flvto.online',
+          referer: `https://ht.flvto.online/button?url=https://www.youtube.com/watch?v=${youtube_id}&fileType=${format}`
+        },
+        timeout: 15000
+      }
+    )
 
-    const processRes = await _post('/api/v1/videos/process', { url, language }, vid)
-    if (!processRes?.data?.id) throw new Error('No se pudo procesar el video: ' + JSON.stringify(processRes))
+    if (format === 'mp3') {
+      return {
+        title: data.title,
+        type: 'mp3',
+        filesize: data.filesize,
+        duration: data.duration,
+        download: data.link
+      }
+    }
 
-    const { id: taskId, related_id: videoId, status, parameters } = processRes.data
+    if (format === 'mp4') {
+      if (!Array.isArray(data.formats) || !data.formats.length)
+        throw new Error('No formats found')
 
-    if (status !== 'SUCCESS') await _pollTask(taskId, vid)
+      const sorted = data.formats.sort((a, b) => b.height - a.height)
+      const selected =
+        sorted.find(v => v.qualityLabel === '720p') ||
+        sorted[0]
 
-    const notes = await _pollNotes(videoId, language, vid)
-
-    const [chunksRes, summaryRes] = await Promise.all([
-      _get(`/api/v1/videos/${videoId}/chunks?language=${language}`, vid),
-      _get(`/api/v1/videos/${videoId}/summary?language=${language}&limit=20`, vid),
-    ])
-
-    const note = notes.items?.[0]
-    const transcript = chunksRes?.data?.video_chunks?.[0]?.chunks?.map(c => ({
-      id: c.id,
-      time_range: c.time_range,
-      start_ms: c.start_ms,
-      end_ms: c.end_ms,
-      text: c.chunk_text,
-    })) ?? []
-
-    return {
-      video_id: videoId,
-      youtube_video_id: parameters?.youtube_video_id ?? null,
-      title: summaryRes?.data?.title ?? null,
-      language,
-      summary_type: note?.prompt_slug ?? null,
-      summary_name: note?.prompt_name ?? null,
-      model_used: note?.model_used ?? null,
-      content_markdown: note?.content_markdown ?? null,
-      transcript,
-      created_at: note?.created_at ?? null,
+      return {
+        title: data.title,
+        type: 'mp4',
+        quality: selected.qualityLabel,
+        download: selected.url
+      }
     }
   }
 
-  // GET /tools/yt-summary?url=...&lang=en
-  app.get('/tools/ytaudio', async (req, res) => {
+  // 🎬 Endpoint
+  app.get('/download/ytaudio', async (req, res) => {
     try {
-      const { url, lang = 'en' } = req.query
-
+      const { url, format = 'mp3' } = req.query
       if (!url)
-        return res.json({ status: false, error: 'Falta parametro ?url=' })
+        return res.status(400).json({
+          status: false,
+          error: 'URL o texto requerido'
+        })
 
-      if (!/youtube\.com|youtu\.be/.test(url))
-        return res.json({ status: false, error: 'URL debe ser de YouTube' })
+      if (!['mp3', 'mp4'].includes(format))
+        return res.status(400).json({
+          status: false,
+          error: 'Formato inválido (mp3/mp4)'
+        })
 
-      const result = await summarize(url, lang)
-      res.json({ status: true, ...result })
+      const result = await ytmp4is(url, format)
+
+      res.json({
+        status: true,
+        result
+      })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.status(500).json({
+        status: false,
+        error: err.message
+      })
     }
   })
 
