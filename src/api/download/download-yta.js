@@ -1,192 +1,108 @@
+const axios = require('axios')
+
 module.exports = function (app) {
-  const axios = require("axios")
-  const { CookieJar } = require("tough-cookie")
-  const { wrapper } = require("axios-cookiejar-support")
 
-  const BASE_URL = "https://id-y2mate.com"
+  const EPS = "epsilon.epsiloncloud.org"
+  const ORIGIN = "https://convertytmp3.org"
 
-  function createClient() {
-    const jar = new CookieJar()
+  const HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0",
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Origin": ORIGIN,
+    "Referer": `${ORIGIN}/`,
+  }
 
-    return wrapper(axios.create({
-      jar,
-      withCredentials: true,
-      timeout: 20000,
-      headers: {
-        "user-agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/147.0.0.0 Mobile Safari/537.36",
-        "accept": "*/*",
-        "origin": BASE_URL,
-        "referer": `${BASE_URL}/`,
-        "x-requested-with": "XMLHttpRequest"
+  const delay = (ms) => new Promise(r => setTimeout(r, ms))
+
+  function extractId(str) {
+    return (/(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([a-zA-Z0-9-_]{11})/.exec(str) || [])[1] || null
+  }
+
+  async function req(url, extra = {}) {
+    const res = await fetch(url, { headers: { ...HEADERS, ...extra } })
+    const text = await res.text()
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return JSON.parse(text)
+  }
+
+  async function pollProgress(pUrl, dlUrl, prev = -1) {
+    const r = await req(`${pUrl}&_=${Date.now()}`)
+    if (r.error > 0) throw new Error(`progress: ${r.error}`)
+    if (r.progress < 3) {
+      await delay(3000)
+      return pollProgress(pUrl, dlUrl, r.progress)
+    }
+    return { title: r.title, downloadURL: dlUrl }
+  }
+
+  async function convert(cUrl, vid, fmt, redirected, geo) {
+    const r = await req(`${cUrl}&v=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&f=${fmt}&_=${Date.now()}`)
+    if (r.error > 0) throw new Error(`convert: ${r.error}`)
+
+    if (redirected === 1) {
+      if (geo) {
+        await delay(6000) // waitProgress equivalent
+        return { title: r.title, downloadURL: r.downloadURL }
       }
-    }))
-  }
-
-  function compactAvailable(links) {
-    const result = {}
-
-    for (const [type, group] of Object.entries(links || {})) {
-      for (const [id, item] of Object.entries(group || {})) {
-        const format = item.f || type
-        const quality = item.q || id
-
-        if (!result[format]) result[format] = []
-        if (!result[format].includes(quality))
-          result[format].push(quality)
-      }
+      return pollProgress(r.progressURL, r.downloadURL)
     }
 
-    return result
+    if (r.redirect === 1) return convert(r.redirectURL, vid, fmt, 1, geo)
+    return pollProgress(r.progressURL, r.downloadURL)
   }
 
-  function pickFormat(links, type = "mp3", quality = "128kbps") {
-    const group = links?.[type]
+  async function process(vid, fmt) {
+    // Auth
+    const auth = await req(`https://${EPS}/api/v1/auth?_=${Date.now()}`)
+    if (auth.error > 0) throw new Error(`auth: ${auth.error}`)
+    const { geo, key } = auth
 
-    if (!group) return null
+    // Init
+    const init = await req(`https://${EPS}/api/v1/init?_=${Date.now()}`, {
+      Authorization: `Bearer ${key}`
+    })
+    if (init.error > 0) throw new Error(`init: ${init.error}`)
 
-    const items = Object.entries(group).map(([id, data]) => ({
-      id,
-      ...data
-    }))
+    // Convert + poll
+    const result = await convert(init.convertURL, vid, fmt, 0, geo)
 
-    return (
-      items.find(v => v.q === quality) ||
-      items.find(v => v.q === "auto") ||
-      items[0]
-    )
-  }
-
-  function findDownloadUrl(data) {
-    if (!data) return null
-
-    if (typeof data === "string") {
-      const m = data.match(/https?:\/\/[^\s"'<>]+/i)
-      return m ? m[0] : null
+    return {
+      title: result.title || null,
+      downloadURL: `${result.downloadURL}&v=${vid}&f=${fmt}&r=api`,
+      format: fmt,
     }
-
-    if (typeof data !== "object") return null
-
-    for (const value of Object.values(data)) {
-      const found = findDownloadUrl(value)
-      if (found) return found
-    }
-
-    return null
   }
 
-  async function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms))
-  }
-
-  app.get("/download/ytmp3", async (req, res) => {
+  // GET /download/convertyt?url=...&format=mp3
+  app.get('/download/ytmp3', async (req, res) => {
     try {
-      const { url, quality = "128kbps" } = req.query
+      const { url, format = 'mp3' } = req.query
 
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: "Falta parámetro url"
-        })
-      }
+      if (!url)
+        return res.json({ status: false, error: 'Falta parametro ?url=' })
 
-      const api = createClient()
+      if (!['mp3', 'mp4'].includes(format))
+        return res.json({ status: false, error: 'Formato inválido, usa mp3 o mp4' })
 
-      await api.get(`${BASE_URL}/`)
+      const vid = extractId(url)
+      if (!vid)
+        return res.json({ status: false, error: 'URL de YouTube inválida' })
 
-      const analyze = await api.post(
-        `${BASE_URL}/mates/analyzeV2/ajax`,
-        new URLSearchParams({
-          k_query: url,
-          k_page: "home",
-          hl: "en",
-          q_auto: "0"
-        }).toString(),
-        {
-          headers: {
-            "content-type": "application/x-www-form-urlencoded"
-          }
-        }
-      )
+      const result = await process(vid, format)
 
-      const detail = analyze.data
-
-      if (detail?.status !== "ok") {
-        return res.status(500).json({
-          status: false,
-          message: "No se pudo analizar el video"
-        })
-      }
-
-      const selected = pickFormat(
-        detail.links,
-        "mp3",
-        quality
-      )
-
-      if (!selected?.k) {
-        return res.status(404).json({
-          status: false,
-          message: "Calidad no disponible",
-          available: compactAvailable(detail.links)
-        })
-      }
-
-      const convert = await api.post(
-        `${BASE_URL}/mates/convertV2/index`,
-        new URLSearchParams({
-          vid: detail.vid,
-          k: selected.k
-        }).toString(),
-        {
-          headers: {
-            "content-type": "application/x-www-form-urlencoded"
-          }
-        }
-      )
-
-      let dl = findDownloadUrl(convert.data)
-
-      if (!dl && convert.data?.b_id) {
-        for (let i = 0; i < 55; i++) {
-          await sleep(1000)
-
-          const poll = await api.post(
-            `${BASE_URL}/mates/convertV2/pool`,
-            new URLSearchParams({
-              b_id: convert.data.b_id
-            }).toString(),
-            {
-              headers: {
-                "content-type": "application/x-www-form-urlencoded"
-              }
-            }
-          )
-
-          dl = findDownloadUrl(poll.data)
-
-          if (dl) break
-        }
-      }
-
-      return res.json({
-        status: !!dl,
+      res.json({
+        status: true,
         data: {
-          title: detail.title,
-          videoId: detail.vid,
-          duration: detail.t,
-          quality: selected.q,
-          format: selected.f,
-          size: selected.size,
-          dl,
-          available: compactAvailable(detail.links)
+          title: result.title,
+          format: result.format,
+          dl: result.downloadURL,
         }
       })
 
-    } catch (e) {
-      return res.status(500).json({
-        status: false,
-        message: e.message
-      })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
     }
   })
+
 }

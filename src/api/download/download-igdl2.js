@@ -327,7 +327,7 @@ module.exports = function (app) {
   })
 
   // ─── Slide / Carrusel ─────────────────────────────────────
-  app.get('/download/igdl/v2slide', async (req, res) => {
+  app.get('/download/igdl/v2/slide', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, error: 'Falta parametro ?url=' })
