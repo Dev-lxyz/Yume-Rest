@@ -231,7 +231,7 @@ module.exports = function (app) {
   setup().catch(console.error)
 
   // GET /maker/igimg?photo=https://...&pp=https://...&name=Someone&username=@user
-  app.get('/maker/igimg', async (req, res) => {
+  app.get('/maker/igstory', async (req, res) => {
     try {
       const {
         photo,
