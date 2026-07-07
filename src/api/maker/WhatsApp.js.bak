@@ -5,10 +5,6 @@ const path = require('path')
 module.exports = function (app) {
 
   const potong_atas = 50
-  const FILES_DIR = path.join(__dirname, 'files')
-
-  // Crear carpeta files si no existe
-  if (!fs.existsSync(FILES_DIR)) fs.mkdirSync(FILES_DIR, { recursive: true })
 
   async function getBuffer(url) {
     const res = await fetch(url)
@@ -53,9 +49,18 @@ module.exports = function (app) {
     const canvas = createCanvas(bg.width, canvasHeight)
     const ctx = canvas.getContext('2d')
 
-    ctx.drawImage(bg, 0, potong_atas, bg.width, bg.height - potong_atas, 0, 0, bg.width, canvasHeight)
+    ctx.drawImage(
+      bg,
+      0, potong_atas,
+      bg.width, bg.height - potong_atas,
+      0, 0,
+      bg.width, canvasHeight
+    )
 
-    drawCircleImg(ctx, ppImg, 360, 200 - potong_atas, 360)
+    const ppSize = 360
+    const ppX = 360
+    const ppY = 200 - potong_atas
+    drawCircleImg(ctx, ppImg, ppX, ppY, ppSize)
 
     ctx.fillStyle = '#889093'
     ctx.font = '30px WhatsApp'
@@ -68,17 +73,7 @@ module.exports = function (app) {
     return canvas.toBuffer('image/png')
   }
 
-  // ─── Servir archivos estáticos desde /files ───────────────
-  app.get('/files/:id', (req, res) => {
-    const filePath = path.join(FILES_DIR, req.params.id)
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ status: false, error: 'Archivo no encontrado' })
-    }
-    res.setHeader('Content-Type', 'image/png')
-    res.sendFile(filePath)
-  })
-
-  // ─── Generar imagen y guardar ─────────────────────────────
+  // GET /tools/fakewa?pp=URL&nama=...&tentang=...&telepon=...
   app.get('/tools/fakewa', async (req, res) => {
     try {
       const { pp, nama, tentang, telepon } = req.query
@@ -90,17 +85,16 @@ module.exports = function (app) {
         })
       }
 
-      const buffer = await fakewa({ ppurl: pp, nama, tentang, telepon })
-
-      // Guardar con nombre único
-      const filename = `fakewa_${Date.now()}.png`
-      const filePath = path.join(FILES_DIR, filename)
-      fs.writeFileSync(filePath, buffer)
-      res.json({
-        status: true,
-        url: `${req.protocol}://${req.get('host')}/files/${filename}`,
-        filename
+      const buffer = await fakewa({
+        ppurl: pp,
+        nama,
+        tentang,
+        telepon
       })
+
+      res.setHeader('Content-Type', 'image/png')
+      res.setHeader('Content-Disposition', 'inline; filename="fakewa.png"')
+      res.send(buffer)
 
     } catch (err) {
       res.json({ status: false, error: err.message })

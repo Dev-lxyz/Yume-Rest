@@ -74,7 +74,7 @@ module.exports = function (app) {
   }
 
   // GET /tools/fakewa?pp=URL&nama=...&tentang=...&telepon=...
-  app.get('/tools/fakewa', async (req, res) => {
+  app.get('/maker/fakewa', async (req, res) => {
     try {
       const { pp, nama, tentang, telepon } = req.query
 
