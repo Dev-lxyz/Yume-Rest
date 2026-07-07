@@ -755,6 +755,19 @@
       "status": true,
       "items": [
         {
+          "name": "𝗜𝗴 𝗦𝘁𝗼𝗿𝘆 𝗜𝗠𝗚",
+          "desc": "Generate imagen ig story.",
+          "path": "/maker/igstory",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "photo": "Enter Photo : https://cdn.shadow/files/xxxxxx.jpg",
+            "pp": "Enter pp : https://cdn.shadow/files/xxxxxx.jpg",
+            "name": "Enter name..",
+            "username": "Enter username..."
+          }
+        },
+        {
           "name": "𝗧𝗶𝗸𝘁𝗼𝗸 𝗤𝘂𝗼𝘁𝗲 𝗖𝗵𝗮𝘁",
           "desc": "Generate quaoted titkok.",
           "path": "/maker/tiktok",

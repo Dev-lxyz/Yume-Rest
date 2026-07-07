@@ -5,7 +5,7 @@ const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const crypto = require('crypto')
 
-const IGIMG_BG_URL       = 'https://raw.githubusercontent.com/Ditzzx-vibecoder/Assets/main/Image/igimg.png'
+const IGIMG_BG_URL       = 'https://raw.githubusercontent.com/Dev-lxyz/file/main/files/omow4.png'
 const FONT_SEMIBOLD_URL  = 'https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuGKYAZ9hiJ-Ek-_EeA.woff2'
 const FONT_REGULAR_URL   = 'https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfAZ9hiJ-Ek-_EeA.woff2'
 
@@ -236,8 +236,8 @@ module.exports = function (app) {
       const {
         photo,
         pp,
-        name = 'Someone',
-        username = '@user',
+        name,
+        username,
       } = req.query
 
       if (!photo)
