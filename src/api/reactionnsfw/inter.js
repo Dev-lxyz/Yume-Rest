@@ -1,11 +1,9 @@
 const axios = require('axios');
 
-const BASE_URL = 'https://raw.githubusercontent.com/Dev-lxyz/alya/main/nsfw';
-
 function makeHandler(category) {
   return async (req, res) => {
     try {
-      const { data } = await axios.get(`${BASE_URL}/${category}.json`);
+      const { data } = await axios.get(`https://raw.githubusercontent.com/Dev-lxyz/alya/main/nsfw/${category}.json`);
 
       if (!Array.isArray(data) || data.length === 0) {
         return res.status(500).json({
