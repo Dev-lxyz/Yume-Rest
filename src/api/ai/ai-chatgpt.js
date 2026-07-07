@@ -311,7 +311,7 @@ module.exports = function (app) {
       } = req.query
 
       if (!text)
-        return res.status(400).json({ status: false, message: 'Falta ?text=' })
+        return res.status(400).json({ status: false, message: 'Falta el paramtero ?text=' })
 
       const result = await chatInstance.send(text, {
         conversationId: conversationId || null,
