@@ -764,7 +764,7 @@
             "photo": "Enter Photo : https://cdn.shadow/files/xxxxxx.jpg",
             "pp": "Enter pp : https://cdn.shadow/files/xxxxxx.jpg",
             "name": "Enter name..",
-            "username": "Enter username..."
+            "username": "Enter @username..."
           }
         },
         {
@@ -774,9 +774,9 @@
           "method": "GET",
           "status": true,
           "params": {
-            "username": "Enter user...",
+            "username": "Enter @username...",
             "text": "Enter texto...",
-            "avatar": "Enter avatar..."
+            "avatar": "Enter avatar : https://cdn.shadow/files/xxxxxx.jpg"
           }
         }
       ]
