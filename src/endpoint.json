@@ -779,7 +779,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "query": "Enter Query....",
+            "q": "Enter Query....",
             "limit": "Enter limit..."
           }
         },
