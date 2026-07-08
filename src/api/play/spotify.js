@@ -57,7 +57,7 @@ module.exports = function (app) {
 
       const { data } = await axios.get('https://api.delirius.store/search/spotify', {
         params: { q, limit: parseInt(limit) },
-        timeout: 1500,
+        timeout: 5000,
       })
 
       if (!data?.status)
