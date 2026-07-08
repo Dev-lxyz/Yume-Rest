@@ -25,33 +25,8 @@ function extractId(url) {
   return patterns.find(p => p.test(url))?.exec(url)?.[1] || null
 }
 
-// ─── Formatear duración ───────────────────────────────────────
-function formatDuration(seconds) {
-  if (!seconds) return null
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-
-  const parts = []
-  if (h > 0) parts.push(`${h} ${h === 1 ? 'hora' : 'horas'}`)
-  if (m > 0) parts.push(`${m} ${m === 1 ? 'minuto' : 'minutos'}`)
-  if (s > 0 || parts.length === 0) parts.push(`${s} ${s === 1 ? 'segundo' : 'segundos'}`)
-
-  return parts.join(', ')
-}
-
-// ─── Formatear fecha ──────────────────────────────────────────
-function formatDate(raw) {
-  if (!raw) return null
-  try {
-    return new Date(raw).toLocaleDateString('es-ES', {
-      year: 'numeric', month: 'long', day: 'numeric',
-    })
-  } catch { return raw }
-}
-
-// ─── Audio + Video (savetube) ─────────────────────────────────
-async function getSavetube(url, type = 'audio') {
+// ─── Audio (savetube) ─────────────────────────────────────────
+async function getAudio(url) {
   const id = extractId(url)
   if (!id) throw new Error('No se pudo extraer el ID del video')
 
@@ -61,10 +36,10 @@ async function getSavetube(url, type = 'audio') {
       'origin': 'https://yt.savetube.me',
       'user-agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36',
     },
-    timeout: 20000,
   })
 
   const { data: { cdn } } = await api.get('https://media.savetube.vip/api/random-cdn')
+
   const { data: { data: encryptedData } } = await api.post(`https://${cdn}/v2/info`, { url })
 
   const encrypted = Buffer.from(encryptedData, 'base64')
@@ -80,23 +55,56 @@ async function getSavetube(url, type = 'audio') {
 
   const { data: { data: { downloadUrl } } } = await api.post(`https://${cdn}/download`, {
     id,
-    downloadType: type,
-    quality: type === 'video' ? '720' : '128',
+    downloadType: 'audio',
+    quality: '128',
     key: decrypted.key,
   })
 
+  const min = Math.floor(decrypted.duration / 60).toString().padStart(2, '0')
+  const sec = (decrypted.duration % 60).toString().padStart(2, '0')
+
   return {
-    downloadUrl,
-    duration: decrypted.duration || null,
+    duration: `${min}:${sec}`,
+    audio: downloadUrl,
     title: decrypted.title || null,
     thumbnail: decrypted.thumbnail || null,
-    uploadDate: decrypted.uploadDate || decrypted.publish_date || null,
-    channel: decrypted.channel || decrypted.author || null,
-    views: decrypted.viewCount || decrypted.views || null,
   }
 }
 
+// ─── Video (rapidapi) ─────────────────────────────────────────
+async function getVideo(url) {
+  const id = extractId(url)
+  if (!id) throw new Error('No se pudo extraer el ID del video')
+
+  const { data } = await axios.get(
+    `https://ytstream-download-youtube-videos.p.rapidapi.com/dl?id=${id}`,
+    {
+      headers: {
+        'x-rapidapi-host': 'ytstream-download-youtube-videos.p.rapidapi.com',
+        'x-rapidapi-key': '6fabfe3ba0msha10853256d5c5f9p1c1247jsnf1625ea46cb6',
+      },
+      timeout: 15000,
+    }
+  )
+  return data
+}
+
 // ─── Search ───────────────────────────────────────────────────
+
+function formatDuration(seconds) {
+  if (!seconds) return null
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+
+  const parts = []
+  if (h > 0) parts.push(`${h} ${h === 1 ? 'hora' : 'horas'}`)
+  if (m > 0) parts.push(`${m} ${m === 1 ? 'minuto' : 'minutos'}`)
+  if (s > 0 || parts.length === 0) parts.push(`${s} ${s === 1 ? 'segundo' : 'segundos'}`)
+
+  return parts.join(', ')
+}
+
 function safeText(obj) {
   if (!obj) return ''
   if (typeof obj === 'string') return obj
@@ -137,76 +145,54 @@ async function searchFirstVideo(query) {
     channel: safeText(video.ownerText) || safeText(video.longBylineText),
     views: safeText(video.viewCountText) || safeText(video.shortViewCountText),
     thumbnail: video.thumbnail?.thumbnails?.at(-1)?.url || null,
-    publishedTime: safeText(video.publishedTimeText) || null,
-    duration: safeText(video.lengthText) || null,
   }
 }
 
-// ─── Core ─────────────────────────────────────────────────────
 async function ytplay(query, format = 'all') {
   const meta = await searchFirstVideo(query)
   const watchUrl = `https://www.youtube.com/watch?v=${meta.videoId}`
 
   let mp3 = null
   let mp4 = null
-  let durationSecs = null
-  let durationText = null
+  let duration = null
   let thumbnail = meta.thumbnail
-  let uploadDate = null
-  let channel = meta.channel
 
   if (format === 'mp3' || format === 'all') {
     try {
-      const audio = await getSavetube(watchUrl, 'audio')
-      mp3 = audio.downloadUrl
-      durationSecs = audio.duration
-      durationText = formatDuration(audio.duration)
-      uploadDate = formatDate(audio.uploadDate)
+      const audio = await getAudio(watchUrl)
+      mp3 = audio.audio
+      duration = formatDuration(audio.duration) || audio.duration
       if (audio.thumbnail) thumbnail = audio.thumbnail
-      if (audio.channel) channel = audio.channel
     } catch {}
   }
 
   if (format === 'mp4' || format === 'all') {
     try {
-      const video = await getSavetube(watchUrl, 'video')
-      mp4 = video.downloadUrl
-      if (!durationSecs && video.duration) {
-        durationSecs = video.duration
-        durationText = formatDuration(video.duration)
-      }
-      if (!uploadDate && video.uploadDate) uploadDate = formatDate(video.uploadDate)
-      if (video.thumbnail) thumbnail = video.thumbnail
+      const video = await getVideo(watchUrl)
+      mp4 = video?.link || video?.formats?.[0]?.url || null
     } catch {}
-  }
-
-  // Parsear duración del meta de búsqueda como fallback
-  if (!durationText && meta.duration) {
-    durationText = meta.duration
   }
 
   return {
     title: meta.title,
-    channel,
+    channel: meta.channel,
     views: meta.views,
     thumbnail,
     url: watchUrl,
-    duration: durationText,
-    date: uploadDate || meta.publishedTime || null,
+    duration,
     download: {
       ...(format === 'mp3' || format === 'all' ? { mp3 } : {}),
       ...(format === 'mp4' || format === 'all' ? { mp4 } : {}),
     },
   }
 }
-
 module.exports = function (app) {
   app.get('/api/play/youtube', async (req, res) => {
     try {
       const { q, format = 'all' } = req.query
 
       if (!q)
-        return res.status(400).json({ status: false, message: 'Falta el parámetro ?q=' })
+        return res.status(400).json({ status: false, message: 'Falta el paramtero ?q=' })
 
       if (!['mp3', 'mp4', 'all'].includes(format))
         return res.status(400).json({
@@ -222,4 +208,5 @@ module.exports = function (app) {
       return res.status(500).json({ status: false, message: err.message })
     }
   })
+
 }
