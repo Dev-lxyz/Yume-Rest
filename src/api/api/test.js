@@ -287,7 +287,7 @@ module.exports = function (app) {
       if (!file) {
         return res.status(404).json({
           status: false,
-          error: "archivo no encontrado"
+          error: "🍡 file not found"
         })
       }
 
@@ -317,7 +317,7 @@ module.exports = function (app) {
       if (!file) {
         return res.status(404).json({
           status: false,
-          error: "archivo no encontrado"
+          error: "file not found"
         })
       }
 
