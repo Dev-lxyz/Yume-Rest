@@ -173,16 +173,13 @@ async function ytplay(query, format = 'all') {
   }
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
-
-  // GET /yt/play?q=Dea Afrizal&format=mp3
-  app.get('/yt/play', async (req, res) => {
+  app.get('/api/play/youtube', async (req, res) => {
     try {
       const { q, format = 'all' } = req.query
 
       if (!q)
-        return res.status(400).json({ status: false, message: 'Falta ?q=' })
+        return res.status(400).json({ status: false, message: 'Falta el paramtero ?q=' })
 
       if (!['mp3', 'mp4', 'all'].includes(format))
         return res.status(400).json({
@@ -192,7 +189,7 @@ module.exports = function (app) {
 
       const result = await ytplay(q, format)
 
-      return res.json({ status: true, result })
+      return res.json({ status: true, data: { result } })
 
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
