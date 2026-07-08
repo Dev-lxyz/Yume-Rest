@@ -1,12 +1,6 @@
 const axios = require('axios')
 
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Accept': 'application/json, text/plain, */*',
-  'Accept-Language': 'en-US,en;q=0.9',
-  'Referer': 'https://www.capcut.com/',
-  'Origin': 'https://www.capcut.com',
-}
+const UA = 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36'
 
 // ─── Formatear duración ───────────────────────────────────────
 function formatDuration(ms) {
@@ -18,83 +12,91 @@ function formatDuration(ms) {
 }
 
 // ─── Core ─────────────────────────────────────────────────────
-async function searchCapCut(keyword, count = 20, cursor = 0) {
-  const { data } = await axios.get(
-    'https://www.capcut.com/api/common/v1/search',
-    {
-      params: {
-        keyword,
-        count,
-        cursor,
-        search_type: 'video',
-        language: 'en',
-        region: 'US',
+async function searchCapCut(keyword) {
+  const searchUrl = `https://www.capcut.com/search?keyword=${encodeURIComponent(keyword)}&tab=video`
+
+  const { data: html } = await axios.get(searchUrl, {
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+    timeout: 15000,
+  })
+
+  // Extraer el JSON de la página igual que el download
+  const script = html.match(/id="__MODERN_ROUTER_DATA__">(.*?)<\/script>/)?.[1]
+  if (!script) throw new Error('No se pudo extraer datos de búsqueda')
+
+  const routerData = JSON.parse(script)
+
+  // Buscar la key de search en loaderData
+  const loaderData = routerData.loaderData
+  const searchKey = Object.keys(loaderData).find(k => k.includes('search'))
+  if (!searchKey) throw new Error('No se encontró data de búsqueda en el HTML')
+
+  const searchData = loaderData[searchKey]
+
+  // Extraer lista de items
+  const items =
+    searchData?.videoList ||
+    searchData?.list ||
+    searchData?.data?.list ||
+    searchData?.items ||
+    []
+
+  return items.map(item => {
+    const author = item?.author || item?.user || {}
+    const stats = item?.statistics || item?.stats || {}
+
+    return {
+      id: item?.templateId || item?.item_id || item?.id || null,
+      title: item?.structuredData?.name || item?.desc || item?.title || null,
+      cover: item?.coverUrl || item?.cover || null,
+      duration: formatDuration(item?.templateDuration || item?.duration),
+      region: item?.ugcLang || item?.region || null,
+      link: item?.templateId
+        ? `https://www.capcut.com/template-detail/${item.templateId}/`
+        : item?.id
+        ? `https://www.capcut.com/video/${item.id}`
+        : null,
+      author: {
+        name: author?.name || author?.nickname || null,
+        avatar: author?.avatarUrl || author?.avatar || null,
       },
-      headers: HEADERS,
-      timeout: 15000,
+      stats: {
+        plays: item?.playAmount?.toLocaleString('de-DE') || stats?.play_count || null,
+        uses: item?.usageAmount?.toLocaleString('de-DE') || null,
+        likes: item?.likeAmount?.toLocaleString('de-DE') || stats?.digg_count || null,
+        comments: item?.commentAmount?.toLocaleString('de-DE') || stats?.comment_count || null,
+      },
+      video: item?.videoUrl || null,
     }
-  )
-
-  const items = data?.data?.list || data?.list || data?.items || []
-
-  return {
-    cursor: data?.data?.cursor || data?.cursor || null,
-    hasMore: data?.data?.has_more || data?.has_more || false,
-    total: items.length,
-    items: items.map(item => {
-      const video = item?.video_info || item?.video || item
-      const author = item?.author_info || item?.author || item?.user || {}
-      const stats = item?.statistics || item?.stats || {}
-
-      return {
-        id: item?.item_id || item?.id || null,
-        title: item?.desc || item?.title || item?.name || null,
-        cover: item?.cover || item?.thumbnail || video?.cover || null,
-        duration: formatDuration(video?.duration || item?.duration),
-        durationMs: video?.duration || item?.duration || null,
-        download: video?.play_addr?.url_list?.[0] || video?.download_addr?.url_list?.[0] || video?.url || null,
-        author: {
-          id: author?.uid || author?.user_id || null,
-          username: author?.unique_id || author?.username || null,
-          nickname: author?.nickname || author?.name || null,
-          avatar: author?.avatar_thumb?.url_list?.[0] || author?.avatar || null,
-        },
-        stats: {
-          views: stats?.play_count || stats?.views || null,
-          likes: stats?.digg_count || stats?.likes || null,
-          comments: stats?.comment_count || stats?.comments || null,
-          shares: stats?.share_count || stats?.shares || null,
-          downloads: stats?.download_count || stats?.downloads || null,
-        },
-        link: item?.item_id
-          ? `https://www.capcut.com/video/${item.item_id}`
-          : null,
-        createTime: item?.create_time
-          ? new Date(item.create_time * 1000).toISOString()
-          : null,
-      }
-    }),
-  }
+  })
 }
 
 // ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  // GET /search/capcut?q=gaming&count=20&cursor=0
+  // GET /search/capcut?q=gaming
   app.get('/search/capcut', async (req, res) => {
     try {
-      const { q, count = '20', cursor = '0' } = req.query
+      const { q } = req.query
 
       if (!q)
-        return res.status(400).json({ status: false, message: 'Falta ?q=' })
+        return res.status(400).json({
+          status: false,
+          message: 'Falta ?q=',
+          example: '/search/capcut?q=gaming',
+        })
 
-      const lim = Math.min(parseInt(count) || 20, 50)
-      const result = await searchCapCut(q, lim, parseInt(cursor) || 0)
+      const results = await searchCapCut(q)
 
       return res.json({
         status: true,
         query: q,
-        ...result,
+        total: results.length,
+        results,
       })
 
     } catch (err) {
