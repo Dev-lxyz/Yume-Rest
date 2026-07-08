@@ -78,7 +78,7 @@ async function download(url) {
 }
 
 async function detail(url) {
-  const base = "https://animeav1.com";
+  const base = "https://animev1.com";
 
   try {
     const { data: html } = await axios.get(url, {
@@ -140,9 +140,9 @@ async function detail(url) {
 }
 
 async function search(query) {
-  let base = "https://animeav1.com";
+  let base = "https://animev1.com";
 
-  const res = await fetch(`https://animeav1.com/catalogo?search=${encodeURIComponent(query)}`, {
+  const res = await fetch(`https://animev1.com/catalogo?search=${encodeURIComponent(query)}`, {
     headers: {
       "User-Agent": "Mozilla/5.0"
     }
