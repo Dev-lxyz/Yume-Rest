@@ -29,8 +29,9 @@ async function spotifyDownload(url) {
   return result
 }
 
-async function uploadToNexus(directUrl) {
-  const { data } = await axios.get(`${req.protocol}://${req.get('host')}/api/files`, {
+// ─── Fix: recibe baseUrl como parámetro ──────────────────────
+async function uploadToNexus(directUrl, baseUrl) {
+  const { data } = await axios.get(`${baseUrl}/api/files`, {
     params: { url: directUrl },
     timeout: 60000,
   })
@@ -52,12 +53,15 @@ module.exports = function (app) {
     try {
       const { q, limit = '1' } = req.query
 
+      // ─── baseUrl disponible aquí dentro ──────────────────
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+
       if (!q)
-        return res.status(400).json({ status: false, message: '❀ Falta el paramtero ?q=' })
+        return res.status(400).json({ status: false, message: '❀ Falta el parámetro ?q=' })
 
       const { data } = await axios.get('https://api.delirius.store/search/spotify', {
         params: { q, limit: parseInt(limit) },
-        timeout: 5000,
+        timeout: 15000,
       })
 
       if (!data?.status)
@@ -75,7 +79,8 @@ module.exports = function (app) {
               download = dlData.download || null
 
               if (download) {
-                const nexus = await uploadToNexus(download)
+                // ─── Pasar baseUrl aquí ───────────────────
+                const nexus = await uploadToNexus(download, baseUrl)
                 dl = nexus.dl
                 size = nexus.size
               }
@@ -88,7 +93,7 @@ module.exports = function (app) {
             artist: track.artist || null,
             album: track.album || null,
             duration: track.duration || null,
-            btrate: "128kbps",
+            bitrate: '128kbps',
             popularity: track.popularity || null,
             publish: track.publish || null,
             url: track.url || null,
