@@ -63,7 +63,7 @@ module.exports = function (app) {
       if (!data?.status)
         return res.status(500).json({ status: false, message: 'No se encontraron resultados' })
 
-      const data = await Promise.all(
+      const shadow = await Promise.all(
         (data?.data || []).map(async track => {
           let download = null
           let dl = null
@@ -103,7 +103,7 @@ module.exports = function (app) {
         status: true,
         query: q,
         total: results.length,
-        data,
+        shadow,
       })
 
     } catch (err) {
