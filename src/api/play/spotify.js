@@ -102,7 +102,7 @@ module.exports = function (app) {
       return res.json({
         status: true,
         query: q,
-        total: results.length,
+        total: shadow.length,
         shadow,
       })
 
