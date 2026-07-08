@@ -1,7 +1,6 @@
 import { gotScraping } from 'got-scraping'
 
 const BEARER_TOKEN = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA'
-
 const QUERY_ID = 'tmhPpO5sDermwYmq3h034A'
 
 const FEATURES = {
@@ -25,7 +24,6 @@ const FEATURES = {
   "responsive_web_graphql_timeline_navigation_enabled": true,
   "responsive_web_enhance_cards_enabled": false
 }
-
 
 function parseTweetUrl(input) {
   const match = String(input).match(/status\/(\d+)/)
@@ -70,7 +68,7 @@ async function fetchTweetRaw(tweetId, guestToken) {
   return res.body?.data?.tweetResult?.result
 }
 
-// ---------- Helpers de formato ----------
+// ---------- Helpers ----------
 
 function formatearDuracion(ms) {
   if (!ms && ms !== 0) return null
@@ -117,7 +115,7 @@ function extraerVideos(tweetResult) {
     const resolucion = calcularResolucion(media)
 
     videos.push({
-      tipo: media.type, // 'video' o 'animated_gif'
+      tipo: media.type,
       url: mejor.url,
       bitrate: mejor.bitrate,
       bitrateLegible: formatearBitrate(mejor.bitrate),
@@ -147,46 +145,46 @@ function extraerHashtagsYMenciones(legacy) {
 
 function extraerInfo(tweetResult, tweetId) {
   const legacy = tweetResult?.legacy || tweetResult?.tweet?.legacy
+
+  // ← FIX: buscar core en ambos niveles
   const userResult = tweetResult?.core?.user_results?.result
+                  || tweetResult?.tweet?.core?.user_results?.result
+
   const author = userResult?.legacy
   const { hashtags, menciones, urls } = extraerHashtagsYMenciones(legacy)
 
   return {
-    // Autor
-    autor: author?.screen_name,
-    nombre: author?.name,
-    avatar: author?.profile_image_url_https,
+    autor:           author?.screen_name   || null,
+    nombre:          author?.name          || null,
+    avatar:          author?.profile_image_url_https || null,
     autorVerificado: userResult?.is_blue_verified ?? author?.verified ?? false,
     autorSeguidores: formatearNumero(author?.followers_count),
-    autorSiguiendo: formatearNumero(author?.friends_count),
-    autorBio: author?.description,
-    autorUbicacion: author?.location,
+    autorSiguiendo:  formatearNumero(author?.friends_count),
+    autorBio:        author?.description   || null,
+    autorUbicacion:  author?.location      || null,
 
-    // Tweet
-    texto: legacy?.full_text,
-    idioma: legacy?.lang,
-    fecha: legacy?.created_at,
-    urlTweet: `https://x.com/${author?.screen_name}/status/${tweetId}`,
-    esRetweet: !!legacy?.retweeted_status_result,
+    texto:       legacy?.full_text,
+    idioma:      legacy?.lang,
+    fecha:       legacy?.created_at,
+    urlTweet:    `https://x.com/${author?.screen_name}/status/${tweetId}`,
+    esRetweet:   !!legacy?.retweeted_status_result,
     esRespuesta: !!legacy?.in_reply_to_status_id_str,
     hashtags,
     menciones,
     urlsEnlazadas: urls,
 
-    // Estadísticas
-    likes: formatearNumero(legacy?.favorite_count),
+    likes:    formatearNumero(legacy?.favorite_count),
     retweets: formatearNumero(legacy?.retweet_count),
-    citas: formatearNumero(legacy?.quote_count),
-    replies: formatearNumero(legacy?.reply_count),
-    vistas: formatearNumero(tweetResult?.views?.count),
+    citas:    formatearNumero(legacy?.quote_count),
+    replies:  formatearNumero(legacy?.reply_count),
+    vistas:   formatearNumero(tweetResult?.views?.count),
 
-    // Raw (por si se necesitan los números sin formatear)
     raw: {
-      likes: legacy?.favorite_count,
+      likes:    legacy?.favorite_count,
       retweets: legacy?.retweet_count,
-      citas: legacy?.quote_count,
-      replies: legacy?.reply_count,
-      vistas: tweetResult?.views?.count ? Number(tweetResult.views.count) : null
+      citas:    legacy?.quote_count,
+      replies:  legacy?.reply_count,
+      vistas:   tweetResult?.views?.count ? Number(tweetResult.views.count) : null
     }
   }
 }

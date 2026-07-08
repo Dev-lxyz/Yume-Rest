@@ -70,6 +70,35 @@ async function fetchTweetRaw(tweetId, guestToken) {
   return res.body?.data?.tweetResult?.result
 }
 
+// ---------- Helpers de formato ----------
+
+function formatearDuracion(ms) {
+  if (!ms && ms !== 0) return null
+  const totalSeg = Math.floor(ms / 1000)
+  const min = Math.floor(totalSeg / 60)
+  const seg = totalSeg % 60
+  return `${min}:${String(seg).padStart(2, '0')}`
+}
+
+function formatearBitrate(bitrate) {
+  if (!bitrate && bitrate !== 0) return null
+  return `${(bitrate / 1_000_000).toFixed(2)} Mbps`
+}
+
+function calcularResolucion(media) {
+  const w = media?.original_info?.width
+  const h = media?.original_info?.height
+  if (!w || !h) return null
+  return { ancho: w, alto: h, aspecto: (w / h).toFixed(2) }
+}
+
+function formatearNumero(n) {
+  if (n === undefined || n === null) return null
+  return n.toLocaleString('es-ES')
+}
+
+// ---------- Extracción ----------
+
 function extraerVideos(tweetResult) {
   const legacy = tweetResult?.legacy || tweetResult?.tweet?.legacy
   if (!legacy?.extended_entities?.media) return []
@@ -77,34 +106,88 @@ function extraerVideos(tweetResult) {
   const videos = []
   for (const media of legacy.extended_entities.media) {
     if (media.type !== 'video' && media.type !== 'animated_gif') continue
-    const variantes = (media.video_info?.variants || [])
+
+    const variantesMp4 = (media.video_info?.variants || [])
       .filter(v => v.content_type === 'video/mp4')
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))
-    if (variantes.length) {
-      videos.push({
-        url: variantes[0].url,
-        bitrate: variantes[0].bitrate,
-        thumbnail: media.media_url_https,
-        duracionMs: media.video_info?.duration_millis
-      })
-    }
+
+    if (!variantesMp4.length) continue
+
+    const mejor = variantesMp4[0]
+    const resolucion = calcularResolucion(media)
+
+    videos.push({
+      tipo: media.type, // 'video' o 'animated_gif'
+      url: mejor.url,
+      bitrate: mejor.bitrate,
+      bitrateLegible: formatearBitrate(mejor.bitrate),
+      thumbnail: media.media_url_https,
+      duracionMs: media.video_info?.duration_millis,
+      duracionLegible: formatearDuracion(media.video_info?.duration_millis),
+      resolucion,
+      calidadesDisponibles: variantesMp4.map(v => ({
+        bitrate: v.bitrate,
+        bitrateLegible: formatearBitrate(v.bitrate),
+        url: v.url
+      })),
+      vistasVideo: media.mediaStats?.viewCount ?? null
+    })
   }
   return videos
 }
 
-function extraerInfo(tweetResult) {
-  const legacy = tweetResult?.legacy || tweetResult?.tweet?.legacy
-  const author = tweetResult?.core?.user_results?.result?.legacy
+function extraerHashtagsYMenciones(legacy) {
+  const entities = legacy?.entities || {}
   return {
-    texto: legacy?.full_text,
+    hashtags: (entities.hashtags || []).map(h => `#${h.text}`),
+    menciones: (entities.user_mentions || []).map(m => `@${m.screen_name}`),
+    urls: (entities.urls || []).map(u => u.expanded_url).filter(Boolean)
+  }
+}
+
+function extraerInfo(tweetResult, tweetId) {
+  const legacy = tweetResult?.legacy || tweetResult?.tweet?.legacy
+  const userResult = tweetResult?.core?.user_results?.result
+  const author = userResult?.legacy
+  const { hashtags, menciones, urls } = extraerHashtagsYMenciones(legacy)
+
+  return {
+    // Autor
     autor: author?.screen_name,
     nombre: author?.name,
     avatar: author?.profile_image_url_https,
-    likes: legacy?.favorite_count,
-    retweets: legacy?.retweet_count,
-    replies: legacy?.reply_count,
-    vistas: tweetResult?.views?.count,
-    fecha: legacy?.created_at
+    autorVerificado: userResult?.is_blue_verified ?? author?.verified ?? false,
+    autorSeguidores: formatearNumero(author?.followers_count),
+    autorSiguiendo: formatearNumero(author?.friends_count),
+    autorBio: author?.description,
+    autorUbicacion: author?.location,
+
+    // Tweet
+    texto: legacy?.full_text,
+    idioma: legacy?.lang,
+    fecha: legacy?.created_at,
+    urlTweet: `https://x.com/${author?.screen_name}/status/${tweetId}`,
+    esRetweet: !!legacy?.retweeted_status_result,
+    esRespuesta: !!legacy?.in_reply_to_status_id_str,
+    hashtags,
+    menciones,
+    urlsEnlazadas: urls,
+
+    // Estadísticas
+    likes: formatearNumero(legacy?.favorite_count),
+    retweets: formatearNumero(legacy?.retweet_count),
+    citas: formatearNumero(legacy?.quote_count),
+    replies: formatearNumero(legacy?.reply_count),
+    vistas: formatearNumero(tweetResult?.views?.count),
+
+    // Raw (por si se necesitan los números sin formatear)
+    raw: {
+      likes: legacy?.favorite_count,
+      retweets: legacy?.retweet_count,
+      citas: legacy?.quote_count,
+      replies: legacy?.reply_count,
+      vistas: tweetResult?.views?.count ? Number(tweetResult.views.count) : null
+    }
   }
 }
 
@@ -122,6 +205,7 @@ async function descargarAvatar(url) {
   return null
 }
 
+// ---------- API pública ----------
 
 export async function twitterDescargar(urlOId) {
   const tweetId = parseTweetUrl(urlOId)
@@ -131,7 +215,7 @@ export async function twitterDescargar(urlOId) {
   const result = await fetchTweetRaw(tweetId, guestToken)
   if (!result) throw new Error('Tweet no encontrado o es privado')
 
-  const info = extraerInfo(result)
+  const info = extraerInfo(result, tweetId)
   const videos = extraerVideos(result)
   const avatarBuffer = await descargarAvatar(info.avatar)
 
@@ -140,8 +224,12 @@ export async function twitterDescargar(urlOId) {
     const buf = await descargarBuffer(v.url)
     buffers.push({
       buffer: buf,
+      tipo: v.tipo,
       bitrate: v.bitrate,
+      bitrateLegible: v.bitrateLegible,
       duracionMs: v.duracionMs,
+      duracionLegible: v.duracionLegible,
+      resolucion: v.resolucion,
       thumbnail: v.thumbnail
     })
   }
@@ -151,10 +239,10 @@ export async function twitterDescargar(urlOId) {
     ...info,
     avatarBuffer,
     videos: buffers,
+    cantidadVideos: buffers.length,
     tieneVideo: buffers.length > 0
   }
 }
-
 
 export async function twitterInfo(urlOId) {
   const tweetId = parseTweetUrl(urlOId)
@@ -164,22 +252,17 @@ export async function twitterInfo(urlOId) {
   const result = await fetchTweetRaw(tweetId, guestToken)
   if (!result) throw new Error('Tweet no encontrado o es privado')
 
-  const info = extraerInfo(result)
+  const info = extraerInfo(result, tweetId)
   const videos = extraerVideos(result)
 
   return {
     id: tweetId,
     ...info,
-    videos: videos.map(v => ({
-      url: v.url,
-      bitrate: v.bitrate,
-      duracionMs: v.duracionMs,
-      thumbnail: v.thumbnail
-    })),
+    videos,
+    cantidadVideos: videos.length,
     tieneVideo: videos.length > 0
   }
 }
-
 
 export async function twitterVideoUrl(urlOId) {
   const tweetId = parseTweetUrl(urlOId)
