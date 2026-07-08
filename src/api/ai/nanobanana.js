@@ -1,145 +1,182 @@
-const axios = require('axios')
-const crypto = require('crypto')
-const FormData = require('form-data')
-
 module.exports = function (app) {
 
-  const config = {
-    pkey: "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlHZk1BMEdDU3FHU0liM0RRRUJBUVVBQTRHTkFEQ0JpUUtCZ1FDd2xPK2JvQzZjd1JvM1VmWFZCYWRhWXdjWDB6S1MyZnVWTlkycVowZGd3YjFOSisvUTlGZUFvc0w0T05pb3NENzFvbjNQVllxUlVsTDUwNDVtdkgySzlpOGJBRlZNRWlwN0U2Uk1LNnRLQUFpZjd4elpyWG5QMUdaNVJpanRxZGd3aCtZbXpUbzM5Y3VCQ3NacUs5b0VvZVEzci9teUc5Uys5Y1I1aHVUdUZRSURBUUFCCi0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQ==",
-    aid: "aifaceswap",
-    uid: "1H5tRtzsBkqXcaJ",
-    origin: "8f3f0c7387123ae0",
-    theme_version: '83EmcUoQTUv50LhNx0VrdcK8rcGexcP35FcZDcpgWsAXEyO4xqL5shCY6sFIWB2Q',
-    model: 'nano_banana_2',
+  const axios = require('axios')
+  const crypto = require('crypto')
+
+  const CONFIG = {
+    UA: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    TIMEOUT: 60000,
+    MAX_RETRIES: 3,
+    AES_KEY: Buffer.from('651cc172938d5b7799a23ac245e539a6', 'utf-8'),
+    AES_IV: Buffer.from('35e5cd2d684e5c65', 'utf-8'),
+    SOFT_ID: 'imgedit_web',
+    DRAW_HOST: 'https://imgedit.ai',
+    UPLOAD_HOST: 'https://upload.imgedit.ai'
   }
 
-  const crypt = {
-    aes: (data, key) => {
-      const cipher = crypto.createCipheriv('aes-128-cbc', key, key)
-      return Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]).toString('base64')
-    },
-    rsa: (data) => {
-      return crypto.publicEncrypt({
-        key: Buffer.from(config.pkey, 'base64').toString(),
-        padding: crypto.constants.RSA_PKCS1_PADDING,
-      }, Buffer.from(data, 'utf8')).toString('base64')
+  const HDR = {
+    'Content-Type': 'application/json',
+    'Origin': 'https://imgedit.ai',
+    'Referer': 'https://imgedit.ai/',
+    'User-Agent': CONFIG.UA
+  }
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms))
+  }
+
+  function generateEkey() {
+    const l1 = ['a','d','g','h','k','o','4','5','6','7','8']
+    const l2 = ['0','1','2','3','8','9','a','b','c','d','u','i','o','p','m','n']
+    let s = String(Math.floor(Math.random() * 3000) + 7000)
+    for (let i = 0; i < 4; i++) s += l1[Math.floor(Math.random() * l1.length)]
+    for (let i = 0; i < 4; i++) s += l2[Math.floor(Math.random() * l2.length)]
+    s += String(1000 + Math.floor(Math.random() * 3000))
+    return s
+  }
+
+  function decrypt(data) {
+    if (!data) return null
+    try {
+      const dec = crypto.createDecipheriv('aes-256-cbc', CONFIG.AES_KEY, CONFIG.AES_IV)
+      const ct = Buffer.from(data, 'base64')
+      const out = Buffer.concat([dec.update(ct), dec.final()])
+      return JSON.parse(out.toString('utf-8'))
+    } catch {
+      return null
     }
   }
 
-  function createApi() {
-    const currentFp = crypto.randomBytes(16).toString('hex')
-
-    const api = axios.create({
-      baseURL: 'https://app-v1.live3d.io',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.7499.34 Mobile Safari/537.36',
-        'origin': 'https://live3d.io',
-        'referer': 'https://live3d.io/',
-        'theme-version': config.theme_version
-      }
-    })
-
-    api.interceptors.request.use((cfg) => {
-      const i = crypto.randomBytes(8).toString('hex')
-      const d = crypto.randomUUID()
-      const n = Math.floor(Date.now() / 1000)
-      const s = crypt.rsa(i)
-      const signStr = cfg.url.includes('upload-img')
-        ? `${config.aid}:${d}:${s}`
-        : `${config.aid}:${config.uid}:${n}:${d}:${s}`
-
-      Object.assign(cfg.headers, {
-        'fp': currentFp,
-        'fp1': crypt.aes(`${config.aid}:${currentFp}`, i),
-        'x-guide': s,
-        'x-sign': crypt.aes(signStr, i),
-        'x-code': Date.now().toString()
-      })
-
-      return cfg
-    })
-
-    return api
+  function commonParams() {
+    return { ekey: generateEkey(), soft_id: CONFIG.SOFT_ID }
   }
 
-  async function live3d(imageBuffer, prompt) {
-    const api = createApi()
+  function detectMime(buf) {
+    if (buf[0] === 0xFF && buf[1] === 0xD8) return 'image/jpeg'
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E) return 'image/png'
+    if (buf[0] === 0x47 && buf[1] === 0x49) return 'image/gif'
+    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[8] === 0x57 && buf[9] === 0x45) return 'image/webp'
+    return 'image/jpeg'
+  }
 
-    // Upload imagen
-    const form = new FormData()
-    form.append('file', imageBuffer, { filename: 'input.jpg', contentType: 'image/jpeg' })
-    form.append('fn_name', 'demo-image-editor')
-    form.append('request_from', '9')
-    form.append('origin_from', config.origin)
-
-    const { data: upRes } = await api.post('/aitools/upload-img', form, {
-      headers: form.getHeaders()
-    })
-
-    // Crear job
-    const { data: job } = await api.post('/aitools/of/create', {
-      fn_name: 'demo-image-editor',
-      call_type: 3,
-      input: {
-        model: config.model,
-        source_images: [upRes.data.path],
-        prompt,
-        aspect_radio: 'auto',
-        request_from: 9
-      },
-      data: '',
-      request_from: 9,
-      origin_from: config.origin
-    })
-
-    const taskId = job.data.task_id
-    if (!taskId) throw new Error('No se pudo obtener el task ID')
-
-    // Polling resultado
-    let retries = 0
-    while (retries < 40) {
-      const { data: status } = await api.post('/aitools/of/check-status', {
-        task_id: taskId,
-        fn_name: 'demo-image-editor',
-        call_type: 3,
-        request_from: 9,
-        origin_from: config.origin
-      })
-
-      if (status.data.status === 2) {
-        return {
-          status: true,
-          prompt,
-          image_url: 'https://temp.live3d.io/' + status.data.result_image
-        }
-      } else if (status.data.status === 3) {
-        throw new Error('El proceso falló en el servidor')
+  async function requestWithRetry(config, label, attempts = CONFIG.MAX_RETRIES) {
+    let lastError
+    for (let i = 1; i <= attempts; i++) {
+      try {
+        return await axios({ timeout: CONFIG.TIMEOUT, validateStatus: () => true, ...config })
+      } catch (e) {
+        lastError = e
+        if (i === attempts) throw new Error(`${label} gagal: ${e.message}`)
+        await sleep(1000 * i)
       }
-
-      await new Promise(r => setTimeout(r, 3000))
-      retries++
     }
-
-    throw new Error('Timeout esperando el resultado')
+    throw lastError
   }
 
-  // GET con ?image=URL&prompt=texto
+  async function downloadAsBase64(url) {
+    const response = await requestWithRetry({
+      method: 'get', url, responseType: 'arraybuffer', maxRedirects: 5,
+      headers: { 'User-Agent': CONFIG.UA }
+    }, 'download image')
+    const buf = Buffer.from(response.data)
+    const mime = detectMime(buf)
+    return `data:${mime};base64,` + buf.toString('base64')
+  }
+
+  async function uploadBase64(dataUri) {
+    const response = await requestWithRetry({
+      method: 'post',
+      url: `${CONFIG.UPLOAD_HOST}/api/v1/files/uploadImgs`,
+      data: { files_base64: dataUri },
+      params: commonParams(),
+      headers: HDR
+    }, 'upload image')
+    const payload = decrypt(response.data?.data)
+    if (!payload || payload.code !== 0) throw new Error(`Upload error: ${payload?.msg || response.data?.msg || 'Upload gagal'}`)
+    const paths = payload.data?.paths
+    if (!Array.isArray(paths) || !paths.length) throw new Error('Upload tidak mengembalikan path gambar')
+    return paths[0]
+  }
+
+  async function createNanoTask(imageKey, prompt) {
+    const body = {
+      layout: 9, action: 145, prompt_text: prompt,
+      image_key_type: 3, task_params: { input_image: [imageKey] }
+    }
+    const response = await requestWithRetry({
+      method: 'post',
+      url: `${CONFIG.DRAW_HOST}/api/v1/draw-task/nano`,
+      data: body, params: commonParams(), headers: HDR
+    }, 'create task')
+    const payload = decrypt(response.data?.data)
+    if (!payload || payload.code !== 0) throw new Error(`Create task error: ${payload?.msg || response.data?.msg || 'Create task gagal'}`)
+    const serialNo = payload.data?.serial_no
+    if (!serialNo) throw new Error('Task tidak mengembalikan serial_no')
+    return serialNo
+  }
+
+  async function pollTask(serialNo, { maxTries = 90, intervalMs = 2000 } = {}) {
+    for (let i = 0; i < maxTries; i++) {
+      await sleep(intervalMs)
+      const response = await requestWithRetry({
+        method: 'get',
+        url: `${CONFIG.DRAW_HOST}/api/v1/draw-task/${serialNo}`,
+        params: commonParams(), headers: HDR
+      }, 'poll task')
+      const payload = decrypt(response.data?.data)
+      const detail = payload?.data?.detail
+      if (!detail) continue
+      if (detail.status === 2) {
+        let paths
+        try { paths = JSON.parse(detail.path) } catch { paths = null }
+        if (!Array.isArray(paths) || !paths.length) throw new Error('Task selesai tapi path kosong')
+        return paths
+      }
+      if (detail.status === 3) throw new Error('Task gagal: ' + (detail.fail_msg || 'unknown'))
+    }
+    throw new Error('Task timeout — tidak selesai dalam waktu yang ditentukan')
+  }
+
+  async function nanoBananaEditor(imageUrl, prompt) {
+    if (!imageUrl) throw new Error('image wajib diisi')
+    if (!prompt) throw new Error('prompt wajib diisi')
+    const dataUri = await downloadAsBase64(imageUrl)
+    const imageKey = await uploadBase64(dataUri)
+    const serial = await createNanoTask(imageKey, prompt)
+    const results = await pollTask(serial)
+    return {
+      serial_no: serial,
+      image_key: imageKey,
+      prompt,
+      source: imageUrl,
+      images: results,
+      image: results[0]
+    }
+  }
+
   app.get('/ai/nanobanana', async (req, res) => {
     try {
       const { image, prompt } = req.query
 
-      if (!image || !prompt)
-        return res.json({ status: false, error: 'Faltan parametros ?image= y ?prompt=' })
+      if (!image || !prompt) {
+        return res.json({
+          status: false,
+          error: '🍡 Faltan parametros ?image= y ?prompt='
+        })
+      }
 
-      // Descargar imagen desde URL
-      const imgRes = await axios.get(image, { responseType: 'arraybuffer', timeout: 15000 })
-      const imageBuffer = Buffer.from(imgRes.data)
+      const result = await nanoBananaEditor(image, prompt)
 
-      const result = await live3d(imageBuffer, prompt)
-      res.json(result)
+      res.json({
+        status: true,
+        data: result
+      })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({
+        status: false,
+        error: err.message
+      })
     }
   })
 
