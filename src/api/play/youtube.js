@@ -13,7 +13,6 @@ const axiosClient = axios.create({
   maxRedirects: 5,
 })
 
-// ─── Extract video ID ─────────────────────────────────────────
 function extractId(url) {
   const patterns = [
     /youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/,
@@ -25,7 +24,6 @@ function extractId(url) {
   return patterns.find(p => p.test(url))?.exec(url)?.[1] || null
 }
 
-// ─── Audio (savetube) ─────────────────────────────────────────
 async function getAudio(url) {
   const id = extractId(url)
   if (!id) throw new Error('No se pudo extraer el ID del video')
@@ -89,22 +87,6 @@ async function getVideo(url) {
   return data
 }
 
-// ─── Search ───────────────────────────────────────────────────
-
-function formatDuration(seconds) {
-  if (!seconds) return null
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-
-  const parts = []
-  if (h > 0) parts.push(`${h} ${h === 1 ? 'hora' : 'horas'}`)
-  if (m > 0) parts.push(`${m} ${m === 1 ? 'minuto' : 'minutos'}`)
-  if (s > 0 || parts.length === 0) parts.push(`${s} ${s === 1 ? 'segundo' : 'segundos'}`)
-
-  return parts.join(', ')
-}
-
 function safeText(obj) {
   if (!obj) return ''
   if (typeof obj === 'string') return obj
@@ -161,7 +143,7 @@ async function ytplay(query, format = 'all') {
     try {
       const audio = await getAudio(watchUrl)
       mp3 = audio.audio
-      duration = formatDuration(audio.duration) || audio.duration
+      duration = audio.duration
       if (audio.thumbnail) thumbnail = audio.thumbnail
     } catch {}
   }
