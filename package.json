@@ -24,6 +24,9 @@
     "systeminformation": "*",
     "node-fetch": "^2.6.7",
     "crypto-js": "^4.2.0",
+    
+    "puppeteer-real-browser": "latest",
+
 
     "axios-cookiejar-support": "^5.0.0",
     "tough-cookie": "^4.1.3",
