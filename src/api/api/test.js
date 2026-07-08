@@ -317,7 +317,7 @@ module.exports = function (app) {
       if (!file) {
         return res.status(404).json({
           status: false,
-          error: "file not found"
+          error: "🌷 file not found"
         })
       }
 
