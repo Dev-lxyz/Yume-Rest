@@ -117,7 +117,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?url='
+          error: '🍡 Falta parametro ?url='
         })
       }
 
@@ -126,7 +126,7 @@ module.exports = function (app) {
       if (!['mp3', 'mp4'].includes(fmt)) {
         return res.json({
           status: false,
-          error: "Format invalido, usa 'mp3' o 'mp4'"
+          error: "🍡 Format invalido, usa 'mp3' o 'mp4'"
         })
       }
 
