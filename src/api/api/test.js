@@ -1,3 +1,19 @@
+/*
+### POST - Subir múltiples:
+```bash
+curl -X POST http://localhost:3000/api/files \
+  -H "Content-Type: application/json" \
+  -d '{
+    "urls": [
+      "https://example.com/file1.mp3",
+      "https://example.com/file2.mp3",
+      {
+        "url": "https://example.com/file3.mp3",
+        "filename": "custom.mp3"
+      }
+    ]
+  }'
+*/
 const axios = require("axios")
 const fs = require("fs")
 const path = require("path")
