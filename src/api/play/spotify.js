@@ -3,6 +3,9 @@ const axios = require('axios')
 const cache = new Map()
 const CACHE_TTL = 1000 * 60 * 5
 
+const NEXUS = 'https://nexus-light.onrender.com'
+
+// ─── Download directo de spotify ──────────────────────────────
 async function spotifyDownload(url) {
   if (cache.has(url)) {
     const cached = cache.get(url)
@@ -29,11 +32,29 @@ async function spotifyDownload(url) {
   return result
 }
 
+// ─── Upload a Nexus ───────────────────────────────────────────
+async function uploadToNexus(directUrl) {
+  const { data } = await axios.get(`${NEXUS}/api/files`, {
+    params: { url: directUrl },
+    timeout: 60000,
+  })
+
+  if (!data?.status) throw new Error('Error al subir a Nexus')
+
+  const sizeBytes = data.data?.size || 0
+  const sizeMB = sizeBytes ? (sizeBytes / 1024 / 1024).toFixed(2) + ' MB' : null
+
+  return {
+    dl: data.data?.dl || null,
+    size: sizeMB,
+  }
+}
+
 module.exports = function (app) {
 
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      const { q, limit = '10' } = req.query
+      const { q, limit = '1' } = req.query
 
       if (!q)
         return res.status(400).json({ status: false, message: 'Falta ?q=' })
@@ -49,10 +70,19 @@ module.exports = function (app) {
       const results = await Promise.all(
         (data?.data || []).map(async track => {
           let download = null
+          let dl = null
+          let size = null
+
           try {
             if (track.url) {
-              const dl = await spotifyDownload(track.url)
-              download = dl.download || null
+              const dlData = await spotifyDownload(track.url)
+              download = dlData.download || null
+
+              if (download) {
+                const nexus = await uploadToNexus(download)
+                dl = nexus.dl
+                size = nexus.size
+              }
             }
           } catch {}
 
@@ -66,7 +96,8 @@ module.exports = function (app) {
             publish: track.publish || null,
             url: track.url || null,
             image: track.image || null,
-            download,
+            size,
+            dl,
           }
         })
       )
