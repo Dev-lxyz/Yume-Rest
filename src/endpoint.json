@@ -52,6 +52,18 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝘂𝗻𝗼𝗿𝗮 𝗔𝗜",
+          "desc": "Generate sunora ai music Generater.",
+          "path": "/ai/sunora",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter prompt...",
+            "title": "Enter title...",
+            "tags": "Enter tags..."
+          }
+        },
+        {
           "name": "𝗡𝗼𝘁𝗲 𝗚𝗣𝗧",
           "desc": "Chat with notegpt.",
           "path": "/ai/notegpt/v2",
