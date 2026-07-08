@@ -3,9 +3,8 @@ const axios = require('axios')
 const cache = new Map()
 const CACHE_TTL = 1000 * 60 * 5
 
-const NEXUS = 'https://nexus-light.onrender.com'
+const NEXUS = ''
 
-// ─── Download directo de spotify ──────────────────────────────
 async function spotifyDownload(url) {
   if (cache.has(url)) {
     const cached = cache.get(url)
@@ -32,7 +31,6 @@ async function spotifyDownload(url) {
   return result
 }
 
-// ─── Upload a Nexus ───────────────────────────────────────────
 async function uploadToNexus(directUrl) {
   const { data } = await axios.get(`${NEXUS}/api/files`, {
     params: { url: directUrl },
@@ -57,11 +55,11 @@ module.exports = function (app) {
       const { q, limit = '1' } = req.query
 
       if (!q)
-        return res.status(400).json({ status: false, message: 'Falta ?q=' })
+        return res.status(400).json({ status: false, message: '❀ Falta el paramtero ?q=' })
 
       const { data } = await axios.get('https://api.delirius.store/search/spotify', {
         params: { q, limit: parseInt(limit) },
-        timeout: 15000,
+        timeout: 1500,
       })
 
       if (!data?.status)
