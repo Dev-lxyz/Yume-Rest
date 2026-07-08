@@ -52,6 +52,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗡𝗼𝘁𝗲 𝗚𝗣𝗧",
+          "desc": "Chat with notegpt.",
+          "path": "/ai/notegpt/v2",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "text": "Enter text...",
+            "img": "Enter image url..."
+          }
+        },
+        {
           "name": "❀ 𝗡𝗮𝗻𝗼 𝗕𝗮𝗻𝗮𝗻𝗮 𝗚𝗲𝗻𝗲𝗿𝗮𝘁",
           "desc": "generat imagen nanobanana",
           "path": "/ai/nanobana/generat",

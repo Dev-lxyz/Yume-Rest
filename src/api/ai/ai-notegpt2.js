@@ -137,7 +137,7 @@ module.exports = function (app) {
       const { text, img } = req.query
 
       if (!text)
-        return res.status(400).json({ status: false, message: 'Falta ?text=' })
+        return res.status(400).json({ status: false, message: 'Falta el paramtero ?text=', example: "/ai/notegpt?text=describe esta imagen&img=https://..." })
 
       const result = await askGemini(text, img || null)
 
