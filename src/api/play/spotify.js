@@ -3,8 +3,6 @@ const axios = require('axios')
 const cache = new Map()
 const CACHE_TTL = 1000 * 60 * 5
 
-const NEXUS = ''
-
 async function spotifyDownload(url) {
   if (cache.has(url)) {
     const cached = cache.get(url)
@@ -32,7 +30,7 @@ async function spotifyDownload(url) {
 }
 
 async function uploadToNexus(directUrl) {
-  const { data } = await axios.get(`${NEXUS}/api/files`, {
+  const { data } = await axios.get(`${req.protocol}://${req.get('host')}/api/files`, {
     params: { url: directUrl },
     timeout: 60000,
   })
@@ -65,7 +63,7 @@ module.exports = function (app) {
       if (!data?.status)
         return res.status(500).json({ status: false, message: 'No se encontraron resultados' })
 
-      const results = await Promise.all(
+      const data = await Promise.all(
         (data?.data || []).map(async track => {
           let download = null
           let dl = null
@@ -90,6 +88,7 @@ module.exports = function (app) {
             artist: track.artist || null,
             album: track.album || null,
             duration: track.duration || null,
+            btrate: "128kbps",
             popularity: track.popularity || null,
             publish: track.publish || null,
             url: track.url || null,
@@ -104,7 +103,7 @@ module.exports = function (app) {
         status: true,
         query: q,
         total: results.length,
-        results,
+        data,
       })
 
     } catch (err) {
