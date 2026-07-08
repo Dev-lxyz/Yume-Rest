@@ -214,9 +214,9 @@ module.exports = function (app) {
           message: 'Format inválido. Usa: mp3, mp4 o all',
         })
 
-      const result = await ytplay(q, format)
+      const data = await ytplay(q, format)
 
-      return res.json({ status: true, data: { result } })
+      return res.json({ status: true, data })
 
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })

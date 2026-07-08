@@ -3256,7 +3256,7 @@
           "status": true,
           "params": {
             "q": "Enter q...",
-            "format": "Enter Format : mp3, mp4, m4a, webm"
+            "format": "Enter Format : mp3, mp4, all"
           }
         },
         {
