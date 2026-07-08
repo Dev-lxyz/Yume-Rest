@@ -101,6 +101,9 @@ module.exports = function (app) {
 
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
+      // Agrega esto antes del find:
+console.log('[CapCut Search Keys]', Object.keys(loaderData || {}))
+console.log('[CapCut Search Data sample]', JSON.stringify(routerData).slice(0, 500))
     }
   })
 
