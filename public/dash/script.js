@@ -1381,35 +1381,16 @@ async function execute(ev,ci,ei,isAll){
   const urlText=$('url-'+key)?.querySelector('.url-text');
   if(urlText)urlText.textContent=url;
 
-  // ── Timer corriendo en tiempo real ──────────────────────────
   const t0=performance.now();
-  rdot.className='resp-dot';
-  rtxt.textContent='0ms';
-
-  const ticker=setInterval(()=>{
-    const elapsed=Math.round(performance.now()-t0);
-    rtxt.textContent=elapsed>=1000
-      ? (elapsed/1000).toFixed(2).replace('.',',')+' s'
-      : elapsed+'ms';
-  },50);
-
   try{
     const res=await fetch(url);
-    clearInterval(ticker);
-
     const ms=Math.round(performance.now()-t0),ct=res.headers.get('content-type')||'',ok=res.ok;
     rdot.className='resp-dot'+(ok?'':' err');
-
-    // ── Formatear ms final ───────────────────────────────────
-    const msText=ms>=1000
-      ? (ms/1000).toFixed(2).replace('.',',')+' s'
-      : ms.toLocaleString('es-ES')+'ms';
-
-    rtxt.textContent='HTTP '+res.status+' · '+msText;
-
+    rtxt.textContent='HTTP '+res.status+' · '+ms+'ms';
     const now=new Date();
     REQ_LOG.push({url,status:res.status,ms,method,ip:getIp(),
       ts:pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds()),err:!ok});
+
 
     let rawText='';
     if(ct.includes('application/json')){
@@ -1429,20 +1410,18 @@ async function execute(ev,ci,ei,isAll){
     }else{const raw=await res.text();rawText=raw;rc.textContent=raw||'(vacío)';}
 
     const lineCount=rawText?rawText.split('\n').length:0;
-    rtxt.textContent='HTTP '+res.status+' · '+msText+(lineCount?' · '+lineCount+' líneas':'');
+    rtxt.textContent='HTTP '+res.status+' · '+ms+'ms'+(lineCount?' · '+lineCount+' líneas':'');
 
-    toast((ok?'✓':'✗')+' HTTP '+res.status+' · '+msText);
-
+    toast((ok?'✓':'✗')+' HTTP '+res.status+' · '+ms+'ms');
   }catch(err){
-    clearInterval(ticker);
     rdot.className='resp-dot err';rtxt.textContent='Network Error';rc.textContent='Network Error: '+err.message;
     REQ_LOG.push({url,status:'ERR',ms:0,method,ip:getIp(),ts:'--:--:--',err:true});
     toast('⚠ Error de red');
   }finally{
-    clearInterval(ticker);
     btn.classList.remove('loading');btn.innerHTML='<i class="fas fa-play"></i> Execute';
   }
 }
+
 
 /* ── Response actions ─── */
 window.copyResp=function(key){navigator.clipboard.writeText($('rc-'+key)?.textContent||'');toast('Copiado ✓');};
