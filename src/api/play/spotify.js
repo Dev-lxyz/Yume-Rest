@@ -54,7 +54,7 @@ module.exports = function (app) {
       const { q, limit = '1' } = req.query
 
       // ─── baseUrl disponible aquí dentro ──────────────────
-      const baseUrl = `${req.protocol}://${req.get('host')}`
+      const baseUrl = `https://school-anime.onrender.com`
 
       if (!q)
         return res.status(400).json({ status: false, message: '❀ Falta el parámetro ?q=' })
