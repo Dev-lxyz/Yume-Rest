@@ -62,6 +62,7 @@ async function spotmateDownload(spotifyUrl) {
     }, { headers: authHeaders })
 
     const trackData = trackReq.data
+    const duration = trackData.duration_ms ? Math.floor(trackData.duration_ms / 1000) : null
 
     // 3. Convertir
     const convertReq = await session.post('/convert', {
@@ -74,7 +75,8 @@ async function spotmateDownload(spotifyUrl) {
         artists: trackData.artists?.map(a => a.name).join(', ') || 'Unknown',
         thumbnail: trackData.album?.images?.[0]?.url || null,
         download_url: convertReq.data.url,
-        bitrate: '320kbps'
+        bitrate: '320kbps',
+        duration: duration
       }
       
       cache.set(spotifyUrl, { data: result, expire: Date.now() + CACHE_TTL })
@@ -161,6 +163,7 @@ module.exports = function (app) {
           let dl = null
           let size = null
           let bitrate = quality === '320' ? '320kbps' : '128kbps'
+          let duration = null
 
           try {
             if (track.url) {
@@ -170,9 +173,11 @@ module.exports = function (app) {
               if (quality === '320') {
                 dlData = await spotmateDownload(track.url)
                 download = dlData.download_url || null
+                duration = dlData.duration
               } else {
                 dlData = await gamepvzDownload(track.url)
                 download = dlData.download || null
+                duration = track.duration
               }
 
               if (download) {
@@ -190,7 +195,7 @@ module.exports = function (app) {
             title: track.title || null,
             artist: track.artist || null,
             album: track.album || null,
-            duration: formatDuration(track.duration),
+            duration: formatDuration(duration || track.duration),
             bitrate: bitrate,
             popularity: track.popularity || null,
             publish: track.publish || null,
