@@ -3251,7 +3251,7 @@
       "status": true,
       "items": [
         {
-          "name": "𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from spotify.",
           "path": "/api/play/spotify",
           "method": "GET",
@@ -3261,7 +3261,7 @@
           }
         },
         {
-          "name": "𝗦𝗼𝘂𝗻𝗱𝗰𝗹𝗼𝘂𝗱 𝗣𝗹𝗮𝘆",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗼𝘂𝗻𝗱𝗰𝗹𝗼𝘂𝗱 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from SoundCloud.",
           "path": "/api/play/soundcloud",
           "method": "GET",
@@ -3271,7 +3271,7 @@
           }
         },
         {
-          "name": "𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗣𝗹𝗮𝘆",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from YouTube.",
           "path": "/api/play/youtube",
           "method": "GET",
