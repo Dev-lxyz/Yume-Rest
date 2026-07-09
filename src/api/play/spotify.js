@@ -1,4 +1,5 @@
 const axios = require('axios')
+const cheerio = require('cheerio')
 
 const cache = new Map()
 const CACHE_TTL = 1000 * 60 * 5
@@ -19,7 +20,76 @@ function formatDuration(seconds) {
   return parts.join(', ')
 }
 
-async function spotifyDownload(url) {
+// ─── Descargar con Spotmate (320kbps) ───
+async function spotmateDownload(spotifyUrl) {
+  if (cache.has(spotifyUrl)) {
+    const cached = cache.get(spotifyUrl)
+    if (Date.now() < cached.expire) return cached.data
+    cache.delete(spotifyUrl)
+  }
+
+  const baseUrl = 'https://spotmate.online'
+  
+  const session = axios.create({
+    baseURL: baseUrl,
+    headers: {
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'accept': 'application/json, text/plain, */*',
+      'origin': baseUrl,
+      'referer': `${baseUrl}/en1`,
+      'x-requested-with': 'XMLHttpRequest'
+    }
+  })
+
+  try {
+    // 1. Obtener CSRF & Session Cookie
+    const landingPage = await session.get('/en1')
+    const cookies = landingPage.headers['set-cookie']?.map(c => c.split(';')[0]).join('; ') || ''
+    
+    const $ = cheerio.load(landingPage.data)
+    const csrfToken = $('meta[name="csrf-token"]').attr('content')
+
+    if (!csrfToken) throw new Error('No se pudo obtener el token de seguridad')
+
+    const authHeaders = {
+      'x-csrf-token': csrfToken,
+      'cookie': cookies
+    }
+
+    // 2. Obtener metadata
+    const trackReq = await session.post('/getTrackData', {
+      spotify_url: spotifyUrl
+    }, { headers: authHeaders })
+
+    const trackData = trackReq.data
+
+    // 3. Convertir
+    const convertReq = await session.post('/convert', {
+      urls: spotifyUrl
+    }, { headers: authHeaders })
+
+    if (convertReq.data.error === false && convertReq.data.url) {
+      const result = {
+        title: trackData.name || 'Spotify Track',
+        artists: trackData.artists?.map(a => a.name).join(', ') || 'Unknown',
+        thumbnail: trackData.album?.images?.[0]?.url || null,
+        download_url: convertReq.data.url,
+        bitrate: '320kbps'
+      }
+      
+      cache.set(spotifyUrl, { data: result, expire: Date.now() + CACHE_TTL })
+      return result
+    } else {
+      throw new Error(convertReq.data.message || 'Error al procesar descarga')
+    }
+
+  } catch (error) {
+    throw new Error(error.response?.data?.message || error.message)
+  }
+}
+
+// ─── Descargar con GamePVZ (128kbps) ───
+async function gamepvzDownload(url) {
   if (cache.has(url)) {
     const cached = cache.get(url)
     if (Date.now() < cached.expire) return cached.data
@@ -35,12 +105,12 @@ async function spotifyDownload(url) {
     }
   )
 
-  if (data.code !== 200) throw new Error(data.message || 'failed to download')
+  if (data.code !== 200) throw new Error(data.message || 'Error al descargar')
 
   const b64 = new URLSearchParams(data.originalVideoUrl.split('?')[1]).get('url')
   const directUrl = Buffer.from(b64, 'base64').toString('utf8')
 
-  const result = { download: directUrl }
+  const result = { download: directUrl, bitrate: '128kbps' }
   cache.set(url, { data: result, expire: Date.now() + CACHE_TTL })
   return result
 }
@@ -64,14 +134,18 @@ async function uploadToNexus(directUrl, baseUrl) {
 
 module.exports = function (app) {
 
+  // ─── Endpoint con selector de calidad ───
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      const { q, limit = '1' } = req.query
+      const { q, limit = '1', quality = '320' } = req.query
 
       const baseUrl = `https://school-anime.onrender.com`
 
       if (!q)
         return res.status(400).json({ status: false, message: '❀ Falta el parámetro ?q=' })
+
+      if (!['128', '320'].includes(quality))
+        return res.status(400).json({ status: false, message: '❀ Calidad inválida. Usa 128 o 320' })
 
       const { data } = await axios.get('https://api.delirius.store/search/spotify', {
         params: { q, limit: parseInt(limit) },
@@ -86,11 +160,20 @@ module.exports = function (app) {
           let download = null
           let dl = null
           let size = null
+          let bitrate = quality === '320' ? '320kbps' : '128kbps'
 
           try {
             if (track.url) {
-              const dlData = await spotifyDownload(track.url)
-              download = dlData.download || null
+              let dlData = null
+
+              // Seleccionar descargador según calidad
+              if (quality === '320') {
+                dlData = await spotmateDownload(track.url)
+                download = dlData.download_url || null
+              } else {
+                dlData = await gamepvzDownload(track.url)
+                download = dlData.download || null
+              }
 
               if (download) {
                 const nexus = await uploadToNexus(download, baseUrl)
@@ -98,7 +181,9 @@ module.exports = function (app) {
                 size = nexus.size
               }
             }
-          } catch {}
+          } catch (e) {
+            console.error(`Error descargando ${track.title}:`, e.message)
+          }
 
           return {
             id: track.id || null,
@@ -106,7 +191,7 @@ module.exports = function (app) {
             artist: track.artist || null,
             album: track.album || null,
             duration: formatDuration(track.duration),
-            bitrate: '128kbps',
+            bitrate: bitrate,
             popularity: track.popularity || null,
             publish: track.publish || null,
             url: track.url || null,
@@ -120,6 +205,7 @@ module.exports = function (app) {
       return res.json({
         status: true,
         query: q,
+        quality: quality,
         total: shadow.length,
         shadow,
       })
