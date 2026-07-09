@@ -34,7 +34,7 @@ module.exports = function (app) {
       const form = new FormData()
       form.append("image", new Blob([buf], { type: mimeFromUrl(imageUrl) }), filename)
       form.append("text", prompt)
-      form.append("image_generator_version", "standard")
+      form.append("image_generator_version", "Standard")
 
       try {
         const res = await fetch("https://api.deepai.org/api/image-editor", {
