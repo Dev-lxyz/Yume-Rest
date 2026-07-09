@@ -1,261 +1,98 @@
 module.exports = function (app) {
-  const axios = require("axios");
-  const BASE = "https://downr.org";
-  const ANALYTICS = `${BASE}/.netlify/functions/analytics`;
-  const DOWNLOAD = `${BASE}/.netlify/functions/download`;
-  const NYT = `${BASE}/.netlify/functions/nyt`;
-  const UA = "Mozilla/5.0 (Linux; Android 15; SM-F958 Build/AP3A.240905.015) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.86 Mobile Safari/537.36";
-  function parseCookie(setCookie = []) {
-    return setCookie
-      .map(v => v.split(";")[0])
-      .join("; ");
-  }
+  const axios = require('axios');
+  const { tmpdir } = require('os');
+  const { join } = require('path');
+  const { promises: fs } = require('fs');
 
-  function parseData(data) {
-    if (typeof data !== "string") {
-      return data;
-    }
-
-    const text = data.trim();
-
+  async function ddownr(url, format = '1080') {
     try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
-  }
-
-  function isOk(status, data) {
-    const isObject =
-      data && typeof data === "object";
-
-    if (status < 200 || status >= 300) {
-      return false;
-    }
-
-    if (data === null || data === undefined) {
-      return false;
-    }
-
-    if (data === "") {
-      return false;
-    }
-
-    if (data === "error") {
-      return false;
-    }
-
-    if (data === "failed") {
-      return false;
-    }
-
-    if (data === "user_retry_required") {
-      return false;
-    }
-
-    if (isObject && data.error === true) {
-      return false;
-    }
-
-    if (isObject && data.status === false) {
-      return false;
-    }
-
-    if (isObject && data.success === false) {
-      return false;
-    }
-
-    return true;
-  }
-
-  function getError(data, status) {
-    if (typeof data === "string") {
-      return data || `HTTP ${status}`;
-    }
-
-    if (data && typeof data === "object") {
-      return (
-        data.message ||
-        data.error ||
-        data.status ||
-        data.reason ||
-        `HTTP ${status}`
-      );
-    }
-
-    return `HTTP ${status}`;
-  }
-
-  async function getCookie() {
-    const res = await axios.get(
-      ANALYTICS,
-      {
-        timeout: 30000,
-        validateStatus: () => true,
-        responseType: "text",
-        transformResponse: [v => v],
+      const downloadResponse = await axios({
+        method: 'GET',
+        url: 'https://p.savenow.to/ajax/download.php',
+        params: {
+          copyright: '0',
+          format: format,
+          url: url,
+          api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
+        },
         headers: {
-          accept: "*/*",
-          referer: `${BASE}/`,
-          "user-agent": UA
+          'User-Agent': 'Mozilla/5.0',
+          'Accept': '*/*',
+          'Referer': 'https://ddownr.com/',
+          'Origin': 'https://ddownr.com'
         }
-      }
-    );
+      });
 
-    return parseCookie(
-      res.headers["set-cookie"] || []
-    );
-  }
+      const downloadId = downloadResponse.data.id || downloadResponse.data.download_id;
+      const videoInfo = downloadResponse.data.info;
 
-  async function postEndpoint(
-    endpoint,
-    url,
-    cookie = ""
-  ) {
-    const res = await axios.post(
-      endpoint,
-      { url },
-      {
-        timeout: 120000,
-        validateStatus: () => true,
-        responseType: "text",
-        transformResponse: [v => v],
-        headers: {
-          accept: "*/*",
-          "accept-encoding":
-            "gzip, deflate, br",
-          "accept-language":
-            "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-          "content-type":
-            "application/json",
-          cookie,
-          origin: BASE,
-          referer: `${BASE}/`,
-          "sec-ch-ua":
-            '"Chromium";v="137", "Not/A)Brand";v="24"',
-          "sec-ch-ua-mobile": "?1",
-          "sec-ch-ua-platform":
-            '"Android"',
-          "sec-fetch-dest": "empty",
-          "sec-fetch-mode": "cors",
-          "sec-fetch-site":
-            "same-origin",
-          "user-agent": UA
+      if (!downloadId) throw new Error('No download ID received');
+
+      let attempts = 0;
+      const maxAttempts = 30;
+      const pollInterval = 2000;
+
+      while (attempts < maxAttempts) {
+        await new Promise(resolve => setTimeout(resolve, pollInterval));
+
+        const progressResponse = await axios({
+          method: 'GET',
+          url: `https://p.savenow.to/api/progress`,
+          params: { id: downloadId },
+          headers: downloadResponse.config.headers
+        });
+
+        const data = progressResponse.data;
+
+        if (data.success || data.download_url || data.status === 'finished') {
+          return {
+            title: videoInfo?.title || 'Unknown',
+            thumbnail: videoInfo?.image || '',
+            download_url: data.download_url,
+            alternative_urls: data.alternative_download_urls || []
+          };
         }
-      }
-    );
 
-    return {
-      endpoint,
-      status: res.status,
-      data: parseData(res.data)
-    };
-  }
+        if (data.error || data.status === 'error') {
+          throw new Error(data.error || 'Failed to process');
+        }
 
-  async function tryDownload(url) {
-    let cookie = await getCookie();
-
-    let result = await postEndpoint(
-      DOWNLOAD,
-      url,
-      cookie
-    );
-
-    if (isOk(result.status, result.data)) {
-      return result;
-    }
-
-    cookie = await getCookie();
-
-    result = await postEndpoint(
-      DOWNLOAD,
-      url,
-      cookie
-    );
-
-    if (isOk(result.status, result.data)) {
-      return result;
-    }
-
-    result = await postEndpoint(
-      NYT,
-      url,
-      cookie
-    );
-
-    return result;
-  }
-
-  async function downr(url) {
-    try {
-      if (
-        !url ||
-        !/^https?:\/\//i.test(url)
-      ) {
-        throw new Error("Invalid url.");
+        attempts++;
       }
 
-      const result =
-        await tryDownload(url);
+      throw new Error('Timeout: operation took too long');
 
-      const ok = isOk(
-        result.status,
-        result.data
-      );
-
-      return {
-        source: url,
-        data: ok
-          ? result.data
-          : null,
-        
-        error: ok
-          ? null
-          : getError(
-              result.data,
-              result.status
-            )
-      };
-
-    } catch (err) {
-      return {
-        data: null,
-        error: err.message
-      };
+    } catch (error) {
+      throw error;
     }
   }
 
-  app.get("/download/aio/v2", async (req, res) => {
+  app.get('/download/aio', async (req, res) => {
     try {
-      const { url } = req.query;
+      const { url, format = '1080' } = req.query;
 
       if (!url) {
         return res.status(400).json({
           status: false,
-          error:
-            "Falta el parámetro ?url="
+          error: "Falta parámetro 'url'"
         });
       }
 
-      const result = await downr(url);
+      const result = await ddownr(url, format);
 
       res.json({
         status: true,
-        result
+        title: result.title,
+        thumbnail: result.thumbnail,
+        download_url: result.download_url,
+        alternative_urls: result.alternative_urls
       });
 
     } catch (err) {
-      console.error(
-        "[DOWNR]",
-        err.response?.data ||
-          err.message
-      );
-
+      console.error('[AIO-DOWNLOAD]', err.message);
       res.status(500).json({
         status: false,
-        error:
-          err.message ||
-          "Error al descargar"
+        error: err.message
       });
     }
   });
