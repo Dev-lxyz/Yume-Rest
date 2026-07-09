@@ -70,14 +70,14 @@ module.exports = function (app) {
         })
       }
 
-      // Validar que sea URL de YouTube
+      /* Validar que sea URL de YouTube
       if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
         return res.json({ 
           status: false, 
           error: 'URL debe ser de YouTube' 
         })
       }
-
+*/
       const result = await SnapAny.download(url, locale)
 
       // Formatear respuesta
