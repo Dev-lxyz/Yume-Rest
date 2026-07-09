@@ -2,7 +2,7 @@ module.exports = function (app) {
 
   const crypto = require("crypto")
 
-  const AGENT = "Mozilla/5.0 (Linux; Android 8.0; Pixel 2 Build/OPD3.170816.012) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36"
+  const AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
   const SALT = "hackers_become_a_little_stinkier_every_time_they_hack"
 
   const md5 = s => crypto.createHash("md5").update(s).digest("hex")
@@ -26,26 +26,38 @@ module.exports = function (app) {
     const imgRes = await fetch(imageUrl)
     if (!imgRes.ok) throw new Error(`No se pudo descargar la imagen (status ${imgRes.status})`)
     const buf = Buffer.from(await imgRes.arrayBuffer())
-
     const filename = (imageUrl.split("/").pop() || "image.jpg").split("?")[0]
+    const mime = mimeFromUrl(imageUrl)
+
+    // Obtener cookies reales de deepai.org primero
+    const sessionRes = await fetch("https://deepai.org/machine-learning-model/image-editor", {
+      headers: {
+        "user-agent": AGENT,
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "accept-language": "en-US,en;q=0.9",
+      }
+    })
+    const cookies = sessionRes.headers.getSetCookie?.()?.map(c => c.split(";")[0]).join("; ") || ""
 
     let last = "request failed"
     for (let i = 0; i < 6; i++) {
       const form = new FormData()
-      form.append("image", new Blob([buf], { type: mimeFromUrl(imageUrl) }), filename)
+      form.append("image", new Blob([buf], { type: mime }), filename)
       form.append("text", prompt)
-      form.append("image_generator_version", "Standard")
+      form.append("image_generator_version", "standard")
 
       try {
         const res = await fetch("https://api.deepai.org/api/image-editor", {
           method: "POST",
           headers: {
-            accept: "*/*",
-            origin: "https://deepai.org",
-            referer: "https://deepai.org/",
+            "accept": "*/*",
+            "accept-language": "en-US,en;q=0.9",
+            "origin": "https://deepai.org",
+            "referer": "https://deepai.org/machine-learning-model/image-editor",
             "user-agent": AGENT,
             "api-key": genKEY(),
-            "x-forwarded-for": generateRandomIP()
+            "x-forwarded-for": generateRandomIP(),
+            ...(cookies ? { "cookie": cookies } : {})
           },
           body: form
         })
@@ -53,13 +65,16 @@ module.exports = function (app) {
         const json = await res.json().catch(() => null)
 
         if (json?.output_url) {
-          return { success: true, output_url: json.output_url, id: json.id }
+          return { output_url: json.output_url, id: json.id || null }
         }
 
-        last = json?.status || `http ${res.status}`
+        last = json?.status || json?.err || `http ${res.status}`
       } catch (e) {
         last = e.message
       }
+
+      // Esperar un poco entre intentos
+      await new Promise(r => setTimeout(r, 1000 * (i + 1)))
     }
 
     throw new Error(last)
@@ -69,25 +84,14 @@ module.exports = function (app) {
     try {
       const { img, prompt } = req.query
 
-      if (!img || !prompt) {
-        return res.json({
-          status: false,
-          error: "Faltan parametros ?img= y ?prompt="
-        })
-      }
+      if (!img || !prompt)
+        return res.json({ status: false, error: "Faltan parametros ?img= y ?prompt=" })
 
       const result = await editImage(img, prompt)
-
-      res.json({
-        status: true,
-        data: result
-      })
+      res.json({ status: true, ...result })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      res.json({ status: false, error: err.message })
     }
   })
 
