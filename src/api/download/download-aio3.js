@@ -66,18 +66,10 @@ module.exports = function (app) {
       if (!url) {
         return res.json({ 
           status: false, 
-          error: 'Falta parámetro ?url=' 
+          error: '🍡 Falta parámetro ?url=' 
         })
       }
 
-      /* Validar que sea URL de YouTube
-      if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
-        return res.json({ 
-          status: false, 
-          error: 'URL debe ser de YouTube' 
-        })
-      }
-*/
       const result = await SnapAny.download(url, locale)
 
       // Formatear respuesta
@@ -124,14 +116,6 @@ module.exports = function (app) {
           error: 'Falta parámetro url en body' 
         })
       }
-/*
-      if (!url.includes('youtube.com') && !url.includes('youtu.be')) {
-        return res.json({ 
-          status: false, 
-          error: 'URL debe ser de YouTube' 
-        })
-      }
-*/
       const result = await SnapAny.download(url, locale)
 
       const formatted = {
