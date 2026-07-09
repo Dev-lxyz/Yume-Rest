@@ -3,6 +3,22 @@ const axios = require('axios')
 const cache = new Map()
 const CACHE_TTL = 1000 * 60 * 5
 
+function formatDuration(seconds) {
+  if (!seconds || isNaN(seconds)) return null
+  
+  const totalSeconds = Math.floor(seconds)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const secs = totalSeconds % 60
+  
+  const parts = []
+  if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hora' : 'horas'}`)
+  if (minutes > 0) parts.push(`${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}`)
+  if (secs > 0 || parts.length === 0) parts.push(`${secs} ${secs === 1 ? 'segundo' : 'segundos'}`)
+  
+  return parts.join(', ')
+}
+
 async function spotifyDownload(url) {
   if (cache.has(url)) {
     const cached = cache.get(url)
@@ -29,7 +45,6 @@ async function spotifyDownload(url) {
   return result
 }
 
-// ─── Fix: recibe baseUrl como parámetro ──────────────────────
 async function uploadToNexus(directUrl, baseUrl) {
   const { data } = await axios.get(`${baseUrl}/api/files`, {
     params: { url: directUrl },
@@ -53,7 +68,6 @@ module.exports = function (app) {
     try {
       const { q, limit = '1' } = req.query
 
-      // ─── baseUrl disponible aquí dentro ──────────────────
       const baseUrl = `https://school-anime.onrender.com`
 
       if (!q)
@@ -79,7 +93,6 @@ module.exports = function (app) {
               download = dlData.download || null
 
               if (download) {
-                // ─── Pasar baseUrl aquí ───────────────────
                 const nexus = await uploadToNexus(download, baseUrl)
                 dl = nexus.dl
                 size = nexus.size
@@ -92,7 +105,7 @@ module.exports = function (app) {
             title: track.title || null,
             artist: track.artist || null,
             album: track.album || null,
-            duration: track.duration || null,
+            duration: formatDuration(track.duration),
             bitrate: '128kbps',
             popularity: track.popularity || null,
             publish: track.publish || null,
