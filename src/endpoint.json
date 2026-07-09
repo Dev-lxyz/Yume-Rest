@@ -3257,7 +3257,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query..."
+            "q": "Enter query...",
+            "quality": "Enter bitrate : 128, 320"
           }
         },
         {
