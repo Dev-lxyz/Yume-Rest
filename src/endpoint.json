@@ -3251,13 +3251,23 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆",
+          "desc": "Downloader from spotify.",
+          "path": "/api/play/spotify",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter query..."
+          }
+        },
+        {
           "name": "𝗦𝗼𝘂𝗻𝗱𝗰𝗹𝗼𝘂𝗱 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from SoundCloud.",
           "path": "/api/play/soundcloud",
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter q..."
+            "q": "Enter query..."
           }
         },
         {
@@ -3267,7 +3277,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter q...",
+            "q": "Enter query...",
             "format": "Enter Format : mp3, mp4, all"
           }
         },
@@ -3278,7 +3288,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter q...",
+            "q": "Enter query...",
             "format": "Enter Format : mp3, flac"
           }
         },
