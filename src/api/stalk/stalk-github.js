@@ -8,7 +8,7 @@ module.exports = function (app) {
     if (!user) {
       return res.status(400).json({
         status: false,
-        error: "Query 'user' es requerida"
+        message: "Query 'user' es requerida"
       })
     }
 
@@ -60,7 +60,7 @@ module.exports = function (app) {
     } catch (err) {
       res.status(404).json({
         status: false,
-        error: "Usuario no encontrado"
+        message: "Usuario no encontrado"
       })
     }
   })

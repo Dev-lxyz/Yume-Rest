@@ -81,7 +81,7 @@ module.exports = function (app) {
       if (!pp || !nama || !tentang || !telepon) {
         return res.json({
           status: false,
-          error: 'Faltan parametros: ?pp=&nama=&tentang=&telepon='
+          message: 'Faltan parametros: ?pp=&nama=&tentang=&telepon='
         })
       }
 
@@ -97,7 +97,7 @@ module.exports = function (app) {
       res.send(buffer)
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

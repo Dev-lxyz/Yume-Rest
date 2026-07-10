@@ -10,7 +10,7 @@ module.exports = function (app) {
       if (!q) {
         return res.status(400).json({
           status: false,
-          error: 'Falta parámetro q'
+          message: 'Falta parámetro q'
         })
       }
 
@@ -93,7 +93,7 @@ module.exports = function (app) {
       console.error('[MANGADEX]', e.response?.data || e.message)
       res.status(500).json({
         status: false,
-        error: e.response?.data || e.message
+        message: e.response?.data || e.message
       })
     }
   })

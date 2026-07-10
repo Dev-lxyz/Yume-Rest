@@ -15,7 +15,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: 'Falta "url"'
+          message: 'Falta "url"'
         })
       }
 
@@ -23,7 +23,7 @@ module.exports = function (app) {
       if (!pack) {
         return res.status(400).json({
           status: false,
-          error: 'URL inválida'
+          message: 'URL inválida'
         })
       }
       const { data } = await axios.get(
@@ -67,7 +67,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })

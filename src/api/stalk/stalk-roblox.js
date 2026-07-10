@@ -76,7 +76,7 @@ module.exports = function(app) {
       if (!user) {
         return res.json({
           status: false,
-          error: "Falta ?user="
+          message: "Falta ?user="
         });
       }
 
@@ -85,7 +85,7 @@ module.exports = function(app) {
       if (result.error) {
         return res.json({
           status: false,
-          error: result.error
+          message: result.error
         });
       }
 
@@ -97,7 +97,7 @@ module.exports = function(app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       });
     }
   });

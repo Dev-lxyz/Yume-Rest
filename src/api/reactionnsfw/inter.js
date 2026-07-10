@@ -8,7 +8,7 @@ function makeHandler(category) {
       if (!Array.isArray(data) || data.length === 0) {
         return res.status(500).json({
           status: false,
-          error: "JSON vacío o inválido"
+          message: "JSON vacío o inválido"
         });
       }
 
@@ -23,7 +23,7 @@ function makeHandler(category) {
     } catch (err) {
       res.status(500).json({
         status: false,
-        error: "Error al obtener reacción",
+        message: "Error al obtener reacción",
         detail: err.message
       });
     }

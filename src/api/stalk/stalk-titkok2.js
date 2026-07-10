@@ -107,7 +107,7 @@ module.exports = function (app) {
       if (!user) {
         return res.json({
           status: false,
-          error: 'Falta parámetro ?user='
+          message: 'Falta parámetro ?user='
         })
       }
 
@@ -121,7 +121,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        messager: e.message
       })
     }
   })

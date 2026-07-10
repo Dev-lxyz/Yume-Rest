@@ -17,7 +17,7 @@ module.exports = function (app) {
     if (!user) {
       return res.status(400).json({
         status: false,
-        error: "Falta parámetro: user"
+        message: "Falta parámetro: user"
       })
     }
 
@@ -42,7 +42,7 @@ module.exports = function (app) {
       if (!profile) {
         return res.status(404).json({
           status: false,
-          error: "Usuario no encontrado"
+          message: "Usuario no encontrado"
         })
       }
 
@@ -73,7 +73,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: "TokViewer falló",
+        message: "TokViewer falló",
         details: e.message
       })
     }

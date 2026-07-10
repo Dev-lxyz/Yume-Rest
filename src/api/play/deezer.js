@@ -240,7 +240,7 @@ module.exports = function (app) {
       if (!q) {
         return res.json({
           status: false,
-          error:
+          message:
             'Falta parametro ?q='
         })
       }
@@ -260,7 +260,7 @@ module.exports = function (app) {
 
       res.json({
         status: false,
-        error:
+        message:
           err.message
       })
 
