@@ -5,7 +5,7 @@ module.exports = function (app) {
   app.get('/download/twitter', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.json({ status: false, error: '🍡 Falta parametro ?url=' })
+      if (!url) return res.json({ status: false, message: '🍡 Falta parametro ?url=' })
 
       const data = await twitterInfo(url)
 
@@ -56,7 +56,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

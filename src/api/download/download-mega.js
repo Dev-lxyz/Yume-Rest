@@ -95,7 +95,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: "Falta parámetro ?url="
+          message: "Falta parámetro ?url="
         });
       }
 
@@ -106,7 +106,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       });
     }
   });

@@ -74,7 +74,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: "Falta parámetro 'url'"
+          message: "Falta parámetro 'url'"
         });
       }
 
@@ -92,7 +92,7 @@ module.exports = function (app) {
       console.error('[AIO-DOWNLOAD]', err.message);
       res.status(500).json({
         status: false,
-        error: err.message
+        message: err.message
       });
     }
   });

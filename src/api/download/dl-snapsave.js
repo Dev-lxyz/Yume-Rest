@@ -191,7 +191,7 @@ module.exports = function (app) {
       if(!url)
         return res.json({
           status:false,
-          error:"Falta ?url="
+          message:"Falta ?url="
         })
 
 
@@ -199,7 +199,7 @@ module.exports = function (app) {
       if(!["instagram","facebook"].includes(type))
         return res.json({
           status:false,
-          error:"type solo acepta instagram o facebook"
+          message:"type solo acepta instagram o facebook"
         })
 
 
@@ -214,7 +214,7 @@ module.exports = function (app) {
 
       res.json({
         status:false,
-        error:e.message
+        message:e.message
       })
 
     }

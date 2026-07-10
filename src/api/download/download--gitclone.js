@@ -15,7 +15,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: "Falta parámetro: url"
+          message: "Falta parámetro: url"
         })
       }
 
@@ -46,7 +46,7 @@ module.exports = function (app) {
         if (!data.items || !data.items.length) {
           return res.json({
             status: false,
-            error: "No se encontraron repositorios"
+            message: "No se encontraron repositorios"
           })
         }
 
@@ -148,7 +148,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.response?.data?.message || e.message
+        message: e.response?.data?.message || e.message
       })
     }
   })

@@ -55,16 +55,16 @@ module.exports = function (app) {
       const { url } = req.query
 
       if (!url)
-        return res.json({ status: false, error: 'Falta parametro ?url=', example: "/download/capcut?url=https://www.capcut.com/tv2/ZSmekgy5T/" })
+        return res.json({ status: false, message: 'Falta parametro ?url=', example: "/download/capcut?url=https://www.capcut.com/tv2/ZSmekgy5T/" })
 
       if (!url.includes('capcut.com'))
-        return res.json({ status: false, error: 'URL debe ser de CapCut' })
+        return res.json({ status: false, message: 'URL debe ser de CapCut' })
 
       const result = await capcutDl(url)
       res.json({ status: true, ...result })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

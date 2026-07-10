@@ -51,7 +51,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: 'Falta el parámetro url'
+          message: 'Falta el parámetro url'
         })
       }
 
@@ -73,7 +73,7 @@ module.exports = function (app) {
       if (!transcoding) {
         return res.status(404).json({
           status: false,
-          error: 'No se encontró audio descargable'
+          message: 'No se encontró audio descargable'
         })
       }
 
@@ -101,7 +101,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.response?.data || e.message
+        message: e.response?.data || e.message
       })
     }
   })

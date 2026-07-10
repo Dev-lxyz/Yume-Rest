@@ -145,7 +145,7 @@ module.exports = function (app) {
         return res.status(400).json({
           status: false,
           data: null,
-          error: "Missing parameter 'url'"
+          message: "Falta el paramtero 'url'"
         });
 
       if (!/^https?:\/\/(www\.)?mediafire\.com\//i.test(url))
@@ -166,7 +166,7 @@ module.exports = function (app) {
       res.status(500).json({
         status: false,
         data: null,
-        error: err.message
+        message: err.message
       });
     }
   });

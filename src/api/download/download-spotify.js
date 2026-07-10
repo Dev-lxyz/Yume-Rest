@@ -69,7 +69,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: 'falta parametro ?url='
+          message: 'falta parametro ?url='
         })
       }
 
@@ -85,7 +85,7 @@ module.exports = function (app) {
 
       res.json({
         status: false,
-        error:
+        message:
           err.response?.data ||
           err.message
       })

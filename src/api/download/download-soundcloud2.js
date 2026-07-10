@@ -9,7 +9,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta url'
+          message: 'Falta url'
         })
       }
 
@@ -115,7 +115,7 @@ module.exports = function (app) {
     } catch (e) {
       res.json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })

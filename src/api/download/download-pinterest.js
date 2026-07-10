@@ -91,14 +91,14 @@ module.exports = function (app) {
       const { url } = req.query
 
       if (!url) {
-        return res.json({ status: false, error: "Falta parametro ?url=" })
+        return res.json({ status: false, message: "Falta parametro ?url=" })
       }
 
       const result = await pinterest(url)
       res.json(result)
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

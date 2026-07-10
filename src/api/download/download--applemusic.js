@@ -154,7 +154,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: 'url requerida'
+          message: 'url requerida'
         })
       }
 
@@ -163,7 +163,7 @@ module.exports = function (app) {
       if (!QUALITIES[q]) {
         return res.status(400).json({
           status: false,
-          error: 'calidad inválida'
+          message: 'calidad inválida'
         })
       }
 
@@ -173,7 +173,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: 'internal error'
+        message: 'internal error'
       })
     }
   })

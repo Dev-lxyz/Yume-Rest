@@ -42,7 +42,7 @@ module.exports = function (app) {
         result: result,
       });
     } catch (error) {
-      res.json({ status: false, error: error.message });
+      res.json({ status: false, message: error.message });
     }
   });
 };

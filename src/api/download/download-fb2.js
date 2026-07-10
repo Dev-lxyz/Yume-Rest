@@ -1,6 +1,3 @@
-
-// IA actuliza el endpoint si funciona pero quiero que devuelva más información del vídeo como Author titlte duración todo lo que permita la página xd solo eso si funca Pero quiero esl xd
-
 const axios = require("axios")
 const qs = require("qs")
 const cheerio = require("cheerio")
@@ -102,7 +99,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: "URL requerida"
+          message: "URL requerida"
         })
       }
 
@@ -117,7 +114,7 @@ module.exports = function (app) {
       console.error("[FACEBOOK GET ERROR]", err.message)
       return res.status(500).json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })
@@ -129,7 +126,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: "URL requerida"
+          message: "URL requerida"
         })
       }
 
@@ -144,7 +141,7 @@ module.exports = function (app) {
       console.error("[FACEBOOK POST ERROR]", err.message)
       return res.status(500).json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

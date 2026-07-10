@@ -147,12 +147,12 @@ module.exports = function (app) {
     try {
       const { url } = req.query
       if (!url) {
-        return res.json({ status: false, error: 'Falta parametro ?url=' })
+        return res.json({ status: false, message: 'Falta parametro ?url=' })
       }
 
       const target = await getReel(url)
       if (!target) {
-        return res.json({ status: false, error: 'No se pudo obtener el reel' })
+        return res.json({ status: false, message: 'No se pudo obtener el reel' })
       }
 
       let sizeMB     = null
@@ -190,7 +190,7 @@ module.exports = function (app) {
       })
 
     } catch (e) {
-      return res.json({ status: false, error: e.message })
+      return res.json({ status: false, message: e.message })
     }
   })
 }

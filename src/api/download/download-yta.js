@@ -80,14 +80,14 @@ module.exports = function (app) {
       const { url, format = 'mp3' } = req.query
 
       if (!url)
-        return res.json({ status: false, error: 'Falta parametro ?url=' })
+        return res.json({ status: false, message: 'Falta parametro ?url=' })
 
       if (!['mp3', 'mp4'].includes(format))
         return res.json({ status: false, error: 'Formato inválido, usa mp3 o mp4' })
 
       const vid = extractId(url)
       if (!vid)
-        return res.json({ status: false, error: 'URL de YouTube inválida' })
+        return res.json({ status: false, message: 'URL de YouTube inválida' })
 
       const result = await process(vid, format)
 
@@ -101,7 +101,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

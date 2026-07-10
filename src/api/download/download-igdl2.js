@@ -284,11 +284,11 @@ module.exports = function (app) {
   app.get('/download/igdl/v2', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.json({ status: false, error: 'Falta parametro ?url=' })
-      if (!url.includes('instagram.com')) return res.json({ status: false, error: 'URL debe ser de Instagram' })
+      if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
+      if (!url.includes('instagram.com')) return res.json({ status: false, message: 'URL debe ser de Instagram' })
 
       const shortcode = extractShortcode(url)
-      if (!shortcode) return res.json({ status: false, error: 'No se pudo extraer el shortcode' })
+      if (!shortcode) return res.json({ status: false, message: 'No se pudo extraer el shortcode' })
 
       const ua = 'Mozilla/5.0 (Linux; Android 15; 25028RN03A) AppleWebKit/537.36'
       const jar = createCookieJar()
@@ -330,8 +330,8 @@ module.exports = function (app) {
   app.get('/download/igdl/v2/slide', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.json({ status: false, error: 'Falta parametro ?url=' })
-      if (!url.includes('instagram.com')) return res.json({ status: false, error: 'URL debe ser de Instagram' })
+      if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
+      if (!url.includes('instagram.com')) return res.json({ status: false, message: 'URL debe ser de Instagram' })
 
       const shortcode = extractShortcode(url)
       if (!shortcode) return res.json({ status: false, error: 'No se pudo extraer el shortcode' })
@@ -366,7 +366,7 @@ module.exports = function (app) {
       return res.json(buildSlidesResult(raw))
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 

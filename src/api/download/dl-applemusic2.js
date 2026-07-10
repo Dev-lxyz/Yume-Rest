@@ -64,7 +64,7 @@ module.exports = function(app) {
     if (!url) {
       return res.status(400).json({
         status: false,
-        error: 'Falta parámetro ?url='
+        message: 'Falta parámetro ?url='
       })
     }
 
@@ -72,7 +72,7 @@ module.exports = function(app) {
     if (!allowed.includes(quality)) {
       return res.status(400).json({
         status: false,
-        error: `Calidad inválida. Usa: ${allowed.join(', ')}`
+        message: `Calidad inválida. Usa: ${allowed.join(', ')}`
       })
     }
 
@@ -87,7 +87,7 @@ module.exports = function(app) {
     } catch (err) {
       res.status(500).json({
         status: false,
-        error: 'Error Apple Music',
+        message: 'Error Apple Music',
         detail: err.message
       })
     }

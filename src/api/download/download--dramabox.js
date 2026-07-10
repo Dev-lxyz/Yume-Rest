@@ -66,14 +66,14 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: 'Falta parámetro: url'
+          message: 'Falta parámetro: url'
         })
       }
 
       if (!/dramaboxdb\.com/i.test(url)) {
         return res.status(400).json({
           status: false,
-          error: 'URL no válida de Dramabox'
+          message: 'URL no válida de Dramabox'
         })
       }
 
@@ -88,7 +88,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })

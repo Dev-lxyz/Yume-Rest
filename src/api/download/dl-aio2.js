@@ -232,7 +232,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          error:
+          message:
             "Falta el parámetro ?url="
         });
       }
@@ -253,7 +253,7 @@ module.exports = function (app) {
 
       res.status(500).json({
         status: false,
-        error:
+        message:
           err.message ||
           "Error al descargar"
       });
