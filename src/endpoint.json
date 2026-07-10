@@ -1331,6 +1331,17 @@
       "status": true,
       "items": [
         {
+          "name": "𝗧𝗼𝗼𝗹𝘀 𝗢𝗰𝗿",
+          "desc": "Tools from ocr.",
+          "path": "/tools/ocr",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url...",
+            "lang": "Enter lang..."
+          }
+        },
+        {
           "name": "𝗩𝗶𝗱𝗲𝗼 𝗘𝗻𝗵𝗮𝗻𝗰𝗲𝗿",
           "desc": "Convierte videos a alta calidad 2k, 4k.",
           "path": "/tools/video-enhancer",
