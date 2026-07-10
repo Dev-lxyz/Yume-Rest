@@ -189,7 +189,7 @@ module.exports = function (app) {
       if (!image) {
         return res.status(400).json({
           status: false,
-          error: "Falta image"
+          message: "Falta el paramtero ?image= + ?prompt="
         });
       }
 

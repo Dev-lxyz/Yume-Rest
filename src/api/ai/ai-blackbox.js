@@ -236,7 +236,7 @@ module.exports = function (app) {
       if (!prompt) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?prompt='
+          message: 'Falta parametro ?prompt='
         })
       }
 
@@ -254,7 +254,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error:
+        message:
           err.response?.data ||
           err.message
       })

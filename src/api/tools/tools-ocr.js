@@ -52,7 +52,7 @@ module.exports = function (app) {
       if (!url)
         return res.status(400).json({
           status: false,
-          message: 'Falta ?url= (URL de la imagen)',
+          message: '🍡 Falta el paramtero ?url= (URL de la imagen)',
         })
 
       // Descargar imagen

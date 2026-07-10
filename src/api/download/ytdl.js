@@ -102,7 +102,7 @@ module.exports = function(app) {
   app.get('/download/ytdl', async (req, res) => {
     try {
       const { q, format = 'mp3', quality = null } = req.query;
-      if (!q) return res.status(400).json({ status: false, result: { error: 'Falta el parámetro q' } });
+      if (!q) return res.status(400).json({ status: false, result: { message: 'Falta el parámetro q' } });
 
       const video = await getVideoData(q);
       if (!video) return res.status(404).json({ status: false, result: { error: 'Video no encontrado' } });
@@ -123,7 +123,7 @@ module.exports = function(app) {
         }
       });
     } catch (err) {
-      res.status(500).json({ status: false, result: { error: err.message } });
+      res.status(500).json({ status: false, result: { message: err.message } });
     }
   });
 };

@@ -121,7 +121,7 @@ module.exports = function (app) {
       if (!q) {
         return res.json({
           status: false,
-          error: "Falta parametro ?q=",
+          message: "Falta parametro ?q=",
           models: MODELS
         })
       }
@@ -145,7 +145,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

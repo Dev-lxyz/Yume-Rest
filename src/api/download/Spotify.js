@@ -56,13 +56,13 @@ module.exports = function (app) {
     try {
       const { url } = req.query
       if (!url) {
-        return res.json({ status: false, error: "falta parametro ?url=" })
+        return res.json({ status: false, message: "falta parametro ?url=" })
       }
 
       const result = await spotifyDownload(url)
 
       if (!result.download) {
-        return res.json({ status: false, error: "no download url" })
+        return res.json({ status: false, message: "no download url" })
       }
 
       const file = await axios.get(result.download, {
@@ -93,7 +93,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.response?.data || err.message
+        message: err.response?.data || err.message
       })
     }
   })
@@ -110,7 +110,7 @@ module.exports = function (app) {
       if (!file) {
         return res.status(404).json({
           status: false,
-          error: "file not found"
+          message: "file not found"
         })
       }
 
@@ -118,7 +118,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })
