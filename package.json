@@ -24,13 +24,11 @@
     "systeminformation": "*",
     "node-fetch": "^2.6.7",
     "crypto-js": "^4.2.0",
-    
-    "puppeteer-core": "latest",
-
-
     "axios-cookiejar-support": "^5.0.0",
     "tough-cookie": "^4.1.3",
     "fast-xml-parser": "latest",    
+    "tesseract.js": "latest",
+    
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
