@@ -72,7 +72,7 @@ module.exports = function (app) {
       if (!img || !prompt) {
         return res.json({
           status: false,
-          error: "Faltan parametros ?img= y ?prompt="
+          message: "Faltan parametros ?img= y ?prompt="
         })
       }
 
@@ -86,7 +86,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

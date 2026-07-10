@@ -5,7 +5,7 @@ module.exports = function (app) {
     try {
       const { text } = req.query;
       if (!text) {
-        return res.status(400).json({ status: false, error: "Falta parámetro ?text=" });
+        return res.status(400).json({ status: false, message: "Falta parámetro ?text=" });
       }
 
       // Endpoint de Brat animado (video)
@@ -29,7 +29,7 @@ module.exports = function (app) {
       res.send(response.data);
 
     } catch (err) {
-      res.status(500).json({ status: false, error: err.message });
+      res.status(500).json({ status: false, message: err.message });
     }
   });
 };

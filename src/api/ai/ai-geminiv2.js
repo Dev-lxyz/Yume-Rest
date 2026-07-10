@@ -331,7 +331,7 @@ module.exports = function (app) {
       if (!input) {
         return res.status(400).json({
           status: false,
-          error: 'Falta parametro ?text='
+          message: 'Falta parametro ?text='
         })
       }
 
@@ -348,7 +348,7 @@ module.exports = function (app) {
     } catch (err) {
       res.status(500).json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

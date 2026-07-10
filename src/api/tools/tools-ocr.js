@@ -52,7 +52,8 @@ module.exports = function (app) {
       if (!url)
         return res.status(400).json({
           status: false,
-          message: '🍡 Falta el paramtero ?url= (URL de la imagen)',
+          message: '🍡 Falta el paramtero ?url= (URL de la imagen), &lang= (eng, spa, ind, por, fra, deu, jpn, chi_sim)',
+          example: '/tools/ocr?url=https://school.anime.xyz/dl/xxx.jpg&lang=ind+eng',
         })
 
       // Descargar imagen
