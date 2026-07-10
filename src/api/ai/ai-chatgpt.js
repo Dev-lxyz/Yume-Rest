@@ -1,5 +1,6 @@
 const crypto = require('crypto')
 const axios = require('axios')
+const { fetch, Headers } = require('undici')
 
 // ─── ChatGPT Class ────────────────────────────────────────────
 class ChatGPT {
@@ -9,7 +10,7 @@ class ChatGPT {
     this.oaiDid = cfg.did ?? crypto.randomUUID()
     this.screenWidth = cfg.screenWidth ?? 423
     this.screenHeight = cfg.screenHeight ?? 965
-    this.lang = cfg.lang ?? 'id-ID'
+    this.lang = cfg.lang ?? 'es-ES'
     this.buildNumber = cfg.buildNumber ?? 'prod-69a06c53754594935887d6c16b844885964a78fc'
     this.authToken = cfg.authToken ?? null
   }
@@ -210,7 +211,7 @@ class ChatGPT {
     return body
   }
 
-  async _parseSSE(stream) {
+  async _parseSSE(body) {
     const decoder = new TextDecoder()
     let buf = ''
     let fullText = ''
@@ -219,7 +220,7 @@ class ChatGPT {
     let convId = null
     let assistantMsgId = null
 
-    for await (const chunk of stream) {
+    for await (const chunk of body) {
       buf += decoder.decode(chunk, { stream: true })
       const lines = buf.split('\n')
       buf = lines.pop() ?? ''
@@ -272,16 +273,19 @@ class ChatGPT {
 
     const body = this._buildMessageBody(message, msgId, { conversationId, parentMsgId, webSearch })
 
+    // ─── undici fetch para el stream SSE ──────────────────────
     const res = await fetch(`${this.baseUrl}/backend-anon/f/conversation`, {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: this._headers({
-        'accept': 'text/event-stream',
-        'OAI-Language': this.lang,
-        'OpenAI-Sentinel-Chat-Requirements-Token': tokens.chatRequirementsToken,
-        'OpenAI-Sentinel-Turnstile-Token': tokens.turnstile,
-        'OpenAI-Sentinel-Proof-Token': tokens.pow,
-        'X-Conduit-Token': conduitToken,
+      headers: new Headers({
+        ...this._headers({
+          'accept': 'text/event-stream',
+          'OAI-Language': this.lang,
+          'OpenAI-Sentinel-Chat-Requirements-Token': tokens.chatRequirementsToken,
+          'OpenAI-Sentinel-Turnstile-Token': tokens.turnstile,
+          'OpenAI-Sentinel-Proof-Token': tokens.pow,
+          'X-Conduit-Token': conduitToken,
+        }),
       }),
     })
 
@@ -294,24 +298,17 @@ class ChatGPT {
   }
 }
 
-// ─── Instancia global ─────────────────────────────────────────
 const chatInstance = new ChatGPT({ lang: 'es-ES' })
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  // GET /ai/chatgpt2?text=hola&search=false&conversationId=xxx&parentMessageId=xxx
+  // GET /ai/chatgpt?text=hola&search=false&conversationId=xxx&parentMessageId=xxx
   app.get('/ai/chatgpt', async (req, res) => {
     try {
-      const {
-        text,
-        search = 'false',
-        conversationId,
-        parentMessageId,
-      } = req.query
+      const { text, search = 'false', conversationId, parentMessageId } = req.query
 
       if (!text)
-        return res.status(400).json({ status: false, message: 'Falta el paramtero ?text=' })
+        return res.status(400).json({ status: false, message: 'Falta ?text=' })
 
       const result = await chatInstance.send(text, {
         conversationId: conversationId || null,
