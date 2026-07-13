@@ -2,96 +2,75 @@ module.exports = function (app) {
 
   const axios = require('axios')
 
-  const cdn = () => Math.floor(Math.random() * 11) + 51
-
   const headers = {
-    accept: '*/*',
-    origin: 'https://ytshorts.savetube.me',
-    referer: 'https://ytshorts.savetube.me/',
-    'user-agent': 'Postify/1.0.0',
+    'authority': 'music.yt2api.com',
+    'accept': 'application/json',
+    'content-type': 'application/json',
+    'origin': 'https://freemp3music.org',
+    'referer': 'https://freemp3music.org/',
+    'user-agent': 'Postify/1.0.0'
   }
 
-  const audioQualities = { 1: '32', 2: '64', 3: '128', 4: '192' }
-  const videoQualities = { 1: '144', 2: '240', 3: '360', 4: '480', 5: '720', 6: '1080', 7: '1440', 8: '2160' }
+  const yt2api = {
+    async request(url, data) {
+      return axios.post(url, data, { headers, timeout: 30000 })
+    },
 
-  async function getInfo(url) {
-    const c = cdn()
-    const { data } = await axios.get(`https://cdn${c}.savetube.su/info?url=${encodeURIComponent(url)}`, {
-      headers: { ...headers, authority: `cdn${c}.savetube.su` },
-      timeout: 20000
-    })
-    return data // devuelvo todo para ver la estructura real
-  }
+    async search(query) {
+      const response = await this.request('https://backlol.yt2api.com/api/search', { term: query })
+      const { nextPageToken, results } = response.data
+      return {
+        nextPageToken,
+        results: results.map(({ videoId, title, thumbnail, publishedAt, duration, viewCount, shortViewCount, channelName, channelId }) => ({
+          videoId, title, thumbnail, publishedAt, duration, viewCount, shortViewCount, channelName, channelId
+        }))
+      }
+    },
 
-  async function download(key, type, quality) {
-    const c = cdn()
-    const { data } = await axios.get(`https://cdn${c}.savetube.su/download/${type}/${quality}/${key}`, {
-      headers,
-      timeout: 30000
-    })
-    return data
-  }
+    async extractor(format, videoUrl, quality) {
+      const response = await this.request('https://music.yt2api.com/api/json', { ftype: format, url: videoUrl })
+      const { extractor, videoId, title, lengthSeconds, tasks } = response.data
+      const validTask = tasks.find(task => task[quality.name] === quality.value)
+      if (!quality.value || !validTask) throw new Error(`${quality.name} ${quality.value} tidak tersedia`)
+      return { extractor, videoId, title, lengthSeconds, hash: validTask.hash }
+    },
 
-  async function savetube(url, type = 'audio', qualityKey = 3) {
-    const raw = await getInfo(url)
+    async get_task(hash) {
+      return this.request('https://music.yt2api.com/api/json', { hash }).then(r => r.data)
+    },
 
-    // intentar sacar la data de distintas estructuras posibles
-    const info = raw?.data || raw?.result || raw
+    async progress_task(taskId) {
+      return this.request('https://music.yt2api.com/api/json/task', { taskId }).then(r => r.data)
+    },
 
-    if (!info?.key) {
-      throw new Error(`Estructura inesperada del API. Raw: ${JSON.stringify(raw).slice(0, 500)}`)
-    }
+    async checkProgress(hash) {
+      let taskData = await this.get_task(hash)
+      let taskId = taskData.taskId
+      const maxAttempts = 60
 
-    const { key, duration, durationLabel, fromCache, id, thumbnail, title, titleSlug, url: videoUrl, thumbnail_formats } = info
+      for (let i = 0; i < maxAttempts; i++) {
+        await new Promise(r => setTimeout(r, 2000))
+        const progress = await this.progress_task(taskId)
 
-    const quality = type === 'audio' ? audioQualities[qualityKey] : videoQualities[qualityKey]
-    if (!quality) throw new Error('Quality invalida')
+        if (progress.status === 'finished') return progress
 
-    const dl = await download(key, type, quality)
+        if (progress.status === 'failed') {
+          const newTask = await this.get_task(hash)
+          taskId = newTask.taskId
+        }
+      }
 
-    // intentar sacar downloadUrl de distintas estructuras
-    const downloadUrl = dl?.data?.downloadUrl || dl?.downloadUrl || dl?.link || dl?.url || null
-
-    return {
-      title,
-      titleSlug,
-      id,
-      thumbnail,
-      thumbnail_formats,
-      duration,
-      durationLabel,
-      fromCache,
-      videoUrl,
-      type,
-      quality: quality + (type === 'audio' ? 'kbps' : 'p'),
-      download: downloadUrl
+      throw new Error('Timeout: la tarea no termino a tiempo')
     }
   }
 
-  app.get('/download/savetube2', async (req, res) => {
+  // Busqueda
+  app.get('/search/yt2api', async (req, res) => {
     try {
-      const { url, type, quality } = req.query
+      const { q } = req.query
+      if (!q) return res.json({ status: false, error: 'Falta parametro ?q=' })
 
-      if (!url) {
-        return res.json({
-          status: false,
-          error: 'Falta parametro ?url=',
-          qualities: { audio: audioQualities, video: videoQualities }
-        })
-      }
-
-      const t = (type || 'audio').toLowerCase()
-
-      if (!['audio', 'video'].includes(t)) {
-        return res.json({
-          status: false,
-          error: "Type invalido, usa 'audio' o 'video'"
-        })
-      }
-
-      const qKey = parseInt(quality) || 3
-      const result = await savetube(url, t, qKey)
-
+      const result = await yt2api.search(q)
       res.json({ status: true, data: result })
 
     } catch (err) {
@@ -99,22 +78,24 @@ module.exports = function (app) {
     }
   })
 
-  // endpoint debug: muestra el raw del API
-  app.get('/download/savetube2/debug', async (req, res) => {
+  // Descarga
+  app.get('/download/yt2api', async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) return res.json({ status: false, error: 'Falta ?url=' })
+      const { url, format, qualityName, qualityValue } = req.query
 
-      const raw = await getInfo(url)
-      res.json({ status: true, raw })
+      if (!url) return res.json({ status: false, error: 'Falta parametro ?url=' })
+
+      const fmt = format || 'mp3'
+      const quality = { name: qualityName || 'bitrate', value: qualityValue || '128' }
+
+      const extracted = await yt2api.extractor(fmt, url, quality)
+      const result = await yt2api.checkProgress(extracted.hash)
+
+      res.json({ status: true, data: result })
 
     } catch (err) {
       res.json({ status: false, error: err.message })
     }
-  })
-
-  app.get('/download/savetube/qualities', (req, res) => {
-    res.json({ status: true, data: { audio: audioQualities, video: videoQualities } })
   })
 
 }
