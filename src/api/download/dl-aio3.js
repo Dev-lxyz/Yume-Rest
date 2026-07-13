@@ -20,12 +20,12 @@ module.exports = function (app) {
       headers: { ...headers, authority: `cdn${c}.savetube.su` },
       timeout: 20000
     })
-    return data.data
+    return data // devuelvo todo para ver la estructura real
   }
 
   async function download(key, type, quality) {
     const c = cdn()
-    const { data } = await axios.get(`https://cdn${c}.savetube.su/download/${type}/${quality}/C5D58EF67A7584E4A29F6C35BBC4EB12`, {
+    const { data } = await axios.get(`https://cdn${c}.savetube.su/download/${type}/${quality}/${key}`, {
       headers,
       timeout: 30000
     })
@@ -33,13 +33,24 @@ module.exports = function (app) {
   }
 
   async function savetube(url, type = 'audio', qualityKey = 3) {
-    const info = await getInfo(url)
+    const raw = await getInfo(url)
+
+    // intentar sacar la data de distintas estructuras posibles
+    const info = raw?.data || raw?.result || raw
+
+    if (!info?.key) {
+      throw new Error(`Estructura inesperada del API. Raw: ${JSON.stringify(raw).slice(0, 500)}`)
+    }
+
     const { key, duration, durationLabel, fromCache, id, thumbnail, title, titleSlug, url: videoUrl, thumbnail_formats } = info
 
     const quality = type === 'audio' ? audioQualities[qualityKey] : videoQualities[qualityKey]
     if (!quality) throw new Error('Quality invalida')
 
     const dl = await download(key, type, quality)
+
+    // intentar sacar downloadUrl de distintas estructuras
+    const downloadUrl = dl?.data?.downloadUrl || dl?.downloadUrl || dl?.link || dl?.url || null
 
     return {
       title,
@@ -53,7 +64,7 @@ module.exports = function (app) {
       videoUrl,
       type,
       quality: quality + (type === 'audio' ? 'kbps' : 'p'),
-      download: dl.data.downloadUrl
+      download: downloadUrl
     }
   }
 
@@ -65,10 +76,7 @@ module.exports = function (app) {
         return res.json({
           status: false,
           error: 'Falta parametro ?url=',
-          qualities: {
-            audio: audioQualities,
-            video: videoQualities
-          }
+          qualities: { audio: audioQualities, video: videoQualities }
         })
       }
 
@@ -84,28 +92,29 @@ module.exports = function (app) {
       const qKey = parseInt(quality) || 3
       const result = await savetube(url, t, qKey)
 
-      res.json({
-        status: true,
-        data: result
-      })
+      res.json({ status: true, data: result })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      res.json({ status: false, error: err.message })
     }
   })
 
-  // calidades disponibles
+  // endpoint debug: muestra el raw del API
+  app.get('/download/savetube2/debug', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.json({ status: false, error: 'Falta ?url=' })
+
+      const raw = await getInfo(url)
+      res.json({ status: true, raw })
+
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
   app.get('/download/savetube/qualities', (req, res) => {
-    res.json({
-      status: true,
-      data: {
-        audio: audioQualities,
-        video: videoQualities
-      }
-    })
+    res.json({ status: true, data: { audio: audioQualities, video: videoQualities } })
   })
 
 }

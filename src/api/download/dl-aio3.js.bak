@@ -25,7 +25,7 @@ module.exports = function (app) {
 
   async function download(key, type, quality) {
     const c = cdn()
-    const { data } = await axios.get(`https://cdn${c}.savetube.su/download/${type}/${quality}/${key}`, {
+    const { data } = await axios.get(`https://cdn${c}.savetube.su/download/${type}/${quality}/C5D58EF67A7584E4A29F6C35BBC4EB12`, {
       headers,
       timeout: 30000
     })
