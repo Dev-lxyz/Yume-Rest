@@ -461,7 +461,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "text": "Enter question..."
+            "prompt": "Enter prompt...",
+            "chatId": "Enter chatId..."
           }
         },
         {

@@ -181,7 +181,7 @@ module.exports = function (app) {
       const { prompt, chatId, auth } = req.query
 
       if (!prompt)
-        return res.json({ status: false, error: 'Falta parametro ?prompt=' })
+        return res.json({ status: false, message: '🍡 Falta parametro ?prompt=' })
 
       // Parsear auth si viene como JSON string
       let parsedAuth = null
@@ -199,7 +199,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 
