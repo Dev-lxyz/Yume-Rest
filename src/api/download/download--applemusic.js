@@ -1,187 +1,129 @@
-module.exports = function (app) {
-  const axios = require('axios')
-  const { CookieJar } = require('tough-cookie')
-  const { wrapper } = require('axios-cookiejar-support')
 
-  const BASE = 'https://aaplmusicdownloader.com'
+const axios = require('axios');
 
-  const UA =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
-
-  const sessionCache = {
-    timestamp: 0,
-    jar: new CookieJar(),
-    client: null
+class AppleMusicDownloader {
+  constructor() {
+    this.baseUrl = "https://aaplmusicdownloader.com";
+    this.userAgent =
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Mobile Safari/537.36";
+    this.headers = {
+      authority: "aaplmusicdownloader.com",
+      accept: "application/json, text/javascript, */*; q=0.01",
+      "accept-language": "ms-MY,ms;q=0.9,en-US;q=0.8,en;q=0.7",
+      "sec-ch-ua": '"Not A(Brand";v="8", "Chromium";v="132"',
+      "sec-ch-ua-mobile": "?1",
+      "sec-ch-ua-platform": '"Android"',
+      "sec-fetch-dest": "empty",
+      "sec-fetch-mode": "cors",
+      "sec-fetch-site": "same-origin",
+      "user-agent": this.userAgent,
+      "x-requested-with": "XMLHttpRequest",
+    };
   }
 
-  function getClient() {
-    const now = Date.now()
-
-    if (sessionCache.client && now - sessionCache.timestamp < 300000) {
-      return sessionCache.client
-    }
-
-    sessionCache.jar = new CookieJar()
-
-    sessionCache.client = wrapper(
-      axios.create({
-        baseURL: BASE,
-        jar: sessionCache.jar,
-        withCredentials: true,
-        timeout: 10000,
-        headers: {
-          'user-agent': UA,
-          accept: 'application/json, text/javascript, */*; q=0.01',
-          referer: BASE + '/song.php'
-        }
-      })
-    )
-
-    sessionCache.timestamp = now
-
-    return sessionCache.client
+  async search(url) {
+    const response = await axios.get(`${this.baseUrl}/api/applesearch.php`, {
+      params: { url },
+      headers: {
+        ...this.headers,
+        referer: `${this.baseUrl}/`,
+      },
+    });
+    return response.data;
   }
 
-  async function warmup(client) {
-    try {
-      await client.get('/song.php')
-    } catch {}
+  async getSessionCookie() {
+    const response = await axios.get(this.baseUrl, {
+      headers: {
+        ...this.headers,
+        referer: `${this.baseUrl}/`,
+      },
+    });
+    const setCookie = response.headers["set-cookie"]?.[0];
+    if (!setCookie) throw new Error("No Set-Cookie header found");
+    const cookie = setCookie.split(";")[0];
+    return cookie;
   }
 
-  const QUALITIES = {
-    m4a: {
-      name: 'M4A 256kbps',
-      format: 'm4a',
-      bitrate: '256kbps'
-    },
-    mp3: {
-      name: 'MP3 320kbps',
-      format: 'mp3',
-      bitrate: '320kbps'
-    }
-  }
+  async download({
+    songName,
+    artistName,
+    url,
+    quality = "m4a",
+    zipDownload = false,
+  }) {
+    const cookie = await this.getSessionCookie();
+    const form = new URLSearchParams({
+      song_name: songName,
+      artist_name: artistName,
+      url,
+      token: "none",
+      zip_download: zipDownload.toString(),
+      quality,
+    });
 
-  async function getAppleMeta(url) {
-    try {
-      const id = url.match(/i=(\d+)/)?.[1]
-
-      if (!id) return null
-
-      const api = `https://itunes.apple.com/lookup?id=${id}`
-
-      const { data } = await axios.get(api)
-
-      const song = data.results?.[0]
-
-      if (!song) return null
-
-      return {
-        title: song.trackName,
-        artist: song.artistName,
-        album: song.collectionName,
-        duration: Math.floor(song.trackTimeMillis / 1000),
-        thumbnail: song.artworkUrl100?.replace('100x100', '600x600')
-      }
-    } catch {
-      return null
-    }
-  }
-
-  async function convertApple(url, quality = 'm4a') {
-    const client = getClient()
-
-    await warmup(client)
-
-    const payload = new URLSearchParams()
-
-    payload.set('url', url)
-    payload.set('song_name', '')
-    payload.set('artist_name', '')
-    payload.set('quality', quality)
-    payload.set('token', 'none')
-    payload.set('zip_download', 'false')
-
-    const { data } = await client.post(
-      '/api/composer/swd.php',
-      payload.toString(),
+    const response = await axios.post(
+      `${this.baseUrl}/api/composer/swd.php`,
+      form,
       {
         headers: {
-          'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'x-requested-with': 'XMLHttpRequest',
-          origin: BASE,
-          referer: BASE + '/song.php'
-        }
-      }
-    )
+          ...this.headers,
+          "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+          cookie: cookie,
+          origin: this.baseUrl,
+          referer: `${this.baseUrl}/song.php`,
+        },
+      },
+    );
 
-    if (!data?.dlink) {
-      return {
-        status: false,
-        error: 'No se pudo obtener descarga'
-      }
-    }
-
-    const meta = await getAppleMeta(url)
-
-    const durationSec = meta?.duration || 0
-    const min = Math.floor(durationSec / 60)
-    const sec = durationSec % 60
-
-    return {
-      status: true,
-      data: {
-        title: meta?.title || 'Unknown',
-        artist: meta?.artist || 'Unknown',
-        album: meta?.album || null,
-        duration: `${min}:${sec.toString().padStart(2, '0')}`,
-        duration_seconds: durationSec,
-        explicit: false,
-        thumbnail: meta?.thumbnail || null,
-        apple_url: url,
-        dl_url: data.dlink,
-        quality: {
-          id: quality,
-          ...QUALITIES[quality]
-        }
-      }
-    }
+    return response.data;
   }
+}
+
+module.exports = function (app) {
+  const downloader = new AppleMusicDownloader();
 
   app.get('/download/applemusic', async (req, res) => {
     try {
-      const { url, quality = 'm4a' } = req.query
+      const { url, quality } = req.query;
 
+      // Validación de URL requerida
       if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: 'url requerida'
-        })
+        return res.json({ 
+          status: false, 
+          message: 'Falta parametro ?url=', 
+          example: "/download/applemusic?url=https://music.apple.com/..." 
+        });
       }
 
-      const q = quality.toLowerCase()
-
-      if (!QUALITIES[q]) {
-        return res.status(400).json({
-          status: false,
-          message: 'calidad inválida'
-        })
+      if (!url.includes('music.apple.com')) {
+        return res.json({ status: false, message: 'URL debe ser de Apple Music' });
       }
 
-      const result = await convertApple(url, q)
+      // 1. Buscar los metadatos de la canción
+      const searchResult = await downloader.search(url);
+      
+      if (!searchResult || (!searchResult.name && !searchResult.title)) {
+        throw new Error('No se pudieron obtener los detalles de la canción o la URL es inválida');
+      }
 
-      res.json(result)
-    } catch (e) {
-      res.status(500).json({
-        status: false,
-        message: 'internal error'
-      })
+      // 2. Procesar la descarga con los datos obtenidos
+      const downloadResult = await downloader.download({
+        songName: searchResult.name || searchResult.title,
+        artistName: searchResult.artist,
+        url: searchResult.url || url,
+        quality: quality || "m4a" // Usa la calidad enviada por query o por defecto 'm4a'
+      });
+
+      // Responder con el éxito y la data estructurada
+      res.json({ 
+        status: true, 
+        metadata: searchResult,
+        download: downloadResult 
+      });
+
+    } catch (err) {
+      res.json({ status: false, message: err.message });
     }
-  })
-
-  app.get('/download/applemusic/qualities', (req, res) => {
-    res.json({
-      status: true,
-      qualities: QUALITIES
-    })
-  })
-}
+  });
+};
