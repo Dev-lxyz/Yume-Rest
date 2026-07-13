@@ -130,7 +130,7 @@ module.exports = function (app) {
           status: false,
           error: "Falta parametro ?q=",
           example: "/search/google-image?q=alya",
-          example2: "/search/google-images/filters"
+      example2: "/search/google-image/filters"
         })
       }
 

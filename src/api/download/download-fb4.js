@@ -86,8 +86,9 @@ module.exports = function (app) {
       description:
         ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
       views:
-        +(h.match(/"(?:play|video_view|view)_count":(\d+)/)?.[1] || '') ||
+        +(h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || '') ||
         fromTitle(ogT, 'reproducciones|views?'),
+        
       reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
       shares:    pid ? parseNum(beforePost(h, pid, /"share_count_reduced":"([^"]+)"/)) : null,
