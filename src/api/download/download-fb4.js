@@ -86,15 +86,8 @@ module.exports = function (app) {
       description:
         ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
       views:
-  +(
-    h.match(/"video_view_count":(\d+)/)?.[1] || // FB nuevo
-    h.match(/"play_count":(\d+)/)?.[1] || // IG/TikTok
-    h.match(/"view_count":(\d+)/)?.[1] || // Genérico
-    h.match(/"video_view_count":{"count":(\d+)/)?.[1] || // Relay
-    h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || // Viejo
-    ''
-  ) ||
-  fromTitle(ogT, 'reproducciones|vistas|views?'), // Busca en el título también
+        +(h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || '') ||
+        fromTitle(ogT, 'views|reproducciones?'),
         
       reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
@@ -102,7 +95,7 @@ module.exports = function (app) {
     }
 
     if (!s.reactions) s.reactions = fromTitle(ogT, 'reacciones|reactions?')
-    if (!s.views)     s.views     = fromTitle(ogT, 'reproducciones|views?')
+    if (!s.views)     s.views     = fromTitle(ogT, 'views|reproducciones?')
 
     return s
   }
