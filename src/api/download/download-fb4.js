@@ -87,7 +87,7 @@ module.exports = function (app) {
         ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
       views:
         +(h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || '') ||
-        fromTitle(ogT, 'views|reproducciones?'),
+        fromTitle(ogT, 'reproducciones|views?'),
         
       reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
@@ -95,7 +95,7 @@ module.exports = function (app) {
     }
 
     if (!s.reactions) s.reactions = fromTitle(ogT, 'reacciones|reactions?')
-    if (!s.views)     s.views     = fromTitle(ogT, 'views|reproducciones?')
+    if (!s.views)     s.views     = fromTitle(ogT, 'reproducciones|views?')
 
     return s
   }
