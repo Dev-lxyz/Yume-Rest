@@ -30,7 +30,7 @@ module.exports = function (app) {
 
       if (!data.status) return res.json({ status: false, message: 'Error al descargar' })
 
-      const fileData = await (await fetch(`https://school-anime.onrender.com/api/files?url=${encodeURIComponent(data.data.download)}`)).json()
+      const fileData = await (await fetch(`https://school-anime.onrender.com/upload/ytaudio?url=${encodeURIComponent(data.data.download)}&expire=10`)).json()
 
       res.json({
         status: data.status,
