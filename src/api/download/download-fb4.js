@@ -87,12 +87,14 @@ module.exports = function (app) {
         ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
       views:
   +(
-    h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] ||
-    h.match(/"viewCount":"?(\d+)"?/)?.[1] || // YouTube
-    h.match(/"playCount":(\d+)/)?.[1] || // TikTok
+    h.match(/"video_view_count":(\d+)/)?.[1] || // FB nuevo
+    h.match(/"play_count":(\d+)/)?.[1] || // IG/TikTok
+    h.match(/"view_count":(\d+)/)?.[1] || // Genérico
+    h.match(/"video_view_count":{"count":(\d+)/)?.[1] || // Relay
+    h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || // Viejo
     ''
   ) ||
-  fromTitle(ogT, 'reproducciones|views?|vistas'),
+  fromTitle(ogT, 'reproducciones|vistas|views?'), // Busca en el título también
         
       reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
