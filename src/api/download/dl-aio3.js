@@ -1,90 +1,82 @@
-const axios = require('axios')
-const cheerio = require('cheerio')
-
-class Kaminoater {
-  constructor() {
-    this.baseUrl = 'https://dl.kaminoater.top'
-    this.headers = {
-      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'accept': 'application/json, text/plain, */*',
-      'referer': 'https://dl.kaminoater.top/',
-      'origin': 'https://dl.kaminoater.top',
-    }
-    this.appToken = ''
-  }
-
-  async getAppToken() {
-    const { data } = await axios.get(this.baseUrl, {
-      headers: this.headers,
-      timeout: 15000,
-    })
-    const $ = cheerio.load(data)
-    this.appToken = $('meta[name="app-token"]').attr('content') || ''
-    if (!this.appToken) throw new Error('App token no encontrado en meta tags')
-    return this.appToken
-  }
-
-  async preview(url) {
-    if (!this.appToken) await this.getAppToken()
-    const { data } = await axios.get(`${this.baseUrl}/api/preview`, {
-      params: { url },
-      headers: { ...this.headers, 'X-App-Token': this.appToken },
-      timeout: 20000,
-    })
-    return data
-  }
-
-  async download(url) {
-    if (!this.appToken) await this.getAppToken()
-    const { data } = await axios.get(`${this.baseUrl}/api/download`, {
-      params: { url },
-      headers: { ...this.headers, 'X-App-Token': this.appToken },
-      timeout: 20000,
-    })
-    return data
-  }
-}
-
-const kaminoater = new Kaminoater()
-
 module.exports = function (app) {
 
-  // GET /download/kaminoater?url=https://vt.tiktok.com/xxx
-  app.get('/download/aio/v3', async (req, res) => {
+  const axios = require('axios')
+
+  const TOOLS = [
+    'apple-music-downloader', 'douyin-downloader', 'facebook-video-downloader',
+    'instagram-reels-downloader', 'instagram-story-downloader', 'instagram-video-downloader',
+    'likee-downloader', 'linkedin-video-downloader', 'pinterest-video-downloader',
+    'soundcloud-downloader', 'spotify-downloader', 'tiktok-photo-downloader',
+    'tiktok-story-downloader', 'tiktok-video-downloader', 'twitter-gif-downloader',
+    'twitter-video-downloader', 'youtube-monetization-checker', 'youtube-money-calculator',
+    'youtube-tags-extractor', 'youtube-thumbnail-downloader', 'youtube-transcript',
+    'youtube-video-downloader'
+  ]
+
+  async function wowdownloader(url, tool) {
+    if (!url.includes('https://')) throw new Error('Invalid url.')
+    if (!TOOLS.includes(tool)) throw new Error(`Invalid tool. Available: ${TOOLS.join(', ')}`)
+
+    const { data: html, headers } = await axios.get(`https://wowdownloader.com/tool/${tool}`, {
+      headers: { 'user-agent': 'Neo/1.0' },
+      timeout: 15000
+    })
+
+    const csrfToken = html.match(/<meta name="csrf-token" content="([^"]+)">/)?.[1]
+    if (!csrfToken) throw new Error('Failed to get token.')
+
+    const cookie = headers['set-cookie']?.map(c => c.split(';')[0]).join('; ')
+
+    const { data } = await axios.post('https://wowdownloader.com/api/download', {
+      url, tool
+    }, {
+      headers: {
+        origin: 'https://wowdownloader.com',
+        referer: `https://wowdownloader.com/tool/${tool}`,
+        'x-csrf-token': csrfToken,
+        cookie,
+        'content-type': 'application/json',
+        'user-agent': 'Neo/1.0'
+      },
+      timeout: 30000
+    })
+
+    return data
+  }
+
+  app.get('/download/wow', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, tool } = req.query
 
-      if (!url)
-        return res.status(400).json({ status: false, message: '🍡 Falta el parametro ?url=' })
+      if (!url || !tool) {
+        return res.json({
+          status: false,
+          error: 'Faltan parametros ?url= y ?tool=',
+          tools: TOOLS
+        })
+      }
 
-      const [preview, download] = await Promise.all([
-        kaminoater.preview(url).catch(() => null),
-        kaminoater.download(url),
-      ])
+      const result = await wowdownloader(url, tool)
 
-      return res.json({
+      res.json({
         status: true,
-        preview,
-        download,
+        data: result
       })
 
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        error: err.response?.data?.error || err.message
+      })
     }
   })
 
-  // GET /download/kaminoater/preview?url=...
-  app.get('/download/kaminoater/preview', async (req, res) => {
-    try {
-      const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const result = await kaminoater.preview(url)
-      return res.json({ status: true, result })
-
-    } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
-    }
+  // Lista de tools disponibles
+  app.get('/download/wow/tools', (req, res) => {
+    res.json({
+      status: true,
+      data: TOOLS
+    })
   })
 
 }
