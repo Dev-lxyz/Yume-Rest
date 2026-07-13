@@ -1,333 +1,205 @@
-const crypto = require('crypto')
 const axios = require('axios')
-const { fetch, Headers } = require('undici')
-
-// ─── ChatGPT Class ────────────────────────────────────────────
-class ChatGPT {
-  constructor(cfg = {}) {
-    this.baseUrl = 'https://chatgpt.com'
-    this.userAgent = cfg.userAgent ?? 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36'
-    this.oaiDid = cfg.did ?? crypto.randomUUID()
-    this.screenWidth = cfg.screenWidth ?? 423
-    this.screenHeight = cfg.screenHeight ?? 965
-    this.lang = cfg.lang ?? 'es-ES'
-    this.buildNumber = cfg.buildNumber ?? 'prod-69a06c53754594935887d6c16b844885964a78fc'
-    this.authToken = cfg.authToken ?? null
-  }
-
-  _headers(extra = {}) {
-    return {
-      'User-Agent': this.userAgent,
-      'accept': '*/*',
-      'accept-language': `${this.lang},en-US;q=0.9,en;q=0.8`,
-      'content-type': 'application/json',
-      'OAI-Device-Id': this.oaiDid,
-      'sec-ch-ua': '"Chromium";v="144", "Not/A)Brand";v="24"',
-      'sec-ch-ua-mobile': '?1',
-      'sec-ch-ua-platform': '"Android"',
-      'sec-fetch-dest': 'empty',
-      'sec-fetch-mode': 'cors',
-      'sec-fetch-site': 'same-origin',
-      'origin': 'https://chatgpt.com',
-      'referer': 'https://chatgpt.com/',
-      ...(this.authToken ? { 'authorization': `Bearer ${this.authToken}` } : {}),
-      ...extra,
-    }
-  }
-
-  _fnv1a(str) {
-    let h = 2166136261
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i)
-      h = Math.imul(h, 16777619) >>> 0
-    }
-    h ^= h >>> 16; h = Math.imul(h, 2246822507) >>> 0
-    h ^= h >>> 13; h = Math.imul(h, 3266489909) >>> 0
-    h ^= h >>> 16
-    return (h >>> 0).toString(16).padStart(8, '0')
-  }
-
-  _encodeConfig(cfg) {
-    return Buffer.from(JSON.stringify(cfg)).toString('base64')
-  }
-
-  _makeBrowserConfig() {
-    return [
-      this.screenWidth + this.screenHeight,
-      String(new Date()),
-      2172649472,
-      0,
-      this.userAgent,
-      null,
-      this.buildNumber,
-      this.lang,
-      `${this.lang},en`,
-      0,
-      'contacts\u2212[object ContactsManager]',
-      '_reactListening',
-      'User',
-      performance.now(),
-      crypto.randomUUID(),
-      '',
-      8,
-      performance.timeOrigin,
-      0, 0, 0, 0, 0, 0, 0,
-    ]
-  }
-
-  _computePow(seed, difficulty, cfg) {
-    const start = performance.now()
-    for (let i = 0; i < 500000; i++) {
-      cfg[3] = i
-      cfg[9] = Math.round(performance.now() - start)
-      const encoded = this._encodeConfig(cfg)
-      if (this._fnv1a(seed + encoded).substring(0, difficulty.length) <= difficulty) {
-        return 'gAAAAAB' + encoded + '~S'
-      }
-    }
-    return 'wQ8Lk5FbGpA2NcR9dShT6gYjU7VxZ4De'
-  }
-
-  async _generateSentinelTokens() {
-    const initCfg = this._makeBrowserConfig()
-    initCfg[3] = 1; initCfg[9] = 0
-    const initToken = 'gAAAAAC' + this._encodeConfig(initCfg)
-
-    const { data: prepareRes } = await axios.post(
-      `${this.baseUrl}/backend-anon/sentinel/chat-requirements/prepare`,
-      { p: initToken },
-      { headers: this._headers(), timeout: 20000 }
-    )
-
-    let pow = null
-    if (prepareRes.proofofwork?.required) {
-      pow = this._computePow(
-        prepareRes.proofofwork.seed,
-        prepareRes.proofofwork.difficulty,
-        this._makeBrowserConfig()
-      )
-    }
-
-    const turnstile = crypto
-      .randomBytes(Math.floor((2256 / 4) * 3))
-      .toString('base64')
-      .slice(0, 2256)
-
-    const finalizeBody = { prepare_token: prepareRes.prepare_token ?? '' }
-    if (pow) finalizeBody.proofofwork = pow
-    if (turnstile) finalizeBody.turnstile = turnstile
-
-    const { data: finalizeRes } = await axios.post(
-      `${this.baseUrl}/backend-anon/sentinel/chat-requirements/finalize`,
-      finalizeBody,
-      { headers: this._headers(), timeout: 20000 }
-    )
-
-    return { pow, turnstile, chatRequirementsToken: finalizeRes.token ?? null }
-  }
-
-  async _getConduitToken(message, msgId, { conversationId, parentMsgId, webSearch }) {
-    const body = {
-      action: 'next',
-      fork_from_shared_post: false,
-      parent_message_id: parentMsgId,
-      model: 'auto',
-      timezone_offset_min: new Date().getTimezoneOffset(),
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      conversation_mode: { kind: 'primary_assistant' },
-      system_hints: webSearch ? ['search'] : [],
-      supports_buffering: true,
-      supported_encodings: ['v1'],
-      partial_query: {
-        id: msgId,
-        author: { role: 'user' },
-        content: { content_type: 'text', parts: [message] },
-      },
-      client_contextual_info: { app_name: 'chatgpt.com' },
-    }
-
-    if (conversationId) body.conversation_id = conversationId
-
-    const { data } = await axios.post(
-      `${this.baseUrl}/backend-anon/f/conversation/prepare`,
-      body,
-      { headers: this._headers({ 'X-Conduit-Token': 'no-token' }), timeout: 20000 }
-    )
-
-    return data.token ?? data.conduit_token
-  }
-
-  _buildMessageBody(message, msgId, { conversationId, parentMsgId, webSearch }) {
-    const content = { content_type: 'text', parts: [message] }
-    const msgMeta = {
-      selected_github_repos: [],
-      selected_all_github_repos: false,
-      serialization_metadata: { custom_symbol_offsets: [] },
-      ...(webSearch ? { system_hints: ['search'] } : {}),
-    }
-
-    const body = {
-      action: 'next',
-      messages: [{
-        id: msgId,
-        author: { role: 'user' },
-        create_time: Date.now() / 1000,
-        content,
-        metadata: msgMeta,
-      }],
-      parent_message_id: parentMsgId,
-      model: 'auto',
-      timezone_offset_min: new Date().getTimezoneOffset(),
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      conversation_mode: { kind: 'primary_assistant' },
-      enable_message_followups: true,
-      system_hints: webSearch ? ['search'] : [],
-      supports_buffering: true,
-      supported_encodings: ['v1'],
-      client_contextual_info: {
-        is_dark_mode: true,
-        time_since_loaded: 10,
-        page_height: 845,
-        page_width: 423,
-        pixel_ratio: 1.7,
-        screen_height: this.screenHeight,
-        screen_width: this.screenWidth,
-        app_name: 'chatgpt.com',
-      },
-      no_auth_ad_preferences: {
-        personalization_enabled: true,
-        history_enabled: true,
-      },
-      paragen_cot_summary_display_override: 'allow',
-      force_parallel_switch: 'auto',
-    }
-
-    if (conversationId) body.conversation_id = conversationId
-    if (webSearch) {
-      body.force_use_search = true
-      body.client_reported_search_source = 'conversation_composer_web_icon'
-    }
-
-    return body
-  }
-
-  async _parseSSE(body) {
-    const decoder = new TextDecoder()
-    let buf = ''
-    let fullText = ''
-    let title = null
-    let model = null
-    let convId = null
-    let assistantMsgId = null
-
-    for await (const chunk of body) {
-      buf += decoder.decode(chunk, { stream: true })
-      const lines = buf.split('\n')
-      buf = lines.pop() ?? ''
-
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue
-        const raw = line.slice(5).trim()
-        if (!raw || raw === '[DONE]') continue
-
-        let json
-        try { json = JSON.parse(raw) } catch { continue }
-
-        if (json.conversation_id) convId = json.conversation_id
-        else if (json.v?.conversation_id) convId = json.v.conversation_id
-
-        if (json.v && !Array.isArray(json.v) && json.v.message?.author?.role === 'assistant')
-          assistantMsgId = json.v.message.id
-
-        if (json.type === 'title_generation') title = json.title
-        if (json.type === 'server_ste_metadata') model = json.metadata?.model_slug ?? null
-
-        const patches = Array.isArray(json.v) ? json.v : []
-        for (const p of patches) {
-          if (p.o === 'append' && p.p?.includes('/message/content/parts/0')) {
-            fullText += p.v
-          }
-        }
-      }
-    }
-
-    return { text: fullText, title, model, conversationId: convId, messageId: assistantMsgId }
-  }
-
-  async send(message, opts = {}) {
-    if (!message?.trim()) throw new Error('El mensaje no puede estar vacío')
-
-    const {
-      conversationId = null,
-      parentMessageId = null,
-      webSearch = false,
-    } = opts
-
-    const parentMsgId = parentMessageId ?? 'client-created-root'
-    const msgId = crypto.randomUUID()
-
-    const [tokens, conduitToken] = await Promise.all([
-      this._generateSentinelTokens(),
-      this._getConduitToken(message, msgId, { conversationId, parentMsgId, webSearch }),
-    ])
-
-    const body = this._buildMessageBody(message, msgId, { conversationId, parentMsgId, webSearch })
-
-    // ─── undici fetch para el stream SSE ──────────────────────
-    const res = await fetch(`${this.baseUrl}/backend-anon/f/conversation`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: new Headers({
-        ...this._headers({
-          'accept': 'text/event-stream',
-          'OAI-Language': this.lang,
-          'OpenAI-Sentinel-Chat-Requirements-Token': tokens.chatRequirementsToken,
-          'OpenAI-Sentinel-Turnstile-Token': tokens.turnstile,
-          'OpenAI-Sentinel-Proof-Token': tokens.pow,
-          'X-Conduit-Token': conduitToken,
-        }),
-      }),
-    })
-
-    if (!res.ok) {
-      const err = await res.text().catch(() => '(no body)')
-      throw new Error(`HTTP ${res.status}: ${err}`)
-    }
-
-    return this._parseSSE(res.body)
-  }
-}
-
-const chatInstance = new ChatGPT({ lang: 'es-ES' })
+const crypto = require('crypto')
 
 module.exports = function (app) {
 
-  // GET /ai/chatgpt?text=hola&search=false&conversationId=xxx&parentMessageId=xxx
-  app.get('/ai/chatgpt', async (req, res) => {
-    try {
-      const { text, search = 'false', conversationId, parentMessageId } = req.query
+  const parseCookies = (arr) => Object.fromEntries((arr || []).map(c => c.split(';')[0].split('=').map(s => s.trim())))
 
-      if (!text)
-        return res.status(400).json({ status: false, message: '🍡 Falta el paramtero ?text=' })
+  function cleanSpecialTags(text) {
+    if (!text) return ''
+    text = text.replace(/\ue200entity\ue202([^\ue201]+)\ue201/g, (match, p1) => {
+      try {
+        const arr = JSON.parse(p1)
+        return arr[1] || arr[0] || ''
+      } catch { return '' }
+    })
+    text = text.replace(/\ue200[^\ue201]*\ue201/g, '')
+    return text.trim()
+  }
 
-      const result = await chatInstance.send(text, {
-        conversationId: conversationId || null,
-        parentMessageId: parentMessageId || null,
-        webSearch: search === 'true',
+  async function getSession() {
+    const deviceId = crypto.randomUUID()
+    const res = await axios.post('https://android.chat.openai.com/backend-anon/sentinel/chat-requirements', {}, {
+      headers: {
+        'User-Agent': 'ChatGPT/1.2026.181 (Android 16; Neo/1.0; build 2222222)',
+        'OAI-Package-Name': 'com.openai.chatgpt',
+        'OAI-Client-Type': 'android',
+        'OAI-Device-Id': deviceId,
+        'Accept-Language': 'id-ID,in;q=0.9',
+        'X-Device-Tier': 'upper_mid',
+        'X-OpenAI-Target-Path': '/backend-anon/sentinel/chat-requirements',
+        'ChatGPT-Account-Id': 'default',
+        'ChatGPT-Residency-Region': 'no_constraint',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json'
+      }
+    })
+
+    const cookies = parseCookies(res.headers['set-cookie'])
+    const cookieStr = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ')
+
+    let oaiSc = cookies['oai-sc']
+    if (!oaiSc && res.data?.token) oaiSc = `0${res.data.token}`
+
+    const cookie = oaiSc && !cookieStr.includes('oai-sc') ? `oai-sc=${oaiSc}; ${cookieStr}` : cookieStr
+
+    return { cookie, deviceId, parentMessageId: crypto.randomUUID() }
+  }
+
+  async function chatgpt(prompt, auth = null, chatId = null) {
+    auth = auth || await getSession()
+    if (!auth.deviceId) auth.deviceId = crypto.randomUUID()
+    if (!auth.parentMessageId) auth.parentMessageId = crypto.randomUUID()
+
+    const isAuthorized = !!(auth.authorization || auth.token)
+    const baseUrl = isAuthorized
+      ? 'https://android.chat.openai.com/backend-api'
+      : 'https://android.chat.openai.com/backend-anon'
+
+    const currentMessageId = crypto.randomUUID()
+    const parentMessageId = auth.parentMessageId
+
+    const headers = {
+      'User-Agent': 'ChatGPT/1.2026.181 (Android 16; Neo/1.0; build 2222222)',
+      'OAI-Package-Name': 'com.openai.chatgpt',
+      'OAI-Client-Type': 'android',
+      'OAI-Device-Id': auth.deviceId,
+      'Accept-Language': 'id-ID,in;q=0.9',
+      'X-Device-Tier': 'upper_mid',
+      'X-OpenAI-Target-Path': isAuthorized ? '/backend-api/f/conversation' : '/backend-anon/f/conversation',
+      'ChatGPT-Account-Id': isAuthorized ? (auth.accountId || 'default') : 'default',
+      'ChatGPT-Residency-Region': 'no_constraint',
+      'Content-Type': 'application/json',
+      'Accept': 'text/event-stream',
+      'Cookie': auth.cookie,
+      'X-Sentinel-Payload': JSON.stringify({
+        bot_token: {
+          failure_reason: "-2: Standard Integrity API error (-2): The Play Store app is either not installed or not the official version.\nAsk the user to install an official and recent version of Play Store.\n (https://developer.android.com/google/play/integrity/reference/com/google/android/play/core/integrity/model/StandardIntegrityErrorCode.html#PLAY_STORE_NOT_FOUND).",
+          failure_detail: "[qdb0.j(SourceFile:9), g4n.a(SourceFile:85), f4n.invokeSuspend(SourceFile:14), kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(SourceFile:5), qni.run(SourceFile:104), fnf.run(SourceFile:112)]"
+        }
+      })
+    }
+
+    if (isAuthorized) {
+      headers['Authorization'] = auth.authorization || `Bearer ${auth.token}`
+    }
+
+    const body = {
+      action: "next",
+      messages: [{
+        id: currentMessageId,
+        author: { role: "user" },
+        content: { content_type: "text", parts: [prompt] },
+        status: "finished_successfully",
+        recipient: "all"
+      }],
+      model: "auto",
+      history_and_training_disabled: false,
+      fork_from_shared_post: false,
+      enable_message_followups: true,
+      force_use_sse: true,
+      force_use_search: null,
+      force_paragen: false,
+      supported_encodings: ["v1"],
+      supports_buffering: true,
+      timezone: "Asia/Makassar",
+      timezone_offset_min: -480,
+      system_hints: [],
+      is_onboarding_conversation: false,
+      no_auth_ad_preferences: { personalization_enabled: true, history_enabled: true },
+      client_prepare_state: "none",
+      stream: true
+    }
+
+    if (chatId) {
+      body.conversation_id = chatId
+      body.parent_message_id = parentMessageId
+    }
+
+    const stream = await axios.post(`${baseUrl}/f/conversation`, body, {
+      headers,
+      responseType: 'stream'
+    })
+
+    return new Promise((resolve, reject) => {
+      let text = '', buf = ''
+      let lastPath = null, lastOp = null
+      let finalChatId = chatId
+      let currentAssistantMsgId = null
+
+      stream.data.on('data', chunk => {
+        buf += chunk.toString()
+        const lines = buf.split('\n')
+        buf = lines.pop()
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed === 'data: [DONE]') continue
+
+          if (trimmed.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(trimmed.substring(6))
+
+              if (data.conversation_id) finalChatId = data.conversation_id
+
+              const p = data.p !== undefined ? data.p : lastPath
+              const o = data.o !== undefined ? data.o : lastOp
+
+              if (data.p !== undefined) lastPath = data.p
+              if (data.o !== undefined) lastOp = data.o
+
+              if (o === 'add' && data.v?.message?.author?.role === 'assistant') {
+                currentAssistantMsgId = data.v.message.id
+                const parts = data.v.message.content?.parts
+                if (parts?.[0]) text = parts[0]
+              } else if (o === 'patch' && Array.isArray(data.v)) {
+                for (const op of data.v) {
+                  if (op.o === 'append' && op.p?.startsWith('/message/content/parts/')) {
+                    text += op.v
+                  }
+                }
+              } else if (o === 'append' && p?.startsWith('/message/content/parts/') && typeof data.v === 'string') {
+                text += data.v
+              }
+            } catch {}
+          }
+        }
       })
 
-      return res.json({
+      stream.data.on('end', () => {
+        if (currentAssistantMsgId) auth.parentMessageId = currentAssistantMsgId
+        resolve({ response: cleanSpecialTags(text), chatId: finalChatId, auth })
+      })
+
+      stream.data.on('error', reject)
+    })
+  }
+
+  // GET /ai/chatgpt?prompt=...&chatId=...&auth=...
+  app.get('/ai/chatgpt', async (req, res) => {
+    try {
+      const { prompt, chatId, auth } = req.query
+
+      if (!prompt)
+        return res.json({ status: false, error: 'Falta parametro ?prompt=' })
+
+      // Parsear auth si viene como JSON string
+      let parsedAuth = null
+      if (auth) {
+        try { parsedAuth = JSON.parse(decodeURIComponent(auth)) } catch {}
+      }
+
+      const result = await chatgpt(prompt, parsedAuth, chatId || null)
+
+      res.json({
         status: true,
-        text,
-        response: result.text,
-        title: result.title,
-        model: result.model,
-        conversationId: result.conversationId,
-        messageId: result.messageId,
+        response: result.response,
+        chatId:   result.chatId,
+        auth:     result.auth  // Devolver auth para continuar conversación
       })
 
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      res.json({ status: false, error: err.message })
     }
   })
 
