@@ -318,7 +318,9 @@
           "method": "GET",
           "status": true,
           "params": {
-            "prompt": "Enter prompt..."
+            "prompt": "Enter prompt...",
+            "sessionId": "Enter sessionId...",
+            "system": "Enter system..."
           }
         },
         {

@@ -228,16 +228,13 @@ module.exports = function (app) {
 
     return { text, sessionId }
   }
-
-  // GET /ai/deepseek?prompt=...&sessionId=...&system=...
+  
   app.get('/ai/deepseek', async (req, res) => {
     try {
       const { prompt, sessionId, system } = req.query
-      if (!prompt) return res.json({ status: false, error: 'Falta parametro ?prompt=' })
+      if (!prompt) return res.json({ status: false, message: '🍡 Falta parametro ?prompt=' })
 
       const history = loadHistory()
-
-      // Crear sesión nueva si no hay
       let sid = sessionId || history.lastSessionId
       if (!sid) {
         const r = await apiReq('POST',
@@ -256,7 +253,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 
