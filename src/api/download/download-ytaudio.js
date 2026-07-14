@@ -42,6 +42,7 @@ module.exports = function (app) {
           likes: formatViews(data.data.likes),
           thumbnail: data.data.image,
           format: data.data.format,
+          size: fileData.data.size_mb,
           download: fileData.data.dl
         }
       })
