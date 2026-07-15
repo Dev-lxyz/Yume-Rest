@@ -1,8 +1,3 @@
-/*
-Source : https://whatsapp.com/channel/0029VbCHRSDAzNboLatr0W0o/471
-Creator : Ditzzx
-*/
-
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas')
 const { writeFileSync, existsSync, readFileSync } = require('fs')
 const path = require('path')
@@ -359,7 +354,7 @@ module.exports = function (app) {
   }
 
   // GET /maker/brat?text=...&theme=white|black|green&blur=0-3
-  app.get('/maker/brat', async (req, res) => {
+  app.get('/maker/brat/v2', async (req, res) => {
     try {
       const { text, theme = 'white', blur = 0 } = req.query
 
@@ -368,7 +363,7 @@ module.exports = function (app) {
       if (!THEMES[theme]) {
         return res.json({
           status: false,
-          message: `🍡 Theme invalido. Themes disponibles: ${Object.keys(THEMES).join(', ')}`
+          message: `🍄 Theme invalido. Themes disponibles: ${Object.keys(THEMES).join(', ')}`
         })
       }
 
