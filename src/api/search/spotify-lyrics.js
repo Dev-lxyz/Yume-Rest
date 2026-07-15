@@ -124,7 +124,7 @@ module.exports = function(app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: 'Missing parameter url.'
+          message: '🍡 Falta el paramtero?url='
         })
       }
 
@@ -162,7 +162,6 @@ module.exports = function(app) {
       if (!data) {
         return res.status(404).json({
           status: false,
-          creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
           spotify: {
             title,
             artists,
@@ -174,7 +173,6 @@ module.exports = function(app) {
 
       res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         spotify: {
           title,
           artists,
@@ -186,7 +184,6 @@ module.exports = function(app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         message: e.message
       })
     }

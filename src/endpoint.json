@@ -812,6 +812,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗟𝘆𝗿𝗶𝗰𝘀",
+          "desc": "search from spotify lyrics.",
+          "path": "/search/spotify-lyrics",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url...."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗪𝗵𝗮𝘁𝘀𝗮𝗽𝗽 𝗚𝗿𝗼𝘂𝗽",
           "desc": "search from WhatsApp groups públicos",
           "path": "/search/whatsapp/group",
