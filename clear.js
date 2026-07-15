@@ -123,5 +123,4 @@ process.on('SIGINT', () => {
   process.exit(0)
 })
 
-// Exportar para uso como módulo
 module.exports = { showFiles, cleanFiles, filesDir }
