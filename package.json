@@ -30,8 +30,8 @@
     
     "syntax-error": "^1.4.0",
     "tesseract.js": "latest",
-    "_tesseract.js": "sirve en /tools/ocr",
-    
+ 
+ 
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
