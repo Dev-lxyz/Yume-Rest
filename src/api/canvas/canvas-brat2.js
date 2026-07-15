@@ -354,7 +354,7 @@ module.exports = function (app) {
   }
 
   // GET /maker/brat?text=...&theme=white|black|green&blur=0-3
-  app.get('/maker/brat/v2', async (req, res) => {
+  app.get('/canvas/brat/v2', async (req, res) => {
     try {
       const { text, theme = 'white', blur = 0 } = req.query
 
