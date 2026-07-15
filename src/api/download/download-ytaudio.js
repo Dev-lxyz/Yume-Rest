@@ -1,6 +1,21 @@
 module.exports = function (app) {
   const fetch = require('node-fetch')
 
+  // ─── Cache 50 minutos ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
   function formatDate(dateStr) {
     if (!dateStr || dateStr.length !== 8) return 'Desconocida'
     const year = dateStr.substring(0, 4)
@@ -26,33 +41,38 @@ module.exports = function (app) {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el paramteo ?url=' })
 
-      const data = await (await fetch(`https://api.delirius.store/download/ytmp3?url=${url}`)).json()
+      const cached = getCache(url)
+      if (cached) return res.json({ ...cached, cached: true })
 
+      const data = await (await fetch(`https://api.delirius.store/download/ytmp3?url=${url}`)).json()
       if (!data.status) return res.json({ status: false, message: 'Error al descargar' })
 
       const fileData = await (await fetch(`https://school-anime.onrender.com/upload/youtube?url=${encodeURIComponent(data.data.download)}&expire=10`)).json()
 
-      res.json({
+      const result = {
         status: data.status,
         data: {
-          title: data.data.title,
-          channel: data.data.author,
-          duration: formatDuration(data.data.duration || 0),
-          views: formatViews(data.data.views),
-          likes: formatViews(data.data.likes),
+          title:     data.data.title,
+          channel:   data.data.author,
+          duration:  formatDuration(data.data.duration || 0),
+          views:     formatViews(data.data.views),
+          likes:     formatViews(data.data.likes),
           thumbnail: data.data.image,
-          format: data.data.format,
-          size: fileData.data.size_mb,
-          download: fileData.data.dl
+          format:    data.data.format,
+          size:      fileData.data.size_mb,
+          download:  fileData.data.dl
         }
-      })
+      }
+
+      setCache(url, result)
+
+      res.json(result)
 
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
   })
 }
-
 /*
 const axios = require('axios')
 
