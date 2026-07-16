@@ -6,128 +6,120 @@
  *** - Group: chat.whatsapp.com/Ke94ex9fNLjE2h8QzhvEiy
  *** - Telegram Group: t.me/fongsidev
  *** - Github: github.com/Fgsi-APIs/RestAPIs/issues/new
- *** - Website: fgsi.koyeb.app
+ *** - Website: fgsi.dpdns.org
  *** ᠁᠁᠁᠁᠁᠁᠁᠁᠁᠁᠁᠁᠁
  ***/
 
 // Scraper By Fgsi
 
 const axios = require('axios')
-const cheerio = require('cheerio')
+const crypto = require('crypto')
 
-async function downloadYoutubeKol(videoUrl) {
-  const { data: html, headers } = await axios.get('https://kol.id/download-video/youtube')
-  const match = html.match(/_token:\s*['"]([^'"]+)['"]/)
-  const token = match ? match[1] : null
-  if (!token) throw new Error('Token not found')
-  const setCookie = headers['set-cookie'] || []
-  const cookieHeader = setCookie
-    .map(c => c.split(';')[0])
-    .join('; ')
+class SaveTubeClient {
+  constructor() {
+    this.ENCRYPTION_KEY_STRING = 'C5D58EF67A7584E4A29F6C35BBC4EB12'
+    this._cdnPromise = null
+  }
 
-  const response = await axios.post(
-    'https://kol.id/download-video/youtube',
-    new URLSearchParams({
-      url: videoUrl,
-      _token: token
-    }),
-    {
-      headers: {
-        'accept': '*/*',
-        'accept-language': 'ms-MY',
-        'cache-control': 'no-cache',
-        'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'origin': 'https://kol.id',
-        'pragma': 'no-cache',
-        cookie: cookieHeader,
-        'referer': 'https://kol.id/download-video/youtube',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Mobile Safari/537.36',
-        'x-requested-with': 'XMLHttpRequest'
-      }
+  // ─── cachea el cdn por 60s para no pedirlo 2 veces en el mismo hit ───
+  async getRandomCdn() {
+    if (this._cdnPromise && Date.now() < this._cdnExp) return this._cdnPromise
+    this._cdnExp = Date.now() + 60 * 1000
+    this._cdnPromise = axios.get('https://media.savetube.me/api/random-cdn')
+      .then(r => r.data.cdn)
+    return this._cdnPromise
+  }
+
+  hexToUint8Array(hexString) {
+    const matched = hexString.match(/[\dA-F]{2}/gi)
+    if (!matched) throw new Error('Invalid format')
+    return new Uint8Array(matched.map((h) => parseInt(h, 16)))
+  }
+
+  async getDecryptionKey() {
+    const keyData = this.hexToUint8Array(this.ENCRYPTION_KEY_STRING)
+    return await crypto.webcrypto.subtle.importKey(
+      'raw',
+      keyData,
+      { name: 'AES-CBC' },
+      false,
+      ['decrypt'],
+    )
+  }
+
+  base64ToArrayBuffer(base64) {
+    const buf = Buffer.from(base64.replace(/\s/g, ''), 'base64')
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+  }
+
+  async decryptApiResponse(encryptedData) {
+    const dataBuffer = this.base64ToArrayBuffer(encryptedData)
+    if (dataBuffer.byteLength < 16) {
+      throw new Error('Invalid format: insufficient length')
     }
-  )
 
-  const $ = cheerio.load(response.data.html)
+    const iv = dataBuffer.slice(0, 16)
+    const ciphertext = dataBuffer.slice(16)
+    const key = await this.getDecryptionKey()
 
-  const title = $('#title-content-here h2').text().trim()
-  const thumbnail = $('#popupCover').attr('src')
+    const decrypted = await crypto.webcrypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: new Uint8Array(iv) },
+      key,
+      ciphertext,
+    )
 
-  const channelText = $('.channel-info').clone().children().remove().end().text().trim()
-  const avatar = $('.channel-info img').attr('src')
-  const subscribers = $('.subscriber-info').text().replace(/[()]/g, '').trim()
+    const text = new TextDecoder().decode(new Uint8Array(decrypted))
+    return JSON.parse(text)
+  }
 
-  const duration = $('.time-details span')
-    .filter((i, el) => $(el).text().includes('Duration'))
-    .text()
-    .replace('Duration:', '')
-    .trim()
+  async getVideoInfo(url) {
+    const cdnHost = await this.getRandomCdn()
+    const res = await axios.post(`https://${cdnHost}/v2/info`, { url })
+    return this.decryptApiResponse(res.data.data)
+  }
 
-  const downloads = []
-
-  $('.dropdown-menu a, .growth-btn').each((i, el) => {
-    const label = $(el).text().trim()
-    const url = $(el).attr('href')
-    if (!url) return
-
-    const itagMatch = url.match(/itag=(\d+)/)
-    const mimeMatch = url.match(/mime=([^&]+)/)
-
-    downloads.push({
-      label,
-      url: url.replace(/&amp;/g, '&'),
-      itag: itagMatch ? itagMatch[1] : null,
-      mime: mimeMatch ? decodeURIComponent(mimeMatch[1]) : null
+  async getDownload(key, downloadType = 'video', quality = 360) {
+    const cdnHost = await this.getRandomCdn()
+    const res = await axios.post(`https://${cdnHost}/download`, {
+      downloadType,
+      quality,
+      key,
     })
-  })
-
-  return {
-    title,
-    thumbnail,
-    channel: {
-      name: channelText,
-      avatar,
-      subscribers
-    },
-    duration,
-    downloads
+    return res.data.data
   }
 }
 
 module.exports = function (app) {
+  const api = new SaveTubeClient()
 
-  // ─── Cache 5 minutos ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
-  }
-
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
-
-  // GET /download/ytkol?url=...
-  app.get('/download/ytkol', async (req, res) => {
+  // GET /download/savetube?url=...&type=video|audio&quality=360
+  app.get('/download/savetube/v2', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, type = 'video', quality = 360 } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      const cached = getCache(url)
-      if (cached) return res.json({ status: true, cached: true, data: cached })
-
-      const result = await downloadYoutubeKol(url)
-
-      if (!result.title) {
-        return res.json({ status: false, message: 'No se pudo obtener informacion del video' })
+      // ─── pega directo: info + download en paralelo apenas se tiene el key ───
+      const info = await api.getVideoInfo(url)
+      if (!info || info.error || !info.key) {
+        return res.json({ status: false, message: 'No se pudo obtener info del video', detail: info?.error?.message })
       }
 
-      setCache(url, result)
+      const download = await api.getDownload(info.key, type, parseInt(quality, 10) || 360)
+      if (!download || download.error) {
+        return res.json({ status: false, message: 'No se pudo obtener el link de descarga', detail: download?.error?.message })
+      }
 
-      res.json({ status: true, data: result })
+      res.json({
+        status: true,
+        data: {
+          title: info.title,
+          duration: info.duration,
+          thumbnail: info.thumbnail,
+          type,
+          quality,
+          download
+        }
+      })
 
     } catch (err) {
       res.json({ status: false, message: err.message })
