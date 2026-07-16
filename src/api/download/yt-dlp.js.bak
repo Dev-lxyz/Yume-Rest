@@ -1,20 +1,23 @@
 const axios = require('axios')
 
 const API = 'https://api.rifkyshre.biz.id'
-const ROUTE = '/scrape/snapvideo'
+const ROUTE = '/scrape/youtube-ytdlp'
 
-async function snapvideo(url) {
+async function youtubeDownload(url) {
   try {
     const res = await axios.post(
       `${API}${ROUTE}`,
       { url },
       {
-        timeout: 45000,
+        timeout: 30000,
         validateStatus: () => true,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://code.rifkyshre.biz.id',
+          Referer: 'https://code.rifkyshre.biz.id/',
+        },
       },
     )
-
     const body = res.data
     if (!body?.status) {
       return {
@@ -25,13 +28,7 @@ async function snapvideo(url) {
         Error: body?.error ?? 'Unknown error',
       }
     }
-
-    return {
-      Status: true,
-      Code: body.code,
-      Input: url,
-      Result: body.data,
-    }
+    return { Status: true, Code: body.code, Input: url, Result: body.data }
   } catch (e) {
     return {
       Status: false,
@@ -60,9 +57,8 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /download/snapvideo?url=...
-  // Soporta TikTok, Instagram, Twitter/X y demás plataformas del snapvideotools.com
-  app.get('/download/snapvideo', async (req, res) => {
+  // GET /download/ytdlp?url=...
+  app.get('/download/yt-dlp', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
@@ -70,7 +66,7 @@ module.exports = function (app) {
       const cached = getCache(url)
       if (cached) return res.json({ status: true, cached: true, data: cached })
 
-      const result = await snapvideo(url)
+      const result = await youtubeDownload(url)
 
       if (!result.Status) {
         return res.json({ status: false, message: result.Error, code: result.Code })
