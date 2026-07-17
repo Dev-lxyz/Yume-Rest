@@ -781,8 +781,20 @@
       "status": true,
       "items": [
         {
-          "name": "𝗜𝗴 𝗦𝘁𝗼𝗿𝘆 𝗜𝗠𝗚",
-          "desc": "Generate imagen ig story.",
+          "name": "𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗣𝗼𝘀𝘁",
+          "desc": "Generate imagen Instagram post.",
+          "path": "/maker/igpost",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "pp": "Enter pp : https://cdn.shadow/files/xxxxxx.jpg",
+            "username": "Enter @username...",
+            "media": "Enter media..."
+          }
+        },
+        {
+          "name": "𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗦𝘁𝗼𝗿𝘆 𝗜𝗠𝗚",
+          "desc": "Generate imagen Instagram story.",
           "path": "/maker/igstory",
           "method": "GET",
           "status": true,
