@@ -1,14 +1,9 @@
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas')
 const fs = require('fs')
 const path = require('path')
-const crypto = require('crypto')
 
 module.exports = function (app) {
 
-  const FILES_DIR = path.join(__dirname, 'files')
-  if (!fs.existsSync(FILES_DIR)) fs.mkdirSync(FILES_DIR, { recursive: true })
-
-  // Registrar fuente
   const fontPath = path.join(__dirname, 'font', 'Poppins-SemiBold.ttf')
 
   async function loadAssets() {
@@ -38,13 +33,9 @@ module.exports = function (app) {
     const canvas = createCanvas(template.width, template.height)
     const ctx = canvas.getContext('2d')
 
-    // Fondo template
     ctx.drawImage(template, 0, 0)
-
-    // Imagen principal
     ctx.drawImage(image, 53, 215, 610, 845)
 
-    // Avatar circular
     const ppX = 116, ppY = 148, ppSize = 65
     ctx.save()
     ctx.beginPath()
@@ -54,7 +45,6 @@ module.exports = function (app) {
     ctx.drawImage(avatar, ppX, ppY, ppSize, ppSize)
     ctx.restore()
 
-    // Username
     ctx.font = '25px Poppins'
     ctx.fillStyle = '#7A3232'
     ctx.textAlign = 'left'
@@ -64,7 +54,6 @@ module.exports = function (app) {
     return canvas.encode('png')
   }
 
-  // GET /tools/fakepost?pp=URL&username=@zhuxin&media=URL
   app.get('/maker/igpost', async (req, res) => {
     try {
       const { pp, username, media } = req.query
@@ -74,23 +63,10 @@ module.exports = function (app) {
 
       const buffer = await fakePost(pp, username, media)
 
-      // Guardar en /files
-      const filename = `fakepost_${crypto.randomBytes(8).toString('hex')}.png`
-      const filePath = path.join(FILES_DIR, filename)
-      fs.writeFileSync(filePath, buffer)
-
-      // Auto-eliminar en 10 minutos
-      setTimeout(() => {
-        if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-      }, 10 * 60 * 1000)
-
-      const host = `${req.protocol}://${req.get('host')}`
-
-      res.json({
-        status: true,
-        url: `${host}/files/d?token=${filename.replace('.png', '')}&exp=${Date.now() + 10 * 60 * 1000}`,
-        filename
-      })
+      // ← Devolver imagen directo
+      res.setHeader('Content-Type', 'image/png')
+      res.setHeader('Content-Disposition', 'inline; filename="igpost.png"')
+      res.send(buffer)
 
     } catch (err) {
       res.json({ status: false, error: err.message })
