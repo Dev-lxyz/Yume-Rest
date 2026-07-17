@@ -29,7 +29,7 @@
     "fast-xml-parser": "latest",
     
     "tesseract.js": "latest",
- 
+    "ruhend-scraper": "^7.0.4",
  
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
