@@ -65,7 +65,7 @@ module.exports = function (app) {
   }
 
   // GET /tools/fakepost?pp=URL&username=@zhuxin&media=URL
-  app.get('/tools/fakepost', async (req, res) => {
+  app.get('/maker/igpost', async (req, res) => {
     try {
       const { pp, username, media } = req.query
 
