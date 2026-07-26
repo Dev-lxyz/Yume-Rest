@@ -751,7 +751,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "text": "Enter text..."
+            "text": "Enter text...",
+            "theme": "Enter theme..."
           }
         },
         {
