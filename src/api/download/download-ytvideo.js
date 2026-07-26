@@ -1,94 +1,128 @@
-const axios = require('axios')
+// Desarrollado por Ander
 
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
-  'Accept': '*/*',
-  'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
-  'Origin': 'https://mp3yt.is',
-  'Referer': 'https://mp3yt.is/',
-}
+const API_URL = 'https://hub.convert1s.com/api/download'
+const ORIGIN = 'https://real-y2mate.com'
+const REFERER = 'https://real-y2mate.com/'
+const YT_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0'
+const VALID_QUALITIES = ['144p', '240p', '360p', '480p', '720p', '1080p', '1440p', '2160p']
+const DEFAULT_QUALITY = '1080p'
+const POLL_INTERVAL = 2500
+const POLL_MAX = 80
 
-const FORMATS = ['mp3', 'mp4', 'm4a', 'webm']
-
-// ─── Core ─────────────────────────────────────────────────────
-async function cnvcx(url, format = 'mp3') {
-  // 1. Key
-  const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
-    headers: HEADERS,
-    timeout: 10000,
-  })
-
-  if (!keyData?.key) throw new Error('No se pudo obtener la key')
-
-  // 2. Info del video
-  const { data: info } = await axios.post(
-    'https://cnv.cx/v2/getVideoInfo',
-    `link=${encodeURIComponent(url)}`,
-    {
-      headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 15000,
-    }
-  )
-
-  if (!info?.title) throw new Error('No se pudo obtener info del video')
-
-  // 3. Convertir
-  const { data: convert } = await axios.post(
-    'https://cnv.cx/v2/converter',
-    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=480&vCodec=h264`,
-    {
-      headers: {
-        ...HEADERS,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'key': keyData.key,
-      },
-      timeout: 30000,
-    }
-  )
-
-  if (convert.status !== 'tunnel' || !convert.url)
-    throw new Error(convert.message || convert.error || 'Conversión fallida')
-
+function baseHeaders(extra = {}) {
   return {
-    title: info.title || null,
-    channel: info.channelTitle || null,
-    duration: info.videoTime || null,
-    thumbnail: info.thumbnail || null,
-    format,
-    quality: "480p",
-    filename: convert.filename || null,
-    dl: convert.url,
+    accept: 'application/json',
+    'accept-language': 'es-419,es;q=0.9,es-ES;q=0.8,en;q=0.7',
+    origin: ORIGIN,
+    referer: REFERER,
+    'user-agent': USER_AGENT,
+    ...extra
   }
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
+function extractVideoId(url) {
+  return String(url || '').match(YT_REGEX)?.[1] || null
+}
+
+function normalizeQuality(quality) {
+  const q = String(quality || '').replace(/p$/i, '')
+  return q && VALID_QUALITIES.includes(`${q}p`) ? `${q}p` : DEFAULT_QUALITY
+}
+
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms))
+}
+
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0))
+  const h = Math.floor(s / 3600)
+  const min = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0
+    ? `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${min}:${String(sec).padStart(2, '0')}`
+}
+
+async function convert(url, quality = DEFAULT_QUALITY) {
+  const videoId = extractVideoId(url)
+  if (!videoId) throw new Error('Enlace de YouTube inválido')
+  const q = normalizeQuality(quality)
+
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: baseHeaders({ 'content-type': 'application/json' }),
+    body: JSON.stringify({
+      url,
+      os: 'windows',
+      output: { type: 'video', format: 'mp4', quality: q },
+      audio: { bitrate: '128k' }
+    })
+  })
+  if (!res.ok) throw new Error(`El servicio respondió HTTP ${res.status}`)
+  const data = await res.json()
+  if (!data.statusUrl) throw new Error(data.error || 'No se pudo iniciar la conversión')
+
+  let title = data.title || ''
+  for (let i = 0; i < POLL_MAX; i++) {
+    const statusRes = await fetch(data.statusUrl, { headers: baseHeaders() })
+    if (!statusRes.ok) { await sleep(POLL_INTERVAL); continue }
+    const status = await statusRes.json()
+    if (status.title) title = status.title
+    if (status.status === 'error' || status.status === 'failed') {
+      throw new Error(status.error || 'La conversión falló')
+    }
+    if (status.status === 'completed' && status.downloadUrl) {
+      return {
+        videoId,
+        downloadUrl: status.downloadUrl,
+        title,
+        selectedQuality: data.selectedQuality || q,
+        duration: data.duration || status.duration || 0
+      }
+    }
+    await sleep(POLL_INTERVAL)
+  }
+  throw new Error('La conversión tardó demasiado, intenta de nuevo')
+}
+
 module.exports = function (app) {
 
-  // GET /download/cnvcx?url=https://youtu.be/xxx&format=mp3
+  // ─── Cache 5 minutos ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
+  // GET /download/y2mate?url=...&quality=1080p
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, format = 'mp4' } = req.query
+      const { url, quality = DEFAULT_QUALITY } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      if (!url)
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parametro ?url=',
-          formats: FORMATS,
-        })
+      const q = normalizeQuality(quality)
+      const key = `${url}|${q}`
+      const cached = getCache(key)
+      if (cached) return res.json({ status: true, cached: true, data: cached })
 
-      if (!FORMATS.includes(format))
-        return res.status(400).json({
-          status: false,
-          message: `Format inválido. Disponibles: ${FORMATS.join(', ')}`,
-        })
+      const data = await convert(url, q)
+      const result = { ...data, durationText: formatDuration(data.duration) }
 
-      const result = await cnvcx(url, format)
+      setCache(key, result)
 
-      return res.json({ status: true, data: { ...result } })
+      res.json({ status: true, data: result })
 
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
-
 }
