@@ -1,41 +1,107 @@
-const BASE = 'https://p.savenow.to'
-const APIKEY = 'dfcb6d76f2f6a9894gjkege8a4ab232222'
-const HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
-  Accept: '*/*',
-  'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
-  Referer: 'https://y2down.cc/',
-  Origin: 'https://y2down.cc',
+// Desarrollado por Ander
+
+const API_BASE = 'https://embed.dlsrv.online'
+const YT_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0'
+const VIDEO_QUALITIES = ['144', '240', '360', '480', '720', '1080']
+const DEFAULT_VIDEO_QUALITY = '1080'
+const AUDIO_QUALITY = '128'
+
+function apiHeaders(videoId) {
+  return {
+    accept: '*/*',
+    'accept-language': 'es-419,es;q=0.9,es-ES;q=0.8,en;q=0.7',
+    'content-type': 'application/json',
+    origin: API_BASE,
+    referer: `${API_BASE}/v2/full?videoId=${videoId}`,
+    'user-agent': USER_AGENT
+  }
 }
 
-async function download(url, format = '360') {
-  const params = new URLSearchParams({ format, url, apikey: APIKEY })
-  const initRes = await fetch(`${BASE}/api/v2/download?${params}`, { headers: HEADERS })
-  const initData = await initRes.json()
+function extractVideoId(url) {
+  return String(url || '').match(YT_REGEX)?.[1] || null
+}
 
-  if (!initData.success) throw new Error(JSON.stringify(initData))
+async function getInfo(videoId) {
+  const res = await fetch(`${API_BASE}/api/info`, {
+    method: 'POST',
+    headers: apiHeaders(videoId),
+    body: JSON.stringify({ videoId })
+  })
+  if (!res.ok) throw new Error(`El servicio respondió HTTP ${res.status}`)
+  const data = await res.json()
+  if (data.status !== 'info' || !data.info) throw new Error('No se pudo obtener la información del video')
 
-  const progressUrl = `${BASE}/api/progress?id=${initData.id}`
-
-  const maxAttempts = 60 // ~60s de espera máxima
-  let attempts = 0
-
-  while (attempts < maxAttempts) {
-    await new Promise((r) => setTimeout(r, 1000))
-    const progRes = await fetch(progressUrl, { headers: HEADERS })
-    const progData = await progRes.json()
-
-    if (progData.success && progData.download_url) {
-      return progData.download_url
+  const videos = []
+  for (const f of data.info.formats || []) {
+    if (f.type === 'video') {
+      const q = String(f.quality).replace(/p$/i, '')
+      videos.push({ quality: q, size: Number(f.fileSize) || 0 })
     }
-    if (progData.success === false) {
-      throw new Error(JSON.stringify(progData))
-    }
-    attempts++
+  }
+  videos.sort((a, b) => Number(b.quality) - Number(a.quality))
+
+  return {
+    videoId,
+    title: data.info.title || 'YouTube',
+    author: data.info.author || '',
+    duration: Number(data.info.duration) || 0,
+    thumbnail: data.info.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    videos
+  }
+}
+
+async function getDownload(videoId, format, quality) {
+  const res = await fetch(`${API_BASE}/api/download/${format}`, {
+    method: 'POST',
+    headers: apiHeaders(videoId),
+    body: JSON.stringify({ videoId, format, quality: String(quality) })
+  })
+  if (!res.ok) throw new Error(`El servicio rechazó la descarga (HTTP ${res.status})`)
+  const data = await res.json()
+  if (data.status !== 'tunnel' || !data.url) throw new Error('No se pudo generar el enlace de descarga')
+  return { url: data.url, filename: data.filename || '', duration: Number(data.duration) || 0 }
+}
+
+async function getVideo(url, quality = DEFAULT_VIDEO_QUALITY) {
+  const videoId = extractVideoId(url)
+  if (!videoId) throw new Error('Enlace de YouTube inválido')
+
+  const info = await getInfo(videoId)
+  const available = info.videos.map(v => v.quality)
+  let q = VIDEO_QUALITIES.includes(String(quality).replace(/p$/i, '')) ? String(quality).replace(/p$/i, '') : DEFAULT_VIDEO_QUALITY
+  if (available.length && !available.includes(q)) {
+    q = available.find(a => Number(a) <= Number(q)) || available[available.length - 1]
   }
 
-  throw new Error('Timeout esperando el resultado de la descarga.')
+  const tunnel = await getDownload(videoId, 'mp4', q)
+  const size = info.videos.find(v => v.quality === q)?.size || 0
+  return { ...info, quality: q, size, downloadUrl: tunnel.url, filename: tunnel.filename }
+}
+
+async function getAudio(url) {
+  const videoId = extractVideoId(url)
+  if (!videoId) throw new Error('Enlace de YouTube inválido')
+
+  const info = await getInfo(videoId)
+  const tunnel = await getDownload(videoId, 'mp3', AUDIO_QUALITY)
+  return { ...info, bitrate: AUDIO_QUALITY, downloadUrl: tunnel.url, filename: tunnel.filename }
+}
+
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0))
+  const h = Math.floor(s / 3600)
+  const min = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0
+    ? `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${min}:${String(sec).padStart(2, '0')}`
+}
+
+function formatSize(bytes) {
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`
+  return `${Math.ceil(bytes / 1024)} KB`
 }
 
 module.exports = function (app) {
@@ -55,19 +121,48 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /download/savenow?url=...&format=360
+  // GET /download/ytvideo?url=...&quality=1080
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, format = '360' } = req.query
+      const { url, quality = DEFAULT_VIDEO_QUALITY } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      const key = `${url}|${format}`
+      const key = `video:${url}:${quality}`
       const cached = getCache(key)
       if (cached) return res.json({ status: true, cached: true, data: cached })
 
-      const downloadUrl = await download(url, format)
+      const data = await getVideo(url, quality)
+      const result = {
+        ...data,
+        durationText: formatDuration(data.duration),
+        sizeText: formatSize(data.size)
+      }
 
-      const result = { download_url: downloadUrl, format }
+      setCache(key, result)
+
+      res.json({ status: true, data: result })
+
+    } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
+  })
+
+  // GET /download/ytaudio2?url=...
+  app.get('/download/ytaudio2', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
+
+      const key = `audio:${url}`
+      const cached = getCache(key)
+      if (cached) return res.json({ status: true, cached: true, data: cached })
+
+      const data = await getAudio(url)
+      const result = {
+        ...data,
+        durationText: formatDuration(data.duration)
+      }
+
       setCache(key, result)
 
       res.json({ status: true, data: result })
