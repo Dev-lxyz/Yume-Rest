@@ -1,8 +1,3 @@
-/*
-  Create: t.ms/IkyyExecutive
-  RestApis: api.ikyyxd.my.id
-  Note: Ytmp3 lumayan fast sih
-*/
 
 const axios = require('axios')
 
