@@ -1969,6 +1969,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗣𝗶𝗻𝘁𝗲𝗿𝗲𝘀𝘁 𝗦𝘁𝗮𝗹𝗸",
+          "desc": "Informacion de un usuario de pinterest.",
+          "path": "/stalk/pinterest",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "username": "Enter username."
+          }
+        },
+        {
           "name": "𝗦𝘁𝗮𝗹𝗸 𝗙𝗿𝗲𝗲𝗙𝗶𝗿𝗲",
           "desc": "Informacion de usuarios de freefire",
           "path": "/stalk/freefire",

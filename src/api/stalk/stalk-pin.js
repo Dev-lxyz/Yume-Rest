@@ -46,7 +46,6 @@ module.exports = function (app) {
         cache.set(key, { data, exp: Date.now() + CACHE_TTL })
     }
 
-    // GET /stalk/pinterest?username=...
     app.get('/stalk/pinterest', async (req, res) => {
         try {
             const { username } = req.query
