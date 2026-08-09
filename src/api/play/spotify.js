@@ -110,12 +110,13 @@ module.exports = function (app) {
 
       const { metadata, mp3, cover } = await downloadSpotify(track.url)
 
-      // ─── Sube el audio a tu propia API de archivos ───
+      // ─── Sube el audio y la imagen a tu propia API de archivos ───
       const baseUrl = `${req.protocol}://${req.get('host')}`
-      const uploadAudio = await axios.get(`${baseUrl}/api/files`, {
-        params: { url: mp3 },
-        headers: HEADERS
-      })
+
+      const [uploadAudio, uploadCover] = await Promise.all([
+        axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3 }, headers: HEADERS }),
+        axios.get(`${baseUrl}/files/spotify`, { params: { url: cover || metadata.cover || track.image }, headers: HEADERS })
+      ])
 
       const result = {
         title: metadata.name || track.title,
@@ -123,7 +124,7 @@ module.exports = function (app) {
         album: metadata.album || track.album,
         duration: metadata.duration || track.duration,
         publish: track.publish,
-        image: cover || metadata.cover || track.image,
+        image: uploadCover.data?.data?.dl || cover || metadata.cover || track.image,
         link: track.url,
         download: uploadAudio.data?.data?.dl || mp3,
         size: uploadAudio.data?.data?.size_mb || uploadAudio.data?.data?.size || null
@@ -137,4 +138,6 @@ module.exports = function (app) {
       res.status(500).json({ status: false, message: e.message })
     }
   })
+
+
 }
