@@ -115,7 +115,7 @@ module.exports = function (app) {
 
       const [uploadAudio, uploadCover] = await Promise.all([
         axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3 }, headers: HEADERS }),
-        axios.get(`${baseUrl}/files/spotify`, { params: { url: cover || metadata.cover || track.image }, headers: HEADERS })
+        axios.get(`${baseUrl}/api/files`, { params: { url: cover || metadata.cover || track.image }, headers: HEADERS })
       ])
 
       const result = {
