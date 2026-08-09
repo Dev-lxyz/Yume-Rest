@@ -149,7 +149,7 @@ module.exports = function (app) {
       if (!['128', '320'].includes(quality))
         return res.status(400).json({ status: false, message: '❀ Calidad inválida. Usa 128 o 320' })
 
-      const { data } = await axios.get('https://api.delirius.store/search/spotify', {
+      const { data } = await axios.get('https://api.delirius.online/search/spotify', {
         params: { q, limit: parseInt(limit) },
         timeout: 15000,
       })
