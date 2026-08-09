@@ -62,7 +62,7 @@ module.exports = function (app) {
       })
 
       const ext = path.extname(imgUrl) || ".png"
-      const name = crypto.randomBytes(16).toString("hex") + ext
+      const name = crypto.randomBytes(5).toString("hex") + ext
       const filePath = path.join(process.cwd(), "files", name)
 
       fs.writeFileSync(filePath, img.data)

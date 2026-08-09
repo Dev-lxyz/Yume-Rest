@@ -197,7 +197,7 @@ module.exports = function (app) {
             album: track.album || null,
             duration: formatDuration(duration || track.duration),
             bitrate: bitrate,
-            popularity: track.popularity || null,
+          //  popularity: track.popularity || null,
             publish: track.publish || null,
             url: track.url || null,
             image: track.image || null,

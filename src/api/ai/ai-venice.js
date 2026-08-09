@@ -71,7 +71,7 @@ module.exports = function(app) {
         if (!message) {
             return res.status(400).json({
                 status: false,
-                error: "Falta pramtero?"
+                error: "Falta pramtero ?message="
             });
         }
 

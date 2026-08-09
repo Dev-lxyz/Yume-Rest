@@ -443,7 +443,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "text": "Enter text..."
+            "message": "Enter text..."
           }
         },
         {
@@ -2064,6 +2064,16 @@
       "name": "DOWNLOAD",
       "status": true,
       "items": [
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗺𝗮𝘁𝗲",
+          "desc": "Downloader from Spotify (spotmate.online).",
+          "path": "/download/spotmate",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url..."
+          }
+        },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗚 𝗦𝘁𝗼𝗿𝘆",
           "desc": "Downloader from Instagram story",

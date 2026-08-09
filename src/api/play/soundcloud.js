@@ -73,7 +73,7 @@ module.exports = function (app) {
       if (!q) {
         return res.status(400).json({
           status: false,
-          message: 'Falta parámetro "q"'
+          message: '🍡 Falta parámetro "?q="'
         });
       }
 
