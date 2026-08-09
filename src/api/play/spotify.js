@@ -118,7 +118,7 @@ async function gamepvzDownload(url) {
 }
 
 async function uploadToNexus(directUrl, baseUrl) {
-  const { data } = await axios.get(`${baseUrl}/api/files`, {
+  const { data } = await axios.get(`${baseUrl}/files/spotify`, {
     params: { url: directUrl },
     timeout: 60000,
   })
@@ -141,7 +141,7 @@ module.exports = function (app) {
     try {
       const { q, limit = '1', quality = '320' } = req.query
 
-      const baseUrl = `https://school-anime.onrender.com`
+      const baseUrl = `${req.protocol}://${req.get("host")}`
 
       if (!q)
         return res.status(400).json({ status: false, message: '❀ Falta el parámetro ?q=' })
