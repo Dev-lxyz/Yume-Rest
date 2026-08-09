@@ -50,7 +50,7 @@ module.exports = function (app) {
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
 
-      const search = await axios.get(`/search/applemusic`, {
+      const search = await axios.get(`${req.protocol}://${req.get("host")}/search/applemusic`, {
         params: { q, limit: 1 },
         headers: HEADERS
       })
@@ -59,13 +59,13 @@ module.exports = function (app) {
       if (!track) return res.json({ status: false, message: 'No se encontraron resultados para esa busqueda' })
 
       // Upload cover
-      const uploadCover = await axios.get(`/api/files`, {
+      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
         params: { url: track.cover },
         headers: HEADERS
       })
 
       // Download
-      const download = await axios.get(`/download/aplmate`, {
+      const download = await axios.get(`${req.protocol}://${req.get("host")}/download/aplmate`, {
         params: { url: track.link },
         headers: HEADERS
       })
@@ -74,7 +74,7 @@ module.exports = function (app) {
       if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
 
       // Upload audio
-      const uploadAudio = await axios.get(`/api/files`, {
+      const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
         params: { url: downloadLink },
         headers: HEADERS
       })
