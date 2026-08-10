@@ -1,262 +1,83 @@
+const axios = require('axios')
+
+const baseHeaders = {
+  'sec-ch-ua-platform': '"Android"',
+  'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36',
+  'sec-ch-ua': '"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"',
+  'sec-ch-ua-mobile': '?1',
+  'accept': '*/*',
+  'origin': 'https://downr.org',
+  'referer': 'https://downr.org/'
+}
+
+async function downr(url) {
+  const analyticsRes = await axios.get('https://downr.org/.netlify/functions/analytics', {
+    headers: baseHeaders
+  })
+
+  const setCookieHeaders = analyticsRes.headers['set-cookie']
+  const activeCookies = []
+  if (setCookieHeaders) {
+    activeCookies.push(...setCookieHeaders.map(c => c.split(';')[0]))
+  }
+
+  if (activeCookies.length === 0) {
+    throw new Error("No se pudo obtener la cookie 'sess' del endpoint de analytics")
+  }
+
+  const postHeaders = {
+    ...baseHeaders,
+    'content-type': 'application/json',
+    'sec-fetch-site': 'same-origin',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+    'cookie': activeCookies.join('; ')
+  }
+
+  const response = await axios.post('https://downr.org/.netlify/functions/bbc', {
+    url
+  }, { headers: postHeaders })
+
+  return response.data
+}
+
 module.exports = function (app) {
-  const axios = require("axios");
-  const BASE = "https://downr.org";
-  const ANALYTICS = `${BASE}/.netlify/functions/analytics`;
-  const DOWNLOAD = `${BASE}/.netlify/functions/download`;
-  const NYT = `${BASE}/.netlify/functions/nyt`;
-  const UA = "Mozilla/5.0 (Linux; Android 15; SM-F958 Build/AP3A.240905.015) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.86 Mobile Safari/537.36";
-  function parseCookie(setCookie = []) {
-    return setCookie
-      .map(v => v.split(";")[0])
-      .join("; ");
+
+  // ─── Cache 5 minutos ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
   }
 
-  function parseData(data) {
-    if (typeof data !== "string") {
-      return data;
-    }
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
 
-    const text = data.trim();
-
+  // GET /download/downr?url=...
+  app.get('/download/aio/v2', async (req, res) => {
     try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
-  }
+      const { url } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-  function isOk(status, data) {
-    const isObject =
-      data && typeof data === "object";
+      const cached = getCache(url)
+      if (cached) return res.json({ status: true, cached: true, data: cached })
 
-    if (status < 200 || status >= 300) {
-      return false;
-    }
+      const data = await downr(url)
 
-    if (data === null || data === undefined) {
-      return false;
-    }
+      setCache(url, data)
 
-    if (data === "") {
-      return false;
-    }
-
-    if (data === "error") {
-      return false;
-    }
-
-    if (data === "failed") {
-      return false;
-    }
-
-    if (data === "user_retry_required") {
-      return false;
-    }
-
-    if (isObject && data.error === true) {
-      return false;
-    }
-
-    if (isObject && data.status === false) {
-      return false;
-    }
-
-    if (isObject && data.success === false) {
-      return false;
-    }
-
-    return true;
-  }
-
-  function getError(data, status) {
-    if (typeof data === "string") {
-      return data || `HTTP ${status}`;
-    }
-
-    if (data && typeof data === "object") {
-      return (
-        data.message ||
-        data.error ||
-        data.status ||
-        data.reason ||
-        `HTTP ${status}`
-      );
-    }
-
-    return `HTTP ${status}`;
-  }
-
-  async function getCookie() {
-    const res = await axios.get(
-      ANALYTICS,
-      {
-        timeout: 30000,
-        validateStatus: () => true,
-        responseType: "text",
-        transformResponse: [v => v],
-        headers: {
-          accept: "*/*",
-          referer: `${BASE}/`,
-          "user-agent": UA
-        }
-      }
-    );
-
-    return parseCookie(
-      res.headers["set-cookie"] || []
-    );
-  }
-
-  async function postEndpoint(
-    endpoint,
-    url,
-    cookie = ""
-  ) {
-    const res = await axios.post(
-      endpoint,
-      { url },
-      {
-        timeout: 120000,
-        validateStatus: () => true,
-        responseType: "text",
-        transformResponse: [v => v],
-        headers: {
-          accept: "*/*",
-          "accept-encoding":
-            "gzip, deflate, br",
-          "accept-language":
-            "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-          "content-type":
-            "application/json",
-          cookie,
-          origin: BASE,
-          referer: `${BASE}/`,
-          "sec-ch-ua":
-            '"Chromium";v="137", "Not/A)Brand";v="24"',
-          "sec-ch-ua-mobile": "?1",
-          "sec-ch-ua-platform":
-            '"Android"',
-          "sec-fetch-dest": "empty",
-          "sec-fetch-mode": "cors",
-          "sec-fetch-site":
-            "same-origin",
-          "user-agent": UA
-        }
-      }
-    );
-
-    return {
-      endpoint,
-      status: res.status,
-      data: parseData(res.data)
-    };
-  }
-
-  async function tryDownload(url) {
-    let cookie = await getCookie();
-
-    let result = await postEndpoint(
-      DOWNLOAD,
-      url,
-      cookie
-    );
-
-    if (isOk(result.status, result.data)) {
-      return result;
-    }
-
-    cookie = await getCookie();
-
-    result = await postEndpoint(
-      DOWNLOAD,
-      url,
-      cookie
-    );
-
-    if (isOk(result.status, result.data)) {
-      return result;
-    }
-
-    result = await postEndpoint(
-      NYT,
-      url,
-      cookie
-    );
-
-    return result;
-  }
-
-  async function downr(url) {
-    try {
-      if (
-        !url ||
-        !/^https?:\/\//i.test(url)
-      ) {
-        throw new Error("Invalid url.");
-      }
-
-      const result =
-        await tryDownload(url);
-
-      const ok = isOk(
-        result.status,
-        result.data
-      );
-
-      return {
-        source: url,
-        data: ok
-          ? result.data
-          : null,
-        
-        error: ok
-          ? null
-          : getError(
-              result.data,
-              result.status
-            )
-      };
+      res.json({ status: true, data })
 
     } catch (err) {
-      return {
-        data: null,
-        error: err.message
-      };
-    }
-  }
-
-  app.get("/download/aio/v2", async (req, res) => {
-    try {
-      const { url } = req.query;
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message:
-            "Falta el parámetro ?url="
-        });
+      if (err.response) {
+        return res.json({ status: false, message: err.response.data })
       }
-
-      const result = await downr(url);
-
-      res.json({
-        status: true,
-        result
-      });
-
-    } catch (err) {
-      console.error(
-        "[DOWNR]",
-        err.response?.data ||
-          err.message
-      );
-
-      res.status(500).json({
-        status: false,
-        message:
-          err.message ||
-          "Error al descargar"
-      });
+      res.json({ status: false, message: err.message })
     }
-  });
-};
+  })
+}
