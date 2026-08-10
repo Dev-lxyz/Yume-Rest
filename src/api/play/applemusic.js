@@ -7,7 +7,7 @@ module.exports = function (app) {
 
   // ─── Cache 5 minutos ───
   const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
+  const CACHE_TTL = 1 * 60 * 1000
 
   function getCache(key) {
     const item = cache.get(key)
