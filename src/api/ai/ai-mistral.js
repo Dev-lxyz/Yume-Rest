@@ -29,34 +29,13 @@ async function askMistral(text, model = 'mistral-small-latest') {
 
 module.exports = function (app) {
 
-  // ─── Cache 5 minutos ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
-  }
-
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
-
   // GET /ai/mistral?text=...&model=mistral-small-latest
   app.get('/ai/mistral', async (req, res) => {
     try {
       const { text, model = 'mistral-small-latest' } = req.query
       if (!text) return res.json({ status: false, message: '🍡 Falta el parametro ?text=' })
 
-      const key = `${text}|${model}`
-      const cached = getCache(key)
-      if (cached) return res.json({ status: true, cached: true, result: cached })
-
       const result = await askMistral(text, model)
-
-      setCache(key, result)
 
       res.json({ status: true, result })
 
