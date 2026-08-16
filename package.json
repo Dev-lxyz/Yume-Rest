@@ -4,8 +4,7 @@
   "description": "A simple and customizable API documentation interface built with requiere full velocidad para esta api ya k cuenta con más de 300 endpoint Express.js.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
-    "install": "curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp && chmod +x yt-dlp && ./yt-dlp --version"
+    "start": "node index.js"
   },
   "engines": {
     "node": ">=21.7.3",
