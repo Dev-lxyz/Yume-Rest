@@ -2233,9 +2233,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "url": "Enter url...",
-            "format": "Enter formato : MP3, MP4,",
-            "key": ""
+            "id": "Enter url..."
           }
         },
         {
