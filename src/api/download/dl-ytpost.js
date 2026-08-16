@@ -94,7 +94,7 @@ module.exports = function (app) {
     }
 
     // GET /api/ytpost?url=https://youtube.com/post/...
-    app.get('/tools/ytpost', async (req, res) => {
+    app.get('/download/ytpost', async (req, res) => {
         try {
             const { url } = req.query
             if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })

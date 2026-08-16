@@ -2075,6 +2075,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗽𝗼𝘀𝘁",
+          "desc": "Downloader from YouTube Post.",
+          "path": "/download/ytpost",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url..."
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗺𝗮𝘁𝗲",
           "desc": "Downloader from Spotify (spotmate.online).",
           "path": "/download/spotmate",

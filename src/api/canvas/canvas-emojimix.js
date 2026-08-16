@@ -13,7 +13,7 @@ module.exports = function (app) {
 
       const [emoji1, emoji2] = parts
 
-      const apiKey = "AIzaSyAyimkuYQYF_FXVALexPuGQctUWRURdCYQ"
+      const apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
 
       const apiUrl =
         `https://tenor.googleapis.com/v2/featured` +
