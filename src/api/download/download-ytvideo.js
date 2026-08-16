@@ -1,94 +1,73 @@
+/*
+# Name : YouTube Downloader (Fast banget jir)
+# Url : https://www.clipto.com
+*/
 const axios = require('axios')
 
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
-  'Accept': '*/*',
-  'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
-  'Origin': 'https://mp3yt.is',
-  'Referer': 'https://mp3yt.is/',
-}
-
-const FORMATS = ['mp3', 'mp4', 'm4a', 'webm']
-
-// ─── Core ─────────────────────────────────────────────────────
-async function cnvcx(url, format = 'mp3') {
-  // 1. Key
-  const { data: keyData } = await axios.get('https://cnv.cx/v2/sanity/key', {
-    headers: HEADERS,
-    timeout: 10000,
-  })
-
-  if (!keyData?.key) throw new Error('No se pudo obtener la key')
-
-  // 2. Info del video
-  const { data: info } = await axios.post(
-    'https://cnv.cx/v2/getVideoInfo',
-    `link=${encodeURIComponent(url)}`,
-    {
-      headers: { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 15000,
-    }
-  )
-
-  if (!info?.title) throw new Error('No se pudo obtener info del video')
-
-  // 3. Convertir
-  const { data: convert } = await axios.post(
-    'https://cnv.cx/v2/converter',
-    `link=${encodeURIComponent(url)}&format=${format}&audioBitrate=320&videoQuality=480&vCodec=h264`,
+async function getYoutubeInfo(youtubeUrl) {
+  const response = await axios.post(
+    'https://www.clipto.com/api/youtube',
+    { url: youtubeUrl },
     {
       headers: {
-        ...HEADERS,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'key': keyData.key,
-      },
-      timeout: 30000,
+        'Accept': 'application/json, text/plain, */*',
+        'Content-Type': 'application/json'
+      }
     }
   )
 
-  if (convert.status !== 'tunnel' || !convert.url)
-    throw new Error(convert.message || convert.error || 'Conversión fallida')
-
-  return {
-    title: info.title || null,
-    channel: info.channelTitle || null,
-    duration: info.videoTime || null,
-    thumbnail: info.thumbnail || null,
-    format,
-    quality: "480p",
-    filename: convert.filename || null,
-    dl: convert.url,
-  }
+  return response.data
 }
 
-// ─── Endpoint ─────────────────────────────────────────────────
 module.exports = function (app) {
 
-  // GET /download/cnvcx?url=https://youtu.be/xxx&format=mp3
+  // ─── Cache 5 minutos ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
+  // GET /download/clipto?url=...
   app.get('/download/ytvideo', async (req, res) => {
     try {
-      const { url, format = 'mp4' } = req.query
+      const { url } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      if (!url)
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parametro ?url=',
-          formats: FORMATS,
-        })
+      const cached = getCache(url)
+      if (cached) return res.json({ status: true, cached: true, data: cached })
 
-      if (!FORMATS.includes(format))
-        return res.status(400).json({
-          status: false,
-          message: `Format inválido. Disponibles: ${FORMATS.join(', ')}`,
-        })
+      const data = await getYoutubeInfo(url)
 
-      const result = await cnvcx(url, format)
+      if (!data.medias?.length) {
+        return res.json({ status: false, message: 'No se encontraron formatos disponibles' })
+      }
 
-      return res.json({ status: true, data: { ...result } })
+      const videos = data.medias.filter(m => m.type === 'video')
+      const audios = data.medias.filter(m => m.type === 'audio')
+
+      const result = {
+        title: data.title,
+        duration: data.duration,
+        thumbnail: data.thumbnail,
+        video: videos
+       // audio: audios
+      }
+
+      setCache(url, result)
+
+      res.json({ status: true, data: result })
 
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      res.json({ status: false, message: err.response?.data || err.message })
     }
   })
-
 }
