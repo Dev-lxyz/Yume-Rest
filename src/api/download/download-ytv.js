@@ -1,4 +1,4 @@
-module.exports = function (app) {
+/*module.exports = function (app) {
 
   const axios = require('axios')
   const CONFIG = {
@@ -161,4 +161,46 @@ module.exports = function (app) {
     }
   })
 
+}*/
+
+const axios = require('axios')
+
+const APIKEY = 'lem539'
+
+module.exports = function (app) {
+
+  // GET /download/ytv?url=https://youtu.be/...
+  // Devuelve el video directo (streaming), no JSON
+  app.get('/download/ytmp4', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
+
+      // ─── obtiene la info + link del video ───
+      const { data } = await axios.get('https://api.lempi.lat/dl/ytv', {
+        params: { url, apikey: APIKEY }
+      })
+
+      if (!data.status || !data.datos?.url) {
+        return res.json({ status: false, message: 'No se pudo obtener el video' })
+      }
+
+      const videoUrl = data.datos.url
+      const filename = data.datos.archivo || 'video.mp4'
+
+      // ─── pide el video como stream y lo pipea directo a la respuesta ───
+      const videoRes = await axios.get(videoUrl, { responseType: 'stream' })
+
+      res.set('Content-Type', 'video/mp4')
+      res.set('Content-Disposition', `inline; filename="${filename}"`)
+      if (videoRes.headers['content-length']) {
+        res.set('Content-Length', videoRes.headers['content-length'])
+      }
+
+      videoRes.data.pipe(res)
+
+    } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
+  })
 }
