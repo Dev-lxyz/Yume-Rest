@@ -212,7 +212,7 @@ module.exports = function (app) {
   }
 
   // GET /download/tiktok?url=...
-  app.get('/download/tiktok', async (req, res) => {
+  app.get('/download/tiktok2', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
