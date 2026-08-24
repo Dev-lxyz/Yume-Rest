@@ -71,7 +71,7 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /download/downr2?url=...
+  // GET /download/aio/v2?url=...
   app.get('/download/aio/v2', async (req, res) => {
     try {
       const { url } = req.query
