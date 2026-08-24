@@ -99,7 +99,7 @@ async function getDownloadData(youtubeUrl, format = 'mp3', quality = null) {
 }
 
 module.exports = function(app) {
-  app.get('/download/ytdl', async (req, res) => {
+  app.get('/download/ytdl/v2', async (req, res) => {
     try {
       const { q, format = 'mp3', quality = null } = req.query;
       if (!q) return res.status(400).json({ status: false, result: { message: 'Falta el parámetro q' } });

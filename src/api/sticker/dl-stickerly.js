@@ -1,4 +1,5 @@
 const axios = require('axios')
+const { createApiKeyMiddleware } = require('./../../lib/apikey.js')
 
 module.exports = function (app) {
 
@@ -9,13 +10,12 @@ module.exports = function (app) {
     'content-type': 'application/json',
   }
 
-  // 🔥 formato 12989 → 12.899
   function formatNumber(n) {
     if (!n) return 0
     return Number(n).toLocaleString('es-PE')
   }
 
-  app.get('/sticker/download/stickerly', async (req, res) => {
+  app.get('/sticker/download/stickerly', createApiKeyMiddleware(), async (req, res) => {
     try {
       const { url } = req.query
 
@@ -73,7 +73,8 @@ module.exports = function (app) {
           stickerCount: stickers.length,
           thumbnail: pack.resourceUrlPrefix + pack.resourceFiles?.[pack.trayIndex],
           date: now.toISOString().split('T')[0],
-          time: now.toTimeString().split(' ')[0]
+          time: now.toTimeString().split(' ')[0],
+          link: `https://sticker.ly/s/${packId}`
         },
         stickers
       })

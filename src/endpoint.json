@@ -792,6 +792,18 @@
       "status": true,
       "items": [
         {
+          "name": "𝗠𝘂𝘀𝗶𝗰 𝗙𝗿𝗮𝗺𝗲 (𝘀𝗽𝗼𝘁𝗶𝗳𝘆)",
+          "desc": "Generate imagen Music Frame (Spotify).",
+          "path": "/maker/musicframe",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "image": "Enter image : https://cdn.shadow/files/xxxxxx.jpg",
+            "title": "Enter Title...",
+            "artist": "Enter artist..."
+          }
+        },
+        {
           "name": "𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗣𝗼𝘀𝘁",
           "desc": "Generate imagen Instagram post.",
           "path": "/maker/igpost",
@@ -2200,7 +2212,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲",
           "desc": "Downloader from YouTube.",
-          "path": "/download/ytdl",
+          "path": "/download/ytdl/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2229,11 +2241,12 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗩2",
           "desc": "Downloader from YouTube.",
-          "path": "/download/ytdl/v2",
+          "path": "/download/ytdl",
           "method": "GET",
           "status": true,
           "params": {
-            "id": "Enter url..."
+            "url": "Enter url...",
+            "format": "Enter format..."
           }
         },
         {
@@ -3326,14 +3339,23 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰 𝗣𝗹𝗮𝘆",
+          "desc": "Downloader from applemusic.",
+          "path": "/api/play/applemusic",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter query..."
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from spotify.",
           "path": "/api/play/spotify",
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query...",
-            "quality": "Enter bitrate : 128, 320"
+            "q": "Enter query..."
           }
         },
         {

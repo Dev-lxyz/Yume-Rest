@@ -29,8 +29,6 @@
     "fast-xml-parser": "latest",
     
     "tesseract.js": "latest",
-    "zlib": "latest",
- 
     "got-scraping": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
