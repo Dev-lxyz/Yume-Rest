@@ -1,183 +1,191 @@
+/*
+   Create: t.me/AwasPhpJir
+   RestApis: api.ikyyxd.my.id
+   Note: Edit Image AI con Bypass de Limite de Creditos usando Proxy
+*/
+
+const axios = require('axios')
+const FormData = require('form-data')
+
+const IkyyProxy = 'https://api.ikyyxd.my.id/v2l/proxy-free/ikyy-xsample'
+
+const CONFIG = {
+  baseUrl: 'https://api-v2.imgupscaler.ai',
+  referer: 'https://magiceraser.org/',
+  origin: 'https://magiceraser.org',
+  userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36'
+}
+
+// ─── cache de proxies en memoria, se refresca cada 10 min ───
+let PROXY_LIST = []
+let proxyListExp = 0
+const PROXY_TTL = 10 * 60 * 1000
+
+async function fetchProxies() {
+  if (PROXY_LIST.length && Date.now() < proxyListExp) return PROXY_LIST
+
+  const res = await axios.get(IkyyProxy, { timeout: 10000 })
+
+  if (!Array.isArray(res.data) || res.data.length === 0) {
+    throw new Error('El servicio de proxies devolvio datos vacios o invalidos')
+  }
+
+  PROXY_LIST = res.data.map(p => {
+    const parts = p.split(':')
+    if (parts.length !== 4) return null
+
+    const [host, port, username, password] = parts
+    return {
+      protocol: 'http',
+      host,
+      port: parseInt(port),
+      auth: { username, password }
+    }
+  }).filter(Boolean)
+
+  proxyListExp = Date.now() + PROXY_TTL
+  return PROXY_LIST
+}
+
+function generateRandomSerial() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+    const r = Math.random() * 16 | 0
+    const v = c === 'x' ? r : (r & 0x3 | 0x8)
+    return v.toString(16)
+  })
+}
+
+function getCleanHeaders(formHeaders = {}) {
+  return {
+    'User-Agent': CONFIG.userAgent,
+    'Origin': CONFIG.origin,
+    'Referer': CONFIG.referer,
+    'Product-Code': 'magiceraser',
+    'Product-Serial': generateRandomSerial(),
+    'Router-Key': 'photo_editor_me_v6',
+    'Sec-Ch-Ua': '"Chromium";v="139", "Not;A=Brand";v="99"',
+    'Sec-Ch-Ua-Mobile': '?1',
+    'Sec-Ch-Ua-Platform': '"Android"',
+    ...formHeaders
+  }
+}
+
+function getAxiosInstance(proxy) {
+  return axios.create({
+    baseURL: CONFIG.baseUrl,
+    timeout: 30000,
+    validateStatus: () => true,
+    proxy
+  })
+}
+
+async function checkRouterStatus(apiClient) {
+  try {
+    await apiClient.get('/api/pai/common/system-parameters', {
+      params: { full_key: 'router_free.photo_editor_me_v6' },
+      headers: getCleanHeaders()
+    })
+    return true
+  } catch (err) {
+    return false
+  }
+}
+
+async function createJobFromUrl(apiClient, imageUrl, prompt) {
+  const form = new FormData()
+  form.append('model_name', 'magiceraser_v6')
+  form.append('prompt', prompt)
+  form.append('original_image_url', imageUrl)
+  form.append('aspect_ratio', 'default')
+  form.append('output_format', 'jpg')
+  form.append('mode', 'editor')
+  form.append('megapixels', '1')
+
+  const res = await apiClient.post('/api/runtime/jobs/create-job', form, {
+    headers: getCleanHeaders(form.getHeaders())
+  })
+
+  if (res.status !== 200 || !res.data?.code) {
+    throw new Error(res.data?.message?.en || `Server Error (Code: ${res.status})`)
+  }
+
+  if (res.data.code !== 100000) {
+    if (res.data.message?.en?.toLowerCase().includes('insufficient')) {
+      throw new Error('INSUFFICIENT_CREDITS')
+    }
+    throw new Error(res.data.message?.en || `API Error (Code: ${res.data.code})`)
+  }
+
+  return res.data.result.job_id
+}
+
+async function pollJobStatus(apiClient, jobId, maxAttempts = 40, interval = 3000) {
+  for (let i = 1; i <= maxAttempts; i++) {
+    const res = await apiClient.get(`/api/runtime/jobs/get-job/${jobId}`, {
+      headers: getCleanHeaders()
+    })
+
+    const status = res.data?.result?.status
+
+    if (status === 1) return res.data.result.output_url
+    if (status === -1) throw new Error('El proceso de IA fallo en el servidor')
+
+    await new Promise(r => setTimeout(r, interval))
+  }
+  throw new Error('Timeout esperando el resultado de la IA')
+}
+
+async function editImage(imageUrl, prompt) {
+  const proxies = await fetchProxies()
+  const maxTotalAttempts = proxies.length * 2
+
+  let lastError = null
+
+  for (let attempt = 1; attempt <= maxTotalAttempts; attempt++) {
+    const proxy = proxies[(attempt - 1) % proxies.length]
+
+    try {
+      const apiClient = getAxiosInstance(proxy)
+
+      await checkRouterStatus(apiClient)
+      const jobId = await createJobFromUrl(apiClient, imageUrl, prompt)
+      const resultUrl = await pollJobStatus(apiClient, jobId)
+
+      return {
+        job_id: jobId,
+        original_url: imageUrl,
+        prompt,
+        result_url: resultUrl,
+        processed_at: new Date().toISOString(),
+        attempts
+      }
+
+    } catch (error) {
+      lastError = error
+      // cualquier error (creditos, limite, prohibido, etc) rota al siguiente proxy
+    }
+  }
+
+  throw new Error(`No se pudo procesar tras ${maxTotalAttempts} intentos. Ultimo error: ${lastError?.message}`)
+}
+
 module.exports = function (app) {
 
-  const axios = require('axios')
-  const crypto = require('crypto')
-
-  const CONFIG = {
-    UA: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    TIMEOUT: 60000,
-    MAX_RETRIES: 3,
-    AES_KEY: Buffer.from('651cc172938d5b7799a23ac245e539a6', 'utf-8'),
-    AES_IV: Buffer.from('35e5cd2d684e5c65', 'utf-8'),
-    SOFT_ID: 'imgedit_web',
-    DRAW_HOST: 'https://imgedit.ai',
-    UPLOAD_HOST: 'https://upload.imgedit.ai'
-  }
-
-  const HDR = {
-    'Content-Type': 'application/json',
-    'Origin': 'https://imgedit.ai',
-    'Referer': 'https://imgedit.ai/',
-    'User-Agent': CONFIG.UA
-  }
-
-  function sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms))
-  }
-
-  function generateEkey() {
-    const l1 = ['a','d','g','h','k','o','4','5','6','7','8']
-    const l2 = ['0','1','2','3','8','9','a','b','c','d','u','i','o','p','m','n']
-    let s = String(Math.floor(Math.random() * 3000) + 7000)
-    for (let i = 0; i < 4; i++) s += l1[Math.floor(Math.random() * l1.length)]
-    for (let i = 0; i < 4; i++) s += l2[Math.floor(Math.random() * l2.length)]
-    s += String(1000 + Math.floor(Math.random() * 3000))
-    return s
-  }
-
-  function decrypt(data) {
-    if (!data) return null
-    try {
-      const dec = crypto.createDecipheriv('aes-256-cbc', CONFIG.AES_KEY, CONFIG.AES_IV)
-      const ct = Buffer.from(data, 'base64')
-      const out = Buffer.concat([dec.update(ct), dec.final()])
-      return JSON.parse(out.toString('utf-8'))
-    } catch {
-      return null
-    }
-  }
-
-  function commonParams() {
-    return { ekey: generateEkey(), soft_id: CONFIG.SOFT_ID }
-  }
-
-  function detectMime(buf) {
-    if (buf[0] === 0xFF && buf[1] === 0xD8) return 'image/jpeg'
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E) return 'image/png'
-    if (buf[0] === 0x47 && buf[1] === 0x49) return 'image/gif'
-    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[8] === 0x57 && buf[9] === 0x45) return 'image/webp'
-    return 'image/jpeg'
-  }
-
-  async function requestWithRetry(config, label, attempts = CONFIG.MAX_RETRIES) {
-    let lastError
-    for (let i = 1; i <= attempts; i++) {
-      try {
-        return await axios({ timeout: CONFIG.TIMEOUT, validateStatus: () => true, ...config })
-      } catch (e) {
-        lastError = e
-        if (i === attempts) throw new Error(`${label} gagal: ${e.message}`)
-        await sleep(1000 * i)
-      }
-    }
-    throw lastError
-  }
-
-  async function downloadAsBase64(url) {
-    const response = await requestWithRetry({
-      method: 'get', url, responseType: 'arraybuffer', maxRedirects: 5,
-      headers: { 'User-Agent': CONFIG.UA }
-    }, 'download image')
-    const buf = Buffer.from(response.data)
-    const mime = detectMime(buf)
-    return `data:${mime};base64,` + buf.toString('base64')
-  }
-
-  async function uploadBase64(dataUri) {
-    const response = await requestWithRetry({
-      method: 'post',
-      url: `${CONFIG.UPLOAD_HOST}/api/v1/files/uploadImgs`,
-      data: { files_base64: dataUri },
-      params: commonParams(),
-      headers: HDR
-    }, 'upload image')
-    const payload = decrypt(response.data?.data)
-    if (!payload || payload.code !== 0) throw new Error(`Upload error: ${payload?.msg || response.data?.msg || 'Upload gagal'}`)
-    const paths = payload.data?.paths
-    if (!Array.isArray(paths) || !paths.length) throw new Error('Upload tidak mengembalikan path gambar')
-    return paths[0]
-  }
-
-  async function createNanoTask(imageKey, prompt) {
-    const body = {
-      layout: 9, action: 145, prompt_text: prompt,
-      image_key_type: 3, task_params: { input_image: [imageKey] }
-    }
-    const response = await requestWithRetry({
-      method: 'post',
-      url: `${CONFIG.DRAW_HOST}/api/v1/draw-task/nano`,
-      data: body, params: commonParams(), headers: HDR
-    }, 'create task')
-    const payload = decrypt(response.data?.data)
-    if (!payload || payload.code !== 0) throw new Error(`Create task error: ${payload?.msg || response.data?.msg || 'Create task gagal'}`)
-    const serialNo = payload.data?.serial_no
-    if (!serialNo) throw new Error('Task tidak mengembalikan serial_no')
-    return serialNo
-  }
-
-  async function pollTask(serialNo, { maxTries = 90, intervalMs = 2000 } = {}) {
-    for (let i = 0; i < maxTries; i++) {
-      await sleep(intervalMs)
-      const response = await requestWithRetry({
-        method: 'get',
-        url: `${CONFIG.DRAW_HOST}/api/v1/draw-task/${serialNo}`,
-        params: commonParams(), headers: HDR
-      }, 'poll task')
-      const payload = decrypt(response.data?.data)
-      const detail = payload?.data?.detail
-      if (!detail) continue
-      if (detail.status === 2) {
-        let paths
-        try { paths = JSON.parse(detail.path) } catch { paths = null }
-        if (!Array.isArray(paths) || !paths.length) throw new Error('Task selesai tapi path kosong')
-        return paths
-      }
-      if (detail.status === 3) throw new Error('Task gagal: ' + (detail.fail_msg || 'unknown'))
-    }
-    throw new Error('Task timeout — tidak selesai dalam waktu yang ditentukan')
-  }
-
-  async function nanoBananaEditor(imageUrl, prompt) {
-    if (!imageUrl) throw new Error('image wajib diisi')
-    if (!prompt) throw new Error('prompt wajib diisi')
-    const dataUri = await downloadAsBase64(imageUrl)
-    const imageKey = await uploadBase64(dataUri)
-    const serial = await createNanoTask(imageKey, prompt)
-    const results = await pollTask(serial)
-    return {
-      serial_no: serial,
-      image_key: imageKey,
-      prompt,
-      source: imageUrl,
-      images: results,
-      image: results[0]
-    }
-  }
-
+  // GET /ai/editimg2?image=https://...&prompt=...
   app.get('/ai/nanobanana', async (req, res) => {
     try {
       const { image, prompt } = req.query
 
       if (!image || !prompt) {
-        return res.json({
-          status: false,
-          error: '🍡 Faltan parametros ?image= y ?prompt='
-        })
+        return res.json({ status: false, message: '🍡 Faltan parametros ?image= y ?prompt=' })
       }
 
-      const result = await nanoBananaEditor(image, prompt)
+      const data = await editImage(image, prompt)
 
-      res.json({
-        status: true,
-        data: result
-      })
+      res.json({ status: true, data })
 
     } catch (err) {
-      res.json({
-        status: false,
-        error: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
   })
-
 }
