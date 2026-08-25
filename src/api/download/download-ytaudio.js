@@ -1,89 +1,63 @@
-
-const axios = require('axios')
-
-async function ytmp3(ytUrl) {
-    const headers = {
-        'accept': 'application/json',
-        'content-type': 'application/json',
-        'origin': 'https://ssvid.cc',
-        'referer': 'https://ssvid.cc/',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36'
-    }
-
-    const initRes = await axios.post('https://hub.convert1s.com/api/download', {
-        url: ytUrl,
-        audio: { bitrate: '128k' },
-        output: { type: 'audio', format: 'mp3' }
-    }, { headers })
-
-    const { statusUrl, title, duration } = initRes.data
-
-    if (!statusUrl) {
-        throw new Error('Gagal mendapatkan statusUrl dari server.')
-    }
-
-    const maxAttempts = 40 // ~60s de espera máxima
-    let attempts = 0
-    let downloadData = null
-
-    while (attempts < maxAttempts) {
-        const statusRes = await axios.get(statusUrl, { headers })
-
-        if (statusRes.data.status === 'completed') {
-            downloadData = statusRes.data
-            break
-        }
-        if (statusRes.data.status === 'failed') {
-            throw new Error('El servidor no pudo procesar el audio.')
-        }
-
-        await new Promise(resolve => setTimeout(resolve, 1500))
-        attempts++
-    }
-
-    if (!downloadData) throw new Error('Timeout esperando el resultado.')
-
-    return {
-        title: downloadData.title || title,
-        duration: downloadData.duration || duration,
-        downloadUrl: downloadData.downloadUrl
-    }
-}
-
 module.exports = function (app) {
+  const axios = require('axios')
 
-    // ─── Cache 5 minutos ───
-    const cache = new Map()
-    const CACHE_TTL = 5 * 60 * 1000
+  const HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  }
 
-    function getCache(key) {
-        const item = cache.get(key)
-        if (!item) return null
-        if (Date.now() > item.exp) { cache.delete(key); return null }
-        return item.data
-    }
+  app.get('/download/ytaudio', async (req, res) => {
+    try {
+      const { url } = req.query
 
-    function setCache(key, data) {
-        cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-    }
+      if (!url) {
+        return res.status(400).json({ 
+          status: false, 
+          message: '🍡 Falta el parámetro ?url=' 
+        })
+      }
 
-    // GET /download/ytmp3fast?url=...
-    app.get('/download/ytaudio', async (req, res) => {
-        try {
-            const { url } = req.query
-            if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
+      const hostUrl = `${req.protocol}://${req.get('host')}`
+      const cnvResponse = await axios.get(`${hostUrl}/download/cnvmp3.php`, {
+        params: { url },
+        headers: HEADERS
+      })
 
-            const cached = getCache(url)
-            if (cached) return res.json({ status: true, cached: true, data: cached })
+      const cnvData = cnvResponse.data?.data
+      if (!cnvData || !cnvData.download) {
+        return res.status(500).json({ 
+          status: false, 
+          message: 'No se pudo procesar la descarga desde cnvmp3.php' 
+        })
+      }
 
-            const data = await ytmp3(url)
+      const dlResponse = await axios.get(`${hostUrl}/dl/cnvmp3`, {
+        params: { url: cnvData.download },
+        headers: HEADERS
+      })
 
-            setCache(url, data)
+      const dlData = dlResponse.data?.data
+      if (!dlData || !dlData.dl) {
+        return res.status(500).json({ 
+          status: false, 
+          message: 'No se pudo obtener el enlace final de descarga' 
+        })
+      }
 
-            res.json({ status: true, data })
-
-        } catch (err) {
-            res.json({ status: false, message: err.message })
+      return res.json({
+        status: true,
+        date: {
+          title: cnvData.title || 'Sin título',
+          quality: cnvData.quality || 'Desconocida',
+          sizemb: dlData.size ? `${dlData.size} MB` : 'Desconocido',
+          dl: dlData.dl
         }
-    })
+      })
+
+    } catch (e) {
+      return res.status(500).json({ 
+        status: false, 
+        message: e.message 
+      })
+    }
+  })
 }

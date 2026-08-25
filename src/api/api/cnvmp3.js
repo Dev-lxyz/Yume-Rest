@@ -36,7 +36,6 @@ module.exports = function (app) {
         fs.mkdirSync(dir, { recursive: true })
       }
 
-      // Descargar archivo con los headers específicos para cnvmp3
       const response = await axios.get(url, {
         responseType: "arraybuffer",
         timeout: 120000,
@@ -56,7 +55,6 @@ module.exports = function (app) {
         const match = filename.match(/\.[^.]+$/)
         if (match) ext = match[0]
       } else {
-        // Intentar detectar extensión desde el parámetro 'file=' de la URL o Content-Type
         const fileParam = new URL(url).searchParams.get("file")
         if (fileParam && fileParam.match(/\.(mp3|mp4)$/i)) {
           ext = path.extname(fileParam)
