@@ -1,112 +1,235 @@
-// Desarrollado por Ander
+const FormData = require('form-data')
 
-const API_BASE = 'https://embed.dlsrv.online'
-const YT_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0'
-const VIDEO_QUALITIES = ['144', '240', '360', '480', '720', '1080']
-const DEFAULT_VIDEO_QUALITY = '1080'
-const AUDIO_QUALITY = '128'
+const maxSize = 2 * 1024 * 1024 * 1024
 
-function apiHeaders(videoId) {
-  return {
-    accept: '*/*',
-    'accept-language': 'es-419,es;q=0.9,es-ES;q=0.8,en;q=0.7',
-    'content-type': 'application/json',
-    origin: API_BASE,
-    referer: `${API_BASE}/v2/full?videoId=${videoId}`,
-    'user-agent': USER_AGENT
-  }
+const baseHeaders = {
+  'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36',
+  'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+  'cookie': 'pll_language=en;'
 }
 
-function extractVideoId(url) {
-  return String(url || '').match(YT_REGEX)?.[1] || null
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+function parseResolution(qualityStr) {
+  const q = qualityStr.toLowerCase()
+  if (q.includes('8k')) return 4320
+  if (q.includes('4k')) return 2160
+  if (q.includes('1080p')) return 1080
+  return parseInt(q.replace(/\D/g, '')) || 0
 }
 
-async function getInfo(videoId) {
-  const res = await fetch(`${API_BASE}/api/info`, {
-    method: 'POST',
-    headers: apiHeaders(videoId),
-    body: JSON.stringify({ videoId })
+async function checkQualities(ytUrl) {
+  const homeRes = await fetch('https://yt1d.io/', { headers: baseHeaders })
+  const homeHtml = await homeRes.text()
+  const nonceMatch = homeHtml.match(/name="yt1_nonce"\s+value="([^"]+)"/)
+
+  if (!nonceMatch) throw new Error('No se pudo obtener el token de seguridad')
+  const nonce = nonceMatch[1]
+
+  const searchData = new URLSearchParams({
+    yt1_nonce: nonce,
+    _wp_http_referer: '/en77Re/',
+    yt_video_url: ytUrl
   })
-  if (!res.ok) throw new Error(`El servicio respondió HTTP ${res.status}`)
-  const data = await res.json()
-  if (data.status !== 'info' || !data.info) throw new Error('No se pudo obtener la información del video')
 
-  const videos = []
-  for (const f of data.info.formats || []) {
-    if (f.type === 'video') {
-      const q = String(f.quality).replace(/p$/i, '')
-      videos.push({ quality: q, size: Number(f.fileSize) || 0 })
+  const searchRes = await fetch('https://yt1d.io/results/', {
+    method: 'POST',
+    headers: {
+      ...baseHeaders,
+      'content-type': 'application/x-www-form-urlencoded',
+      'accept': 'text/html,*/*',
+      'origin': 'https://yt1d.io',
+      'referer': 'https://yt1d.io/en77Re/'
+    },
+    body: searchData
+  })
+
+  const html = await searchRes.text()
+  const btnRegex = /<button[^>]+class="yt1-download-btn"[^>]+>/g
+
+  const videoOptions = []
+  const audioOptions = []
+  let match
+
+  while ((match = btnRegex.exec(html)) !== null) {
+    const btnHtml = match[0]
+    const mode = btnHtml.match(/data-mode="([^"]+)"/)?.[1]
+    const quality = btnHtml.match(/data-quality="([^"]+)"/)?.[1]
+    const size = parseInt(btnHtml.match(/data-filesize="([^"]+)"/)?.[1]) || 0
+
+    if (!quality || !mode) continue
+
+    const optionData = { html: btnHtml, quality, size }
+
+    if (mode === 'video') {
+      videoOptions.push({ ...optionData, resolution: parseResolution(quality) })
+    } else if (mode === 'audio') {
+      audioOptions.push(optionData)
     }
   }
-  videos.sort((a, b) => Number(b.quality) - Number(a.quality))
 
-  return {
-    videoId,
-    title: data.info.title || 'YouTube',
-    author: data.info.author || '',
-    duration: Number(data.info.duration) || 0,
-    thumbnail: data.info.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    videos
-  }
+  return { nonce, video: videoOptions, audio: audioOptions }
 }
 
-async function getDownload(videoId, format, quality) {
-  const res = await fetch(`${API_BASE}/api/download/${format}`, {
+async function processDownload(ytUrl, targetMode, requestedQuality = null) {
+  const mediaInfo = await checkQualities(ytUrl)
+  const options = targetMode === 'video' ? mediaInfo.video : mediaInfo.audio
+
+  if (!options.length) {
+    throw new Error(`No se encontro ningun formato de ${targetMode} para este video`)
+  }
+
+  let chosenOption
+
+  if (requestedQuality) {
+    chosenOption = options.find(opt => opt.quality.toLowerCase() === requestedQuality.toLowerCase())
+  }
+
+  if (!chosenOption) {
+    const underLimit = options.filter(opt => opt.size < maxSize)
+    const pool = underLimit.length > 0 ? underLimit : options
+
+    chosenOption = pool.reduce((best, cur) => {
+      if (!best) return cur
+      if (targetMode === 'video') {
+        return cur.resolution > best.resolution ? cur : best
+      }
+      return cur.size > best.size ? cur : best
+    }, null)
+  }
+
+  const { html: btnHtml, quality: selectedQuality } = chosenOption
+
+  const token = btnHtml.match(/data-token="([^"]+)"/)[1]
+  const mergeNonce = btnHtml.match(/data-merge-nonce="([^"]+)"/)[1]
+  const mergeId = btnHtml.match(/data-merge-id="([^"]+)"/)[1]
+  const title = btnHtml.match(/data-title="([^"]+)"/)[1]
+
+  const streamForm = new FormData()
+  streamForm.append('action', 'yt1_resolve_streams')
+  streamForm.append('nonce', mergeNonce)
+  streamForm.append('token', token)
+  streamForm.append('quality', selectedQuality)
+
+  const streamRes = await fetch('https://yt1d.io/wp-admin/admin-ajax.php', {
     method: 'POST',
-    headers: apiHeaders(videoId),
-    body: JSON.stringify({ videoId, format, quality: String(quality) })
+    headers: {
+      ...baseHeaders,
+      ...streamForm.getHeaders(),
+      'origin': 'https://yt1d.io',
+      'referer': 'https://yt1d.io/results/'
+    },
+    body: streamForm
   })
-  if (!res.ok) throw new Error(`El servicio rechazó la descarga (HTTP ${res.status})`)
-  const data = await res.json()
-  if (data.status !== 'tunnel' || !data.url) throw new Error('No se pudo generar el enlace de descarga')
-  return { url: data.url, filename: data.filename || '', duration: Number(data.duration) || 0 }
-}
 
-async function getVideo(url, quality = DEFAULT_VIDEO_QUALITY) {
-  const videoId = extractVideoId(url)
-  if (!videoId) throw new Error('Enlace de YouTube inválido')
+  const streamJson = await streamRes.json()
+  if (!streamJson.success) throw new Error('No se pudo resolver los streams del media')
 
-  const info = await getInfo(videoId)
-  const available = info.videos.map(v => v.quality)
-  let q = VIDEO_QUALITIES.includes(String(quality).replace(/p$/i, '')) ? String(quality).replace(/p$/i, '') : DEFAULT_VIDEO_QUALITY
-  if (available.length && !available.includes(q)) {
-    q = available.find(a => Number(a) <= Number(q)) || available[available.length - 1]
+  const videoUrl = streamJson.data.video_url
+  const audioUrl = streamJson.data.audio_url
+
+  let requestData
+
+  if (targetMode === 'video') {
+    requestData = {
+      id: `${mergeId}_${selectedQuality}`,
+      ttl: 3600000,
+      inputs: [
+        { url: videoUrl, ext: 'mp4', chunkDownload: { type: 'header', size: 52428800, concurrency: 3 } },
+        { url: audioUrl, ext: 'm4a' }
+      ],
+      output: {
+        ext: 'mp4',
+        downloadName: `${title}_${selectedQuality}.mp4`,
+        chunkUpload: { size: 209715200, concurrency: 3 }
+      },
+      operation: { type: 'replace_audio_in_video' }
+    }
+  } else {
+    requestData = {
+      id: `${mergeId}_MP3`,
+      ttl: 3600000,
+      inputs: [{ url: audioUrl, ext: 'm4a' }],
+      output: {
+        ext: 'mp3',
+        downloadName: `${title}_MP3.mp3`,
+        chunkUpload: { size: 209715200, concurrency: 3 }
+      },
+      operation: { type: 'no_process' }
+    }
   }
 
-  const tunnel = await getDownload(videoId, 'mp4', q)
-  const size = info.videos.find(v => v.quality === q)?.size || 0
-  return { ...info, quality: q, size, downloadUrl: tunnel.url, filename: tunnel.filename }
+  const mergeForm = new FormData()
+  mergeForm.append('action', 'process_video_merge')
+  mergeForm.append('nonce', mergeNonce)
+  mergeForm.append('request_data', JSON.stringify(requestData))
+
+  const mergeRes = await fetch('https://yt1d.io/wp-admin/admin-ajax.php', {
+    method: 'POST',
+    headers: {
+      ...baseHeaders,
+      ...mergeForm.getHeaders(),
+      'origin': 'https://yt1d.io',
+      'referer': 'https://yt1d.io/results/'
+    },
+    body: mergeForm
+  })
+
+  const mergeJson = await mergeRes.json()
+  const mergeStatus = mergeJson.data?.result?.status
+
+  if (!mergeJson.success || !['queued', 'already_exists'].includes(mergeStatus)) {
+    throw new Error('No se pudo encolar la tarea de renderizado')
+  }
+
+  const statusUrl = mergeJson.data.result.monitor.http
+
+  const maxPolls = 100 // ~5 minutos maximo (100 x 3s)
+  for (let i = 0; i < maxPolls; i++) {
+    await delay(3000)
+    const statusRes = await fetch(statusUrl, { headers: baseHeaders })
+    const statusJson = await statusRes.json()
+    const st = statusJson.result?.status
+
+    if (st === 'done') {
+      return {
+        success: true,
+        type: targetMode,
+        title,
+        quality: selectedQuality,
+        format: targetMode === 'video' ? 'mp4' : 'mp3',
+        original_url: targetMode === 'video' ? videoUrl : audioUrl,
+        download_url: statusJson.result.output.url
+      }
+    }
+
+    if (st === 'failed' || st === 'error') {
+      throw new Error('El servidor fallo al procesar el render')
+    }
+  }
+
+  throw new Error('Timeout: el render tardo demasiado')
 }
 
-async function getAudio(url) {
-  const videoId = extractVideoId(url)
-  if (!videoId) throw new Error('Enlace de YouTube inválido')
-
-  const info = await getInfo(videoId)
-  const tunnel = await getDownload(videoId, 'mp3', AUDIO_QUALITY)
-  return { ...info, bitrate: AUDIO_QUALITY, downloadUrl: tunnel.url, filename: tunnel.filename }
+async function getQualities(url) {
+  const data = await checkQualities(url)
+  return {
+    video: data.video.map(({ html, ...rest }) => rest),
+    audio: data.audio.map(({ html, ...rest }) => rest)
+  }
 }
 
-function formatDuration(seconds) {
-  const s = Math.max(0, Math.floor(seconds || 0))
-  const h = Math.floor(s / 3600)
-  const min = Math.floor((s % 3600) / 60)
-  const sec = s % 60
-  return h > 0
-    ? `${h}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
-    : `${min}:${String(sec).padStart(2, '0')}`
+async function ytmp4(url, quality = null) {
+  return processDownload(url, 'video', quality)
 }
 
-function formatSize(bytes) {
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`
-  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`
-  return `${Math.ceil(bytes / 1024)} KB`
+async function ytmp3(url, quality = null) {
+  return processDownload(url, 'audio', quality)
 }
 
 module.exports = function (app) {
 
-  // ─── Cache 5 minutos ───
+  // ─── Cache 5 minutos (solo para /qualities, las descargas no se cachean por el polling largo) ───
   const cache = new Map()
   const CACHE_TTL = 5 * 60 * 1000
 
@@ -121,51 +244,50 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /download/ytvideo?url=...&quality=1080
-  app.get('/download/ytvideo2', async (req, res) => {
+  // GET /download/ytqualities?url=...
+  app.get('/download/ytqualities', async (req, res) => {
     try {
-      const { url, quality = DEFAULT_VIDEO_QUALITY } = req.query
+      const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      const key = `video:${url}:${quality}`
-      const cached = getCache(key)
+      const cached = getCache(url)
       if (cached) return res.json({ status: true, cached: true, data: cached })
 
-      const data = await getVideo(url, quality)
-      const result = {
-        ...data,
-        durationText: formatDuration(data.duration),
-        sizeText: formatSize(data.size)
-      }
+      const data = await getQualities(url)
 
-      setCache(key, result)
+      setCache(url, data)
 
-      res.json({ status: true, data: result })
+      res.json({ status: true, data })
 
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
   })
 
-  // GET /download/ytaudio2?url=...
-  app.get('/download/ytaudio2', async (req, res) => {
+  // GET /download/ytmp4?url=...&quality=720p
+  app.get('/download/ytmp44', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, quality } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
 
-      const key = `audio:${url}`
-      const cached = getCache(key)
-      if (cached) return res.json({ status: true, cached: true, data: cached })
+      const data = await ytmp4(url, quality || null)
 
-      const data = await getAudio(url)
-      const result = {
-        ...data,
-        durationText: formatDuration(data.duration)
-      }
+      res.json({ status: true, data })
 
-      setCache(key, result)
+    } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
+  })
 
-      res.json({ status: true, data: result })
+  // GET /download/ytmp3?url=...&quality=128kbps
+  app.get('/download/ytmp33', async (req, res) => {
+    try {
+      const { url, quality } = req.query
+      if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })
+
+      const data = await ytmp3(url, quality || null)
+
+      res.json({ status: true, data })
 
     } catch (err) {
       res.json({ status: false, message: err.message })

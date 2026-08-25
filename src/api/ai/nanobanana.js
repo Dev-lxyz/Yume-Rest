@@ -26,8 +26,8 @@ module.exports = function (app) {
   }
 
   function generateEkey() {
-    const l1 = ['a', 'd', 'g', 'h', 'k', 'o', '4', '5', '6', '7', '8']
-    const l2 = ['0', '1', '2', '3', '8', '9', 'a', 'b', 'c', 'd', 'u', 'i', 'o', 'p', 'm', 'n']
+    const l1 = ['a','d','g','h','k','o','4','5','6','7','8']
+    const l2 = ['0','1','2','3','8','9','a','b','c','d','u','i','o','p','m','n']
     let s = String(Math.floor(Math.random() * 3000) + 7000)
     for (let i = 0; i < 4; i++) s += l1[Math.floor(Math.random() * l1.length)]
     for (let i = 0; i < 4; i++) s += l2[Math.floor(Math.random() * l2.length)]
@@ -92,11 +92,9 @@ module.exports = function (app) {
       headers: HDR
     }, 'upload image')
     const payload = decrypt(response.data?.data)
-    if (!payload || payload.code !== 0) {
-      throw new Error(`Upload error: ${payload?.msg || response.data?.msg || JSON.stringify(response.data)}`)
-    }
+    if (!payload || payload.code !== 0) throw new Error(`Upload error: ${payload?.msg || response.data?.msg || 'Upload gagal'}`)
     const paths = payload.data?.paths
-    if (!Array.isArray(paths) || !paths.length) throw new Error('Upload no devolvió ningun path de imagen')
+    if (!Array.isArray(paths) || !paths.length) throw new Error('Upload tidak mengembalikan path gambar')
     return paths[0]
   }
 
@@ -111,12 +109,9 @@ module.exports = function (app) {
       data: body, params: commonParams(), headers: HDR
     }, 'create task')
     const payload = decrypt(response.data?.data)
-    if (!payload || payload.code !== 0) {
-      // ─── error completo para poder diagnosticar (antes se perdía el detalle real) ───
-      throw new Error(`Create task error: ${payload?.msg || response.data?.msg || JSON.stringify(response.data)}`)
-    }
+    if (!payload || payload.code !== 0) throw new Error(`Create task error: ${payload?.msg || response.data?.msg || 'Create task gagal'}`)
     const serialNo = payload.data?.serial_no
-    if (!serialNo) throw new Error('El task no devolvió serial_no')
+    if (!serialNo) throw new Error('Task tidak mengembalikan serial_no')
     return serialNo
   }
 
@@ -134,22 +129,18 @@ module.exports = function (app) {
       if (detail.status === 2) {
         let paths
         try { paths = JSON.parse(detail.path) } catch { paths = null }
-        if (!Array.isArray(paths) || !paths.length) throw new Error('Task completado pero sin path de resultado')
+        if (!Array.isArray(paths) || !paths.length) throw new Error('Task selesai tapi path kosong')
         return paths
       }
-      if (detail.status === 3) throw new Error('Task fallido: ' + (detail.fail_msg || 'unknown'))
+      if (detail.status === 3) throw new Error('Task gagal: ' + (detail.fail_msg || 'unknown'))
     }
-    throw new Error('Timeout: el task no termino a tiempo')
+    throw new Error('Task timeout — tidak selesai dalam waktu yang ditentukan')
   }
 
-  async function nanoBananaEditor(imageUrl, prompt, ownHostedUrl) {
-    if (!imageUrl) throw new Error('image es obligatorio')
-    if (!prompt) throw new Error('prompt es obligatorio')
-
-    // ─── usa la copia rehospedada en tu propia API si esta disponible, es mas estable ───
-    const sourceUrl = ownHostedUrl || imageUrl
-
-    const dataUri = await downloadAsBase64(sourceUrl)
+  async function nanoBananaEditor(imageUrl, prompt) {
+    if (!imageUrl) throw new Error('image wajib diisi')
+    if (!prompt) throw new Error('prompt wajib diisi')
+    const dataUri = await downloadAsBase64(imageUrl)
     const imageKey = await uploadBase64(dataUri)
     const serial = await createNanoTask(imageKey, prompt)
     const results = await pollTask(serial)
@@ -158,7 +149,6 @@ module.exports = function (app) {
       image_key: imageKey,
       prompt,
       source: imageUrl,
-      rehosted: ownHostedUrl || null,
       images: results,
       image: results[0]
     }
@@ -175,22 +165,7 @@ module.exports = function (app) {
         })
       }
 
-      // ─── sube la imagen a tu propia API de archivos primero ───
-      // Esto normaliza el formato/host de la imagen (evita URLs que expiran,
-      // redirecciones raras o mimetypes que rompan el upload de imgedit.ai)
-      let ownHostedUrl = null
-      try {
-        const baseUrl = `${req.protocol}://${req.get('host')}`
-        const uploadRes = await axios.get(`${baseUrl}/api/files`, {
-          params: { url: image }
-        })
-        ownHostedUrl = uploadRes.data?.data?.dl || null
-      } catch (e) {
-        // si tu API de archivos falla, seguimos con la URL original como fallback
-        ownHostedUrl = null
-      }
-
-      const result = await nanoBananaEditor(image, prompt, ownHostedUrl)
+      const result = await nanoBananaEditor(image, prompt)
 
       res.json({
         status: true,
