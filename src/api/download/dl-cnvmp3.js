@@ -84,7 +84,7 @@ async function cnvmp3(yturl, quality, format = 'mp3') {
 module.exports = function (app) {
 
   // GET /download/cnvmp3?url=...&format=mp3|mp4&quality=128
-  app.get('/download/cnvmp3', async (req, res) => {
+  app.get('/download/cnvmp3.php', async (req, res) => {
     try {
       const { url, format = 'mp3', quality } = req.query
 
