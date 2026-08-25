@@ -33,7 +33,6 @@ module.exports = function (app) {
       headers: { ...HDR, ...headers },
       timeout,
       responseType: binary ? 'arraybuffer' : 'text',
-      // Captura la URL final tras redirects
       validateStatus: () => true,
     })
 
@@ -74,28 +73,28 @@ module.exports = function (app) {
   function parseStats(h, id) {
     const ogT = h.match(/property="og:title" content="([^"]+)"/i)?.[1]
     const ogD = h.match(/property="og:description" content="([^"]+)"/i)?.[1]
+    const ogImg = h.match(/property="og:image" content="([^"]+)"/i)?.[1]
     const pid =
       h.match(new RegExp(`"video":\\{"id":"${id}"[\\s\\S]{0,12000}?"post_id":"(\\d+)"`))?.[1] ||
       h.match(/"post_id":"(\d+)"/)?.[1]
 
     const last = ogT?.split('|').pop()?.trim()
 
+    const viewsMatch = h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)
+    const views = viewsMatch ? +viewsMatch[1] : (fromTitle(ogT, 'reproducciones|views?') || 0)
+
     const s = {
       reelId: id,
       url: reelPage(id),
-      description:
-        ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
-      views:
-        +(h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)?.[1] || '') ||
-        fromTitle(ogT, 'reproducciones|views?'),
-        
+      description: ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
+      thumbnail: ogImg || null,
+      views: views || null,
       reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
       shares:    pid ? parseNum(beforePost(h, pid, /"share_count_reduced":"([^"]+)"/)) : null,
     }
 
     if (!s.reactions) s.reactions = fromTitle(ogT, 'reacciones|reactions?')
-    if (!s.views)     s.views     = fromTitle(ogT, 'reproducciones|views?')
 
     return s
   }
@@ -156,8 +155,7 @@ module.exports = function (app) {
         return res.json({ status: false, message: 'No se pudo obtener el reel' })
       }
 
-      let sizeMB     = null
-      let uploadDate = null
+      let sizeMB = null
 
       if (target.videoUrl) {
         try {
@@ -169,7 +167,6 @@ module.exports = function (app) {
           })
           const len = head.headers['content-length']
           if (len) sizeMB = (Number(len) / 1024 / 1024).toFixed(2)
-          uploadDate = head.headers['last-modified'] || null
         } catch {}
       }
 
@@ -180,11 +177,11 @@ module.exports = function (app) {
           reelId:      target.reelId,
           source:      target.sourceUrl,
           facebook:    target.url,
+          thumbnail:   target.thumbnail,
           views:       target.views,
-          likes:   target.reactions,
+          likes:       target.reactions,
           comments:    target.comments,
           shares:      target.shares,
-          date:        uploadDate,
           size:        sizeMB ? `${sizeMB} MB` : null,
           download:    { url: target.videoUrl }
         }
