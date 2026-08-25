@@ -83,18 +83,24 @@ module.exports = function (app) {
     const viewsMatch = h.match(/"(?:play|video_view|reproducciones|view)_count":(\d+)/)
     const views = viewsMatch ? +viewsMatch[1] : (fromTitle(ogT, 'reproducciones|views?') || 0)
 
+    // Extraer timestamp/fecha
+    const dateMatch = h.match(/"publish_time":(\d+)/) || h.match(/"creation_time":(\d+)/)
+    const timestamp = dateMatch ? dateMatch[1] : null
+
     const s = {
       reelId: id,
       url: reelPage(id),
-      description: ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null),
+      title: last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null,
+      description: ogD ? ogD.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').trim() : null,
       thumbnail: ogImg || null,
       views: views || null,
-      reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
+      likes: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
       comments:  pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '')   : null,
       shares:    pid ? parseNum(beforePost(h, pid, /"share_count_reduced":"([^"]+)"/)) : null,
+      date: timestamp || null,
     }
 
-    if (!s.reactions) s.reactions = fromTitle(ogT, 'reacciones|reactions?')
+    if (!s.likes) s.likes = fromTitle(ogT, 'reacciones|reactions?')
 
     return s
   }
@@ -173,15 +179,17 @@ module.exports = function (app) {
       return res.json({
         status: true,
         result: {
+          title:       target.title,
           description: target.description,
           reelId:      target.reelId,
           source:      target.sourceUrl,
           facebook:    target.url,
           thumbnail:   target.thumbnail,
           views:       target.views,
-          likes:       target.reactions,
+          likes:       target.likes,
           comments:    target.comments,
           shares:      target.shares,
+          date:        target.date,
           size:        sizeMB ? `${sizeMB} MB` : null,
           download:    { url: target.videoUrl }
         }
