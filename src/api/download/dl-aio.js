@@ -1,99 +1,123 @@
 module.exports = function (app) {
-  const axios = require('axios');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
-  const { promises: fs } = require('fs');
+  const axios = require('axios')
+  const CryptoJS = require('crypto-js')
+  const { CookieJar } = require('tough-cookie')
+  const { wrapper } = require('axios-cookiejar-support')
 
-  async function ddownr(url, format = '1080') {
+  const CONFIG = {
+    baseUrl: 'https://allinonedownloader.com',
+    solverApi: 'https://api.ikyyxd.my.id/bypass/turnstile-cf-min',
+    userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36'
+  }
+
+  const AES_IV_HEX = 'afc4e290725a3bf0ac4d3ff826c43c10'
+
+  function encryptUrl(url, token) {
     try {
-      const downloadResponse = await axios({
-        method: 'GET',
-        url: 'https://p.savenow.to/ajax/download.php',
-        params: {
-          copyright: '0',
-          format: format,
-          url: url,
-          api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
-        },
+      const key = CryptoJS.enc.Hex.parse(token)
+      const iv = CryptoJS.enc.Hex.parse(AES_IV_HEX)
+      
+      const encrypted = CryptoJS.AES.encrypt(url, key, {
+        iv: iv, 
+        mode: CryptoJS.mode.CBC, 
+        padding: CryptoJS.pad.ZeroPadding 
+      })
+
+      return encrypted.toString()
+    } catch (err) {
+      throw new Error(`[Enkripsi Gagal]: ${err.message}`)
+    }
+  }
+
+  async function downloadVideo(targetUrl) {
+    try {
+      const jar = new CookieJar()
+      const client = wrapper(axios.create({
+        jar,
+        withCredentials: true,
         headers: {
-          'User-Agent': 'Mozilla/5.0',
-          'Accept': '*/*',
-          'Referer': 'https://ddownr.com/',
-          'Origin': 'https://ddownr.com'
+          'User-Agent': CONFIG.userAgent,
+          'Accept': 'application/json, text/javascript, */*; q=0.01'
         }
-      });
+      }))
 
-      const downloadId = downloadResponse.data.id || downloadResponse.data.download_id;
-      const videoInfo = downloadResponse.data.info;
+      const solverRes = await axios.get(CONFIG.solverApi, {
+        params: { 
+          url: `${CONFIG.baseUrl}/in/`, 
+          sitekey: '0x4AAAAAACm5JpnQ9wkl8EIR' 
+        },
+        timeout: 90000
+      })
 
-      if (!downloadId) throw new Error('No download ID received');
-
-      let attempts = 0;
-      const maxAttempts = 30;
-      const pollInterval = 2000;
-
-      while (attempts < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, pollInterval));
-
-        const progressResponse = await axios({
-          method: 'GET',
-          url: `https://p.savenow.to/api/progress`,
-          params: { id: downloadId },
-          headers: downloadResponse.config.headers
-        });
-
-        const data = progressResponse.data;
-
-        if (data.success || data.download_url || data.status === 'finished') {
-          return {
-            title: videoInfo?.title || 'Unknown',
-            thumbnail: videoInfo?.image || '',
-            download_url: data.download_url,
-            alternative_urls: data.alternative_download_urls || []
-          };
-        }
-
-        if (data.error || data.status === 'error') {
-          throw new Error(data.error || 'Failed to process');
-        }
-
-        attempts++;
+      if (!solverRes.data?.status || !solverRes.data?.result?.token) {
+        throw new Error('API Solver gagal mengembalikan token.')
       }
 
-      throw new Error('Timeout: operation took too long');
+      const ttoken = solverRes.data.result.token
 
-    } catch (error) {
-      throw error;
+      const pageRes = await client.get(`${CONFIG.baseUrl}/in/`, {
+        headers: { 'Referer': CONFIG.baseUrl },
+        timeout: 90000
+      })
+
+      const sccMatch = pageRes.data.match(/id=["']scc["'][^>]*value=["']([^"']+)["']/i)
+      if (!sccMatch || !sccMatch[1]) {
+        throw new Error('Input #scc (endpoint dinamis) tidak ditemukan.')
+      }
+      const endpointPath = sccMatch[1]
+
+      const tokenMatch = pageRes.data.match(/id=["']token["'][^>]*value=["']([^"']+)["']/i)
+      if (!tokenMatch || !tokenMatch[1]) {
+        throw new Error('Input #token tidak ditemukan.')
+      }
+      const pageToken = tokenMatch[1]
+
+      const urlHash = encryptUrl(targetUrl, pageToken)
+      
+      const formData = new URLSearchParams()
+      formData.append('url', targetUrl)
+      formData.append('token', pageToken)
+      formData.append('urlhash', urlHash)
+      formData.append('ttoken', ttoken)
+
+      const res = await client.post(
+        `${CONFIG.baseUrl}${endpointPath}`, 
+        formData.toString(),
+        {
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+            'Origin': CONFIG.baseUrl,
+            'Referer': `${CONFIG.baseUrl}/in/`,
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          timeout: 90000
+        }
+      )
+
+      return res.data
+
+    } catch (err) {
+      throw new Error(err.message)
     }
   }
 
   app.get('/download/aio', async (req, res) => {
     try {
-      const { url, format = '1080' } = req.query;
+      const { url } = req.query
 
       if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: "Falta parámetro 'url'"
-        });
+        return res.json({ status: false, message: 'URL tidak ditemukan' })
       }
 
-      const result = await ddownr(url, format);
+      const result = await downloadVideo(url)
 
-      res.json({
+      return res.json({
         status: true,
-        title: result.title,
-        thumbnail: result.thumbnail,
-        download_url: result.download_url,
-        alternative_urls: result.alternative_urls
-      });
+        result: result
+      })
 
-    } catch (err) {
-      console.error('[AIO-DOWNLOAD]', err.message);
-      res.status(500).json({
-        status: false,
-        message: err.message
-      });
+    } catch (error) {
+      return res.json({ status: false, message: error.message })
     }
-  });
-};
+  })
+}
