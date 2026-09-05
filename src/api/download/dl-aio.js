@@ -1,99 +1,115 @@
 module.exports = function (app) {
-  const axios = require('axios');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
-  const { promises: fs } = require('fs');
 
-  async function ddownr(url, format = '1080') {
-    try {
-      const downloadResponse = await axios({
-        method: 'GET',
-        url: 'https://p.savenow.to/ajax/download.php',
-        params: {
-          copyright: '0',
-          format: format,
-          url: url,
-          api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
-        },
-        headers: {
-          'User-Agent': 'Mozilla/5.0',
-          'Accept': '*/*',
-          'Referer': 'https://ddownr.com/',
-          'Origin': 'https://ddownr.com'
-        }
-      });
+  const axios = require('axios')
+  const crypto = require('crypto')
 
-      const downloadId = downloadResponse.data.id || downloadResponse.data.download_id;
-      const videoInfo = downloadResponse.data.info;
+  const API_BASE = 'https://zelora-dl.vercel.app'
+  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
-      if (!downloadId) throw new Error('No download ID received');
+  function formatDuration(secs) {
+    const h = Math.floor(secs / 3600)
+    const m = Math.floor((secs % 3600) / 60)
+    const s = secs % 60
+    return h > 0
+      ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${m}:${String(s).padStart(2, '0')}`
+  }
 
-      let attempts = 0;
-      const maxAttempts = 30;
-      const pollInterval = 2000;
+  function formatSize(bytes) {
+    if (!bytes) return null
+    const units = ['B', 'KB', 'MB', 'GB']
+    let i = 0, b = bytes
+    while (b >= 1024 && i < 3) { b /= 1024; i++ }
+    return `${b.toFixed(1)} ${units[i]}`
+  }
 
-      while (attempts < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, pollInterval));
+  function selectBestFormat(medias, pref = 'best') {
+    if (!medias?.length) return null
+    const videos = medias.filter(m => m.type !== 'audio' && m.type !== 'image')
+    const audios = medias.filter(m => m.type === 'audio' || m.format === 'mp3')
+    if (pref === 'audio') return audios[0] || medias[0]
+    if (pref === 'worst') return videos[videos.length - 1] || medias[0]
+    const hd = videos.find(m => m.quality?.includes('1080') || m.quality?.includes('720') || m.quality?.toLowerCase()?.includes('hd'))
+    return hd || videos[0] || medias[0]
+  }
 
-        const progressResponse = await axios({
-          method: 'GET',
-          url: `https://p.savenow.to/api/progress`,
-          params: { id: downloadId },
-          headers: downloadResponse.config.headers
-        });
+  async function fetchVideoInfo(url) {
+    const sessionId = crypto.randomUUID()
 
-        const data = progressResponse.data;
-
-        if (data.success || data.download_url || data.status === 'finished') {
-          return {
-            title: videoInfo?.title || 'Unknown',
-            thumbnail: videoInfo?.image || '',
-            download_url: data.download_url,
-            alternative_urls: data.alternative_download_urls || []
-          };
-        }
-
-        if (data.error || data.status === 'error') {
-          throw new Error(data.error || 'Failed to process');
-        }
-
-        attempts++;
+    const { data } = await axios.post(`${API_BASE}/api`, { url }, {
+      timeout: 60000,
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Content-Type': 'application/json',
+        'Origin': API_BASE,
+        'Referer': `${API_BASE}/`,
+        'X-Session-Id': sessionId
       }
+    })
 
-      throw new Error('Timeout: operation took too long');
-
-    } catch (error) {
-      throw error;
-    }
+    if (!data?.success) throw new Error(data?.error || 'Failed to fetch video info')
+    return data
   }
 
   app.get('/download/aio', async (req, res) => {
     try {
-      const { url, format = '1080' } = req.query;
+      const { url, format } = req.query
 
       if (!url) {
-        return res.status(400).json({
+        return res.json({
           status: false,
-          message: "Falta parámetro 'url'"
-        });
+          message: 'Falta parametro ?url=',
+          platforms: ['TikTok', 'Instagram', 'Facebook', 'YouTube', 'Twitter/X', 'Threads', 'Spotify', 'Apple Music', 'Pinterest', 'BiliBili']
+        })
       }
 
-      const result = await ddownr(url, format);
+      const pref = format || 'best'
+      const info = await fetchVideoInfo(url)
+      const d = info.data
+
+      const medias = d?.medias || []
+      if (!medias.length) throw new Error('No downloadable formats found')
+
+      const selected = selectBestFormat(medias, pref)
+
+      // construir proxy URL del CDN de zelora
+      const proxyUrl = selected
+        ? `${API_BASE}/api/proxy?url=${encodeURIComponent(selected.url)}&filename=${encodeURIComponent((d.title || 'video'))}`
+        : null
 
       res.json({
         status: true,
-        title: result.title,
-        thumbnail: result.thumbnail,
-        download_url: result.download_url,
-        alternative_urls: result.alternative_urls
-      });
+        data: {
+          title    : d.title || null,
+          platform : d.platform || null,
+          creator  : d.creator || null,
+          duration : d.duration ? formatDuration(d.duration) : null,
+          thumbnail: d.thumbnail || null,
+          selected : selected ? {
+            quality : selected.quality || null,
+            format  : selected.format || null,
+            type    : selected.type || null,
+            size    : formatSize(selected.size),
+            url     : proxyUrl || selected.url
+          } : null,
+          all: medias.map(m => ({
+            quality : m.quality || null,
+            format  : m.format || null,
+            type    : m.type || null,
+            size    : formatSize(m.size),
+            url     : `${API_BASE}/api/proxy?url=${encodeURIComponent(m.url)}`
+          }))
+        }
+      })
 
     } catch (err) {
-      console.error('[AIO-DOWNLOAD]', err.message);
-      res.status(500).json({
+      res.json({
         status: false,
         message: err.message
-      });
+      })
     }
-  });
-};
+  })
+
+}

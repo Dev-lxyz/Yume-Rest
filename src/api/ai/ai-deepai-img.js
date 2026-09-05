@@ -90,7 +90,7 @@ module.exports = function (app) {
       if (!prompt) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?prompt='
+          message: 'Falta parametro ?prompt='
         })
       }
 
@@ -111,14 +111,14 @@ module.exports = function (app) {
       } else {
         res.json({
           status: false,
-          error: result.data?.status || result.data?.error || `HTTP ${result.status}`
+          message: result.data?.status || result.data?.error || `HTTP ${result.status}`
         })
       }
 
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })
