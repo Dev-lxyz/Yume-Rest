@@ -182,9 +182,8 @@ module.exports = function (app) {
       return res.json({
         status: true,
         result: {
-          title:       target.title,
           description: target.description,
-          author:      target.author,
+          author:      target.author || target.title,
           reelId:      target.reelId,
           source:      target.sourceUrl,
           facebook:    target.url,

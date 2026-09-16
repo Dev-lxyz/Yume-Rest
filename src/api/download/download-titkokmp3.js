@@ -43,14 +43,6 @@ module.exports = function (app) {
             avatar: r.author?.avatar
           },
 
-          stats: {
-            plays: r.play_count,
-            likes: r.digg_count,
-            comments: r.comment_count,
-            shares: r.share_count,
-            downloads: r.download_count
-          },
-
           dl_audio: r.music,
           cover: r.cover
         }

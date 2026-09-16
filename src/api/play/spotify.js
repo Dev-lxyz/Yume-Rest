@@ -9,7 +9,6 @@ module.exports = function (app) {
 
   const SPOTIDOWN_BASE = 'https://spotidown.app'
 
-  // ─── Cache 5 minutos ───
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
 
@@ -24,7 +23,6 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // ─── Buscador (api.delirius.online) ───
   async function searchSpotify(query, limit = 1) {
     const { data } = await axios.get('https://api.delirius.online/search/spotify', {
       params: { q: query, limit },
@@ -34,7 +32,6 @@ module.exports = function (app) {
     return data.data
   }
 
-  // ─── Downloader (spotidown.app) ───
   async function downloadSpotify(url) {
     if (!url.includes('spotify.com')) throw new Error('URL de Spotify invalida')
 
@@ -110,7 +107,6 @@ module.exports = function (app) {
 
       const { metadata, mp3, cover } = await downloadSpotify(track.url)
 
-      // ─── Sube el audio y la imagen a tu propia API de archivos ───
       const baseUrl = `${req.protocol}://${req.get('host')}`
 
       const [uploadAudio, uploadCover] = await Promise.all([
