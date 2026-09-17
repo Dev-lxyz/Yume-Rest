@@ -106,7 +106,7 @@ async function cnvmp3(url, format = 'mp3') {
 }
 
 module.exports = function (app) {
-  app.get('/download/cnvmp3', async (req, res) => {
+  app.get('/download/cnvmp3/v2', async (req, res) => {
     const { url, format = 'mp3' } = req.query
 
     if (!url) {
