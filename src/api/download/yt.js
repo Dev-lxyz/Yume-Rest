@@ -1,9 +1,4 @@
-/*
-┏━━━━━━━━━━┓
-y2meta.rest
-┗━━━━━━━━━━┛
-Base: https://y2meta.rest/
-*/
+
 "use strict";
 
 const https = require('https')
