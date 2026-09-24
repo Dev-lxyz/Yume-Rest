@@ -1,6 +1,4 @@
-
 "use strict";
-
 const https = require('https')
 const http = require('http')
 const zlib = require('zlib')

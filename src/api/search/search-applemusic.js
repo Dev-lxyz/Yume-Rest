@@ -25,7 +25,7 @@ module.exports = function (app) {
     hours = hours % 12
     hours = hours ? hours : 12
 
-    return `${day}/${month}/${year} - ${hours}:${minutes} ${ampm}`
+    return `${day}/${month}/${year}`
   }
 
   function formatNumber(num) {

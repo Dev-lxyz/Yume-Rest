@@ -1,3 +1,4 @@
+
 const axios = require('axios')
 const crypto = require('crypto')
 
@@ -37,7 +38,6 @@ async function getAudio(url) {
   })
 
   const { data: { cdn } } = await api.get('https://media.savetube.vip/api/random-cdn')
-
   const { data: { data: encryptedData } } = await api.post(`https://${cdn}/v2/info`, { url })
 
   const encrypted = Buffer.from(encryptedData, 'base64')
@@ -58,11 +58,15 @@ async function getAudio(url) {
     key: decrypted.key,
   })
 
-  const min = Math.floor(decrypted.duration / 60).toString().padStart(2, '0')
-  const sec = (decrypted.duration % 60).toString().padStart(2, '0')
+  let durationFormatted = null
+  if (decrypted.duration) {
+    const min = Math.floor(decrypted.duration / 60).toString().padStart(2, '0')
+    const sec = (decrypted.duration % 60).toString().padStart(2, '0')
+    durationFormatted = `${min}:${sec}`
+  }
 
   return {
-    duration: `${min}:${sec}`,
+    duration: durationFormatted,
     audio: downloadUrl,
     title: decrypted.title || null,
     thumbnail: decrypted.thumbnail || null,
@@ -121,12 +125,28 @@ async function searchFirstVideo(query) {
 
   if (!video) throw new Error('No se encontró ningún video')
 
+  // Extracción adicional segura de descripción y fecha (publishedTimeText)
+  const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) || 
+                      safeText(video.descriptionSnippet) || null
+                      
+                      
+                      
+  //const description = _jp.query(item, '$..detailedMetadataSnippets..snippetText..text').join('') || _jp.query(item, '$..description..text').join('') || _jp.query(item, '$..descriptionSnippet..text').join('')
+
+
+  const date = safeText(video.publishedTimeText) || null
+
+  let durationText = safeText(video.lengthText) || null
+
   return {
     videoId: video.videoId,
     title: safeText(video.title),
     channel: safeText(video.ownerText) || safeText(video.longBylineText),
     views: safeText(video.viewCountText) || safeText(video.shortViewCountText),
     thumbnail: video.thumbnail?.thumbnails?.at(-1)?.url || null,
+    duration: durationText,
+    description,
+    date,
   }
 }
 
@@ -136,14 +156,14 @@ async function ytplay(query, format = 'all') {
 
   let mp3 = null
   let mp4 = null
-  let duration = null
+  let duration = meta.duration // Tomamos la duración inicial de la búsqueda si está disponible
   let thumbnail = meta.thumbnail
 
   if (format === 'mp3' || format === 'all') {
     try {
       const audio = await getAudio(watchUrl)
       mp3 = audio.audio
-      duration = audio.duration
+      if (audio.duration) duration = audio.duration // Si Savetube la da, la priorizamos
       if (audio.thumbnail) thumbnail = audio.thumbnail
     } catch {}
   }
@@ -159,22 +179,25 @@ async function ytplay(query, format = 'all') {
     title: meta.title,
     channel: meta.channel,
     views: meta.views,
+    duration,
+    description: meta.description,
+    date: meta.date,
     thumbnail,
     url: watchUrl,
-    duration,
     download: {
       ...(format === 'mp3' || format === 'all' ? { mp3 } : {}),
       ...(format === 'mp4' || format === 'all' ? { mp4 } : {}),
     },
   }
 }
+
 module.exports = function (app) {
   app.get('/api/play/youtube', async (req, res) => {
     try {
       const { q, format = 'all' } = req.query
 
       if (!q)
-        return res.status(400).json({ status: false, message: 'Falta el paramtero ?q=' })
+        return res.status(400).json({ status: false, message: 'Falta el parámetro ?q=' })
 
       if (!['mp3', 'mp4', 'all'].includes(format))
         return res.status(400).json({
@@ -190,5 +213,4 @@ module.exports = function (app) {
       return res.status(500).json({ status: false, message: err.message })
     }
   })
-
 }
