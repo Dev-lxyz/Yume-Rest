@@ -1400,6 +1400,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗶𝗹𝗼𝘃𝗲𝗶𝗺𝗴 𝗿𝗲𝗺𝗼𝘃𝗲 𝗕𝗚",
+          "desc": "Tools from iloveimg removebg.",
+          "path": "/tools/iloveimg-removebg",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "image": "Enter image..."
+          }
+        },
+        {
           "name": "𝗧𝗼𝗼𝗹𝘀 𝗢𝗰𝗿",
           "desc": "Tools from ocr.",
           "path": "/tools/ocr",
