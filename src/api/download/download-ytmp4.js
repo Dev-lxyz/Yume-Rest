@@ -89,7 +89,7 @@ module.exports = function (app) {
             let url = v.url
             if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
 
-            video360 = {
+            download = {
               quality: `${lowest}p`,
               resolution: `${v.width || 640}x${v.height || lowest}`,
               label: v.label || `MP4 video ${lowest}p`,
@@ -105,7 +105,7 @@ module.exports = function (app) {
       title: videoData.title,
       duration: videoData.durationLabel,
       thumbnail: videoData.thumbnail,
-      video360,
+      download,
       time_ms: Date.now() - started
     }
   }
@@ -126,7 +126,7 @@ module.exports = function (app) {
       if (!data.video360 || !data.video360.url) {
         return res.json({
           status: false,
-          message: 'No se encontró enlace 360p',
+          message: 'No se encontró enlace de descarga.',
           data
         })
       }
