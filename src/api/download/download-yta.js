@@ -1,94 +1,123 @@
-/*
- * Created by : febry.is-a.dev
- * GitHub     : vandebry10-star
- * Date       : 13-07-2026
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  const BASE = 'https://p.savenow.to'
+  const APIKEY = 'dfcb6d76f2f6a9894gjkege8a4ab232222'
 
-  const toptu = async (youtubeUrl) => {
-    const videoId = youtubeUrl.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([a-zA-Z0-9_-]{11})/)?.[1]
-    if (!videoId) throw new Error('Invalid YouTube URL')
+  const HEADERS = {
+    'User-Agent':
+      'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0',
+    'Accept': '*/*',
+    'Accept-Language': 'es-ES,es;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Referer': 'https://y2down.cc/',
+    'Origin': 'https://y2down.cc'
+  }
 
-    // 1. Metadata desde toptu.pl
-    let item
+  // axios instance con timeout
+  const client = axios.create({
+    timeout: 20000,
+    headers: HEADERS,
+    validateStatus: () => true // no lanzar por 4xx/5xx
+  })
+
+  // Convierte bytes a MB con 2 decimales
+  function toMB(bytes) {
+    if (!bytes || isNaN(bytes)) return null
+    return +(Number(bytes) / 1024 / 1024).toFixed(2)
+  }
+
+  async function getSizeMB(downloadUrl) {
+    if (!downloadUrl) return { size_bytes: null, SizeMB: null }
     try {
-      const metaRes = await axios.get(`https://toptu.pl/check?q=${videoId}`, {
-        timeout: 15000,
-        headers: {
-          'User-Agent': UA,
-          'Accept': 'application/json, text/plain, */*',
-          'Referer': `https://toptu.pl/`,
-          'Origin': 'https://toptu.pl'
-        }
+      const head = await axios.head(downloadUrl, {
+        timeout: 10000,
+        headers: HEADERS,
+        validateStatus: () => true
       })
-      const metaData = metaRes.data
-      if (!metaData?.items?.length) throw new Error('No result')
-      item = metaData.items[0]
-    } catch (e) {
-      throw new Error('toptu.pl fallo: ' + (e.response?.status || e.message))
+      const len = head.headers?.['content-length']
+      if (len) {
+        const bytes = Number(len)
+        return { size_bytes: bytes, SizeMB: toMB(bytes) }
+      }
+    } catch (_) {}
+    return { size_bytes: null, SizeMB: null }
+  }
+
+  async function download(url, format = '360') {
+    const params = new URLSearchParams({ format, url, apikey: APIKEY })
+
+    const initRes = await client.get(`${BASE}/api/v2/download?${params}`)
+    const initData = initRes.data
+
+    if (!initData || !initData.success) {
+      throw new Error(
+        'Init fallo: ' +
+          (initData ? JSON.stringify(initData) : String(initRes.data).slice(0, 200))
+      )
     }
 
-    /*
-     * Created by : febry.is-a.dev
-     * * Do not remove the watermark.
-     */
+    const progressUrl = `${BASE}/api/progress?id=${initData.id}`
 
-    // 2. Link de descarga desde y2jar.cc
-    let downloadUrl = null
-    for (let i = 0; i < 30; i++) {
-      await new Promise(r => setTimeout(r, 2000))
-      try {
-        const dlRes = await axios.get(`https://capi.y2jar.cc/scr/${videoId}?s=5`, {
-          timeout: 15000,
-          headers: {
-            'User-Agent': UA,
-            'Accept': 'application/json, text/plain, */*',
-            'Referer': 'https://v2.y2jar.cc/',
-            'Origin': 'https://v2.y2jar.cc'
-          }
-        })
-        const dlData = dlRes.data
-        if (dlData.downloadUrl) { downloadUrl = dlData.downloadUrl; break }
-        if (dlData.message) throw new Error(dlData.message)
-      } catch (e) {
-        // si es 404 -> cortar, si es timeout/red -> seguir intentando
-        if (e.response?.status === 404) throw new Error('Video no encontrado')
-        if (e.message && !/timeout|ECONN|ENOTFOUND|socket/i.test(e.message)) {
-          // mensaje del server
-          if (e.message !== 'Conversion timed out') continue
+    let attempts = 0
+    while (attempts < 60) {
+      attempts++
+      await new Promise(r => setTimeout(r, 1000))
+
+      const progRes = await client.get(progressUrl)
+      const progData = progRes.data
+
+      if (progData && progData.success && progData.download_url) {
+        return {
+          download_url: progData.download_url,
+          title: progData.title || null,
+          format: progData.format || format,
+          size_bytes: progData.size || progData.filesize || null
         }
       }
     }
-    if (!downloadUrl) throw new Error('Conversion timed out')
 
-    return {
-      title: item.title,
-      channel: item.channel,
-      videoId: item.id,
-      thumbnail: item.thumbnail,
-      download: downloadUrl
-    }
+    throw new Error('Timeout: no se obtuvo download_url')
   }
 
   app.get('/download/yta', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, format = 'mp3' } = req.query
 
       if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
       }
 
-      const result = await toptu(url)
+      const result = await download(url, format)
 
-      res.json({ status: true, data: result })
+      // Calcular SizeMB: primero del response, luego HEAD
+      let sizeBytes = result.size_bytes || null
+      let sizeMB = toMB(sizeBytes)
+
+      if (sizeMB === null) {
+        const s = await getSizeMB(result.download_url)
+        sizeBytes = s.size_bytes
+        sizeMB = s.SizeMB
+      }
+
+      res.json({
+        status: true,
+        data: {
+          title: result.title,
+          format: result.format,
+          dl: result.download_url,
+          size_bytes: sizeBytes,
+          SizeMB: sizeMB
+        }
+      })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
 

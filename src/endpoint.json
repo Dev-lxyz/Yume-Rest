@@ -2580,7 +2580,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣3",
           "desc": "Downloader from Ytmp3.",
-          "path": "/download/ytaudio",
+          "path": "/download/yta",
           "method": "GET",
           "status": true,
           "params": {
@@ -2590,7 +2590,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣4",
           "desc": "Downloader from Ytmp4.",
-          "path": "/download/ytvideo",
+          "path": "/download/ytv",
           "method": "GET",
           "status": true,
           "params": {
