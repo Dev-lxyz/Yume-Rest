@@ -1,7 +1,5 @@
 module.exports = function (app) {
-
   const axios = require('axios')
-
   const headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     'Referer': 'https://v2.y2jar.cc/'
@@ -56,7 +54,7 @@ module.exports = function (app) {
       title    : info.title || 'Unknown Title',
       author   : info.author || 'Unknown',
       thumbnail: info.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-      download : downloadUrl
+      dl_url : downloadUrl
     }
   }
 
@@ -67,7 +65,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta parametro ?url='
+          message: '❀ Falta parametro ?url='
         })
       }
 
@@ -81,7 +79,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })
