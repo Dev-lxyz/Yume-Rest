@@ -57,7 +57,7 @@ module.exports = function (app) {
     const videoData = JSON.parse(decrypted)
 
     // 4. Buscar SOLO 360p
-    let video360 = null
+    let download = null
 
     for (const v of videoData.video_formats || []) {
       const qKey = v.quality || v.height
@@ -65,7 +65,7 @@ module.exports = function (app) {
         let url = v.url
         if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
 
-        video360 = {
+        download = {
           quality: '360p',
           resolution: `${v.width || 640}x${v.height || 360}`,
           label: v.label || 'MP4 video',
@@ -76,7 +76,7 @@ module.exports = function (app) {
     }
 
     // Fallback: la calidad más baja disponible
-    if (!video360) {
+    if (!download) {
       const availableQualities = (videoData.video_formats || [])
         .map(v => parseInt(v.quality || v.height || 0))
         .filter(q => q > 0)
