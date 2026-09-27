@@ -1,6 +1,6 @@
 const axios = require('axios');
 
-const TENOR_API_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"; // Tu API Key
+const TENOR_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"; // Tu API Key
 
 module.exports = function(app) {
 
