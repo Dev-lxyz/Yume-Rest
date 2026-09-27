@@ -1,10 +1,3 @@
-/*
- * Created by : febry.is-a.dev
- * GitHub     : vandebry10-star
- * Date       : 13-07-2026
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
@@ -20,12 +13,14 @@ module.exports = function (app) {
     'Origin': 'https://y2down.cc'
   }
 
+  // axios instance con timeout
   const client = axios.create({
     timeout: 20000,
     headers: HEADERS,
-    validateStatus: () => true
+    validateStatus: () => true // no lanzar por 4xx/5xx
   })
 
+  // Convierte bytes a MB con 2 decimales
   function toMB(bytes) {
     if (!bytes || isNaN(bytes)) return null
     return +(Number(bytes) / 1024 / 1024).toFixed(2)
@@ -48,10 +43,7 @@ module.exports = function (app) {
     return { size_bytes: null, SizeMB: null }
   }
 
-  // ============================
-  //  V1 (compatibilidad)
-  // ============================
-  async function downloadV1(url, format = '360') {
+  async function download(url, format = '360') {
     const params = new URLSearchParams({ format, url, apikey: APIKEY })
 
     const initRes = await client.get(`${BASE}/api/v2/download?${params}`)
@@ -65,11 +57,12 @@ module.exports = function (app) {
     }
 
     const progressUrl = `${BASE}/api/progress?id=${initData.id}`
-    let attempts = 0
 
+    let attempts = 0
     while (attempts < 60) {
       attempts++
       await new Promise(r => setTimeout(r, 1000))
+
       const progRes = await client.get(progressUrl)
       const progData = progRes.data
 
@@ -82,101 +75,27 @@ module.exports = function (app) {
         }
       }
     }
+
     throw new Error('Timeout: no se obtuvo download_url')
   }
 
-  // ============================
-  //  V2 (nueva, respuesta completa)
-  // ============================
-  async function downloadV2(url, format = '360') {
-    const started = Date.now()
-    const params = new URLSearchParams({ format, url, apikey: APIKEY })
-
-    // 1. Init
-    const initRes = await client.get(`${BASE}/api/v2/download?${params}`)
-    const initData = initRes.data
-
-    if (!initData || !initData.success) {
-      return {
-        status: false,
-        code: initRes.status,
-        input: { url, format },
-        error: 'Init fallo',
-        raw: initData || String(initRes.data).slice(0, 300)
-      }
-    }
-
-    // 2. Polling hasta obtener download_url
-    const progressUrl = `${BASE}/api/progress?id=${initData.id}`
-    let progData = null
-    let attempts = 0
-
-    while (attempts < 60) {
-      attempts++
-      await new Promise(r => setTimeout(r, 1000))
-      const progRes = await client.get(progressUrl)
-      progData = progRes.data
-
-      if (progData && progData.success && progData.download_url) break
-    }
-
-    if (!progData || !progData.success || !progData.download_url) {
-      return {
-        status: false,
-        code: 408,
-        input: { url, format },
-        error: 'Timeout esperando download_url',
-        id: initData.id,
-        last_progress: progData || null,
-        time_ms: Date.now() - started
-      }
-    }
-
-    // 3. SizeMB
-    let sizeBytes = progData.size || progData.filesize || null
-    let sizeMB = toMB(sizeBytes)
-
-    if (sizeMB === null) {
-      const s = await getSizeMB(progData.download_url)
-      sizeBytes = s.size_bytes
-      sizeMB = s.SizeMB
-    }
-
-    // 4. Respuesta enriquecida (todos los campos posibles)
-    return {
-      status: true,
-      code: 200,
-      input: { url, format },
-      data: {
-        id: initData.id,
-        title: progData.title || initData.title || null,
-        format: progData.format || format,
-        quality: progData.quality || null,
-        duration: progData.duration || null,
-        thumbnail: progData.thumbnail || progData.thumb || null,
-        download_url: progData.download_url,
-        size_bytes: sizeBytes,
-        SizeMB: sizeMB,
-        // por si savenow devuelve más campos
-        ext: progData.ext || null,
-        mime: progData.mime || null,
-        source: progData.source || 'savenow',
-        raw: progData
-      },
-      time_ms: Date.now() - started
-    }
-  }
-
-  // V1
-  app.get('/download/savenow', async (req, res) => {
+  app.get('/download/ytv', async (req, res) => {
     try {
       const { url, format = '360' } = req.query
-      if (!url) return res.json({ status: false, message: '❀ Falta parametro ?url=' })
 
-      const result = await downloadV1(url, format)
+      if (!url) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
+      }
 
+      const result = await download(url, format)
+
+      // Calcular SizeMB: primero del response, luego HEAD
       let sizeBytes = result.size_bytes || null
       let sizeMB = toMB(sizeBytes)
+
       if (sizeMB === null) {
         const s = await getSizeMB(result.download_url)
         sizeBytes = s.size_bytes
@@ -188,38 +107,11 @@ module.exports = function (app) {
         data: {
           title: result.title,
           format: result.format,
-          download_url: result.download_url,
+          dl: result.download_url,
           size_bytes: sizeBytes,
           SizeMB: sizeMB
         }
       })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
-    }
-  })
-
-  // V2
-  app.get('/v2/download/savenow', async (req, res) => {
-    try {
-      const { url, format = '360', raw } = req.query
-      if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
-        })
-      }
-
-      const result = await downloadV2(url, format)
-
-      // ?raw=1 devuelve el JSON crudo de savenow (útil para debug)
-      if (raw === '1' && result.data && result.data.raw) {
-        return res.json({
-          status: result.status,
-          raw: result.data.raw
-        })
-      }
-
-      res.json(result)
 
     } catch (err) {
       res.json({
