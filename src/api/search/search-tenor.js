@@ -17,7 +17,7 @@ module.exports = function(app) {
   app.get('/search/tenor', async (req, res) => {
     try {
       const { q, limit = 25 } = req.query;
-      if (!q) return res.status(400).json({ status: false, error: "Falta parámetro 'q'" });
+      if (!q) return res.status(400).json({ status: false, message: "🎋 Falta parámetro 'q'" });
 
       const { data } = await axios.get('https://tenor.googleapis.com/v2/search', {
         params: {
@@ -45,7 +45,7 @@ module.exports = function(app) {
     } catch (err) {
       res.status(500).json({
         status: false,
-        error: err.message
+        message: err.message
       });
     }
   });
