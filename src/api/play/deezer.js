@@ -1,271 +1,221 @@
+/*
+ * Deezer Downloader
+ * Base  : https://deezdownloaders.com
+ * Route : GET /api/play/deezer
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
+
 module.exports = function (app) {
-  const crypto = require('crypto')
+  const axios = require('axios')
 
-  const FLAC_BASE =
-    'https://flacdownloader.com'
+  const BASE_URL = 'https://deezdownloaders.com'
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
 
-  const UP1_BASE =
-    'https://up1.sr00.workers.dev'
+  const client = axios.create({
+    timeout: 30000,
+    headers: { 'User-Agent': UA },
+    validateStatus: () => true
+  })
 
-  const DOWNLOAD_ACCESS =
-    'l@p*gute)77=g5clebcp4lz#=x%(*rwg+ku0_)bh=&%6wg!a'
+  const QUALITIES = ['MP3_128', 'MP3_320', 'FLAC']
 
-  const USER_AGENT =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36'
-
-  async function searchTrack(q) {
-
-    const res = await fetch(
-      `${FLAC_BASE}/flac/search?query=${encodeURIComponent(q)}`,
-      {
-        headers: {
-          Accept: '*/*',
-          Referer: `${FLAC_BASE}/`,
-          'User-Agent': USER_AGENT
-        }
-      }
-    )
-
-    const json = await res.json()
-
-    return json.data?.[0]
-
+  function clean(str) {
+    return String(str || '').replace(/['"]/g, '').trim()
   }
 
-  async function getToken(id, format) {
-
-    const res = await fetch(
-      `${FLAC_BASE}/flac/download-token?t=${id}&f=${format}`,
-      {
-        headers: {
-          Accept: '*/*',
-          Referer: `${FLAC_BASE}/`,
-          'User-Agent': USER_AGENT,
-          'x-download-access': DOWNLOAD_ACCESS
-        }
-      }
-    )
-
-    return res.json()
-
+  // 1. Buscar en Deezer
+  async function searchDeezer(query, limit = 5) {
+    if (!query) throw new Error('Query diperlukan')
+    const res = await client.get('https://api.deezer.com/search', {
+      params: { q: query, limit }
+    })
+    if (res.status !== 200) throw new Error(`Deezer API HTTP Error: ${res.status}`)
+    const data = res.data
+    return (data.data || []).map(t => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist?.name,
+      album: t.album?.title,
+      duration: t.duration,
+      link: t.link,
+      thumbnail: t.album?.cover_big || t.album?.cover
+    }))
   }
 
-  async function downloadTrack(id, format) {
+  // 2. Expandir link deezer.page.link
+  async function expandUrl(url) {
+    if (!url) throw new Error('URL diperlukan')
+    try {
+      const res = await client.get(`${BASE_URL}/api/expandUrl.php`, {
+        params: { url },
+        headers: { 'User-Agent': UA, Referer: `${BASE_URL}/` }
+      })
+      if (res.status !== 200) return url
+      const data = res.data
+      return data?.success && data?.url ? data.url : url
+    } catch {
+      return url
+    }
+  }
 
-    const token =
-      await getToken(id, format)
+  // 3. Normalizar input (id, link, o título)
+  async function normalizeUrl(input) {
+    if (!input) throw new Error('URL atau judul lagu Deezer diperlukan')
+    let str = String(input).trim()
 
-    const res = await fetch(
-      `${FLAC_BASE}/flac/download?t=${id}&f=${format}&token=${token.token}&expires=${token.expires}`,
-      {
-        headers: {
-          Accept: '*/*',
-          Referer: `${FLAC_BASE}/`,
-          'User-Agent': USER_AGENT
-        }
-      }
-    )
+    // Si es solo un ID numérico
+    if (/^\d+$/.test(str)) return `https://www.deezer.com/track/${str}`
 
-    const buffer =
-      Buffer.from(
-        await res.arrayBuffer()
-      )
+    // Link corto
+    if (str.includes('deezer.page.link')) str = await expandUrl(str)
 
-    return {
-      buffer,
-      filename:
-        res.headers
-          .get('content-disposition')
-          ?.match(/filename="?([^"]+)/i)?.[1] ||
-        `${id}.${format.toLowerCase()}`
+    // Link de Deezer
+    if (str.includes('deezer.com')) {
+      if (str.includes('?')) str = str.split('?')[0]
+      return str
     }
 
+    // Búsqueda por título
+    const results = await searchDeezer(str, 1)
+    if (results.length && results[0].link) return results[0].link
+    return str
   }
 
-  async function uploadFile(
-    buffer,
-    filename,
-    mimetype
-  ) {
+  // 4. Info del track
+  async function getTrackInfo(urlOrId) {
+    const url = await normalizeUrl(urlOrId)
+    const res = await client.get(`${BASE_URL}/api/track.php`, {
+      params: { url },
+      headers: { 'User-Agent': UA, Referer: `${BASE_URL}/` }
+    })
 
-    const start =
-      await fetch(
-        `${UP1_BASE}/api/start`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type':
-              'application/json'
-          },
-          body: JSON.stringify({
-            filename,
-            mimetype,
-            size: buffer.length
-          })
-        }
-      ).then(v => v.json())
-
-    const md5 =
-      crypto
-        .createHash('md5')
-        .update(buffer)
-        .digest('base64')
-
-    const signed =
-      await fetch(
-        `${UP1_BASE}/api/upload`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type':
-              'application/json'
-          },
-          body: JSON.stringify({
-            md5,
-            part: 1,
-            region: start.region,
-            size: buffer.length,
-            upload_id: start.upload_id,
-            uri: start.uri,
-            location_url:
-              start.location_url
-          })
-        }
-      ).then(v => v.json())
-
-    const put =
-      await fetch(
-        signed.url,
-        {
-          method: 'PUT',
-          headers: signed.headers,
-          body: buffer
-        }
-      )
-
-    const etag =
-      put.headers.get('etag')
-
-    return fetch(
-      `${UP1_BASE}/api/complete`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type':
-            'application/json'
-        },
-        body: JSON.stringify({
-          filename,
-          mimetype,
-          size: buffer.length,
-          region: start.region,
-          upload_id: start.upload_id,
-          uri: start.uri,
-          location_url:
-            start.location_url,
-          parts: [
-            {
-              part_number: 1,
-              etag
-            }
-          ]
-        })
-      }
-    ).then(v => v.json())
-
-  }
-
-  async function deezer(
-    q,
-    format = 'FLAC'
-  ) {
-
-    const track =
-      await searchTrack(q)
-
-    if (!track)
-      throw new Error(
-        'No encontré resultados'
-      )
-
-    const file =
-      await downloadTrack(
-        track.id,
-        format
-      )
-
-    const upload =
-      await uploadFile(
-        file.buffer,
-        file.filename,
-        format === 'FLAC'
-          ? 'audio/flac'
-          : 'audio/mpeg'
-      )
+    if (res.status !== 200) throw new Error(`HTTP Error ${res.status}: Gagal mengambil info track`)
+    const data = res.data
+    if (!data || !data.name) throw new Error('Track tidak ditemukan atau link tidak didukung')
 
     return {
-      title:
-        track.title,
-      artist:
-        track.artist?.name,
-      album:
-        track.album?.title,
-      duration:
-        track.duration,
-      cover:
-        track.album?.cover_xl,
-      deezer_url:
-        track.link,
-      format,
-      download: {
-        url:
-          upload.url,
-        filename:
-          file.filename,
-        size:
-          file.buffer.length
-      }
+      name: data.name,
+      artist: data.artist,
+      album: data.album,
+      duration: data.duration,
+      releaseDate: data.release_date || null,
+      thumbnail: data.thumb || null,
+      trackPosition: data.track_position || 1,
+      url: data.url || url
     }
-
   }
 
+  // 5. Generar link de descarga
+  async function downloadTrack(urlOrId, quality = 'MP3_128') {
+    const trackInfo = await getTrackInfo(urlOrId)
+
+    const payload = new URLSearchParams({
+      name: clean(trackInfo.name),
+      artist: clean(trackInfo.artist),
+      url: trackInfo.url,
+      token: 'none',
+      zip_download: 'false',
+      quality
+    })
+
+    const res = await client.post(
+      `${BASE_URL}/api/downloader.php`,
+      payload.toString(),
+      {
+        headers: {
+          'User-Agent': UA,
+          'Referer': `${BASE_URL}/track.php`,
+          'Origin': BASE_URL,
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      }
+    )
+
+    if (res.status !== 200) throw new Error(`Downloader HTTP Error: ${res.status}`)
+    const data = res.data
+
+    if (!data || !data.success || !data.dlink) {
+      throw new Error(data?.reason || 'Gagal menghasilkan download link dari deezdownloaders.com')
+    }
+
+    return {
+      title: trackInfo.name,
+      artist: trackInfo.artist,
+      album: trackInfo.album,
+      duration: trackInfo.duration,
+      releaseDate: trackInfo.releaseDate,
+      thumbnail: trackInfo.thumbnail,
+      quality,
+      downloadUrl: data.dlink,
+      sourceUrl: trackInfo.url
+    }
+  }
+
+  // ============================
+  //  GET /api/play/deezer
+  // ============================
   app.get('/api/play/deezer', async (req, res) => {
     try {
-
       const {
-        q,
-        format = 'FLAC'
+        query,
+        url,
+        id,
+        quality = 'MP3_128',
+        search
       } = req.query
 
-      if (!q) {
+      // Modo búsqueda
+      if (search === '1' || (query && !url && !id)) {
+        if (!query) {
+          return res.json({
+            status: false,
+            message: '❀ Falta parametro ?query='
+          })
+        }
+        const results = await searchDeezer(query, 5)
         return res.json({
-          status: false,
-          message:
-            'Falta parametro ?q='
+          status: true,
+          type: 'search',
+          query,
+          total: results.length,
+          data: results
         })
       }
 
-      const result =
-        await deezer(
-          q,
-          format
-        )
+      // Modo descarga
+      const input = url || id
+      if (!input) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url= o ?id= o ?query='
+        })
+      }
+
+      if (!QUALITIES.includes(quality)) {
+        return res.json({
+          status: false,
+          message: `❀ quality inválida. Usa: ${QUALITIES.join(', ')}`
+        })
+      }
+
+      const result = await downloadTrack(input, quality)
 
       res.json({
         status: true,
+        type: 'download',
         data: result
       })
 
     } catch (err) {
-
       res.json({
         status: false,
-        message:
-          err.message
+        message: err.message
       })
-
     }
-
   })
 
 }
