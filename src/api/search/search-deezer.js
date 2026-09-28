@@ -1,12 +1,3 @@
-/*
- * Deezer Search
- * Route : GET /search/deezer
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
@@ -17,6 +8,21 @@ module.exports = function (app) {
     headers: { 'User-Agent': UA },
     validateStatus: () => true
   })
+
+  // Cache en memoria
+  const cache = new Map()
+  const CACHE_TTL = 30 * 60 * 1000 // 30 min
+
+  function cacheGet(key) {
+    const hit = cache.get(key)
+    if (!hit) return null
+    if (Date.now() > hit.expiresAt) { cache.delete(key); return null }
+    return hit.data
+  }
+
+  function cacheSet(key, data) {
+    cache.set(key, { data, expiresAt: Date.now() + CACHE_TTL })
+  }
 
   // Deezer devuelve duración en segundos; la formateamos también
   function formatDuration(sec) {
@@ -67,12 +73,12 @@ module.exports = function (app) {
     }
 
     return tracks.map(t => ({
-      id: t.id,                                        // <-- track ID incluido
+      id: t.id,
       title: t.title,
       artist: t.artist?.name || null,
       album: t.album?.title || null,
       duration: `${t.duration}s (${formatDuration(t.duration)})`,
-      date: includeDate ? (datesMap[t.id] || null) : null, // solo si ?date=true
+      date: includeDate ? (datesMap[t.id] || null) : null,
       thumbnail: t.album?.cover_big || t.album?.cover_medium || t.album?.cover || null,
       preview: t.preview || null,
       link: t.link,
@@ -93,17 +99,30 @@ module.exports = function (app) {
       }
 
       const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
-
-      // Acepta ?date=true, ?date=1 o ?date=yes
       const includeDate = ['true', '1', 'yes'].includes(String(date).toLowerCase())
 
+      const cacheKey = `${q.toLowerCase().trim()}|${lim}|${includeDate}`
+      const cached = cacheGet(cacheKey)
+
+      if (cached) {
+        return res.json({
+          status: true,
+          cached: true,
+          query: q,
+          limit: lim,
+          total: cached.length,
+          data: cached
+        })
+      }
+
       const results = await searchDeezer(q, lim, includeDate)
+      cacheSet(cacheKey, results)
 
       res.json({
         status: true,
+        cached: false,
         query: q,
         limit: lim,
-        withDate: includeDate,
         total: results.length,
         data: results
       })
