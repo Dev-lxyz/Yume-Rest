@@ -1,99 +1,151 @@
-const axios = require('axios')
-function extractUsername(input) {
-  if (!input) return null
-
-  if (input.includes('instagram.com')) {
-    const cleanUrl = input.split('?')[0]
-    const parts = cleanUrl.split('/').filter(Boolean)
-
-    if (input.includes('/stories/')) {
-      const index = parts.indexOf('stories')
-      return parts[index + 1] || null
-    }
-
-    return parts[parts.length - 1] || null
-  }
-
-  return input.replace('@', '').trim()
-}
-
-async function scrapeIgStory(inputTarget) {
-  const username = extractUsername(inputTarget)
-  if (!username) throw new Error('Username inválido')
-
-  const { data } = await axios.get(
-    `https://igexport.com/api/ig-stories?username=${username}`,
-    {
-      headers: {
-        'accept': 'application/json, text/plain, */*',
-        'accept-language': 'id-ID,id;q=0.9',
-        'referer': 'https://igexport.com/en/ig-story-download/',
-        'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Mobile Safari/537.36',
-      },
-      timeout: 15000,
-    }
-  )
-
-  return data
-}
-
-function parseStoryData(rawJson) {
-  if (!rawJson?.data?.items?.length) {
-    return { active: false, message: 'Sin stories activos o cuenta privada' }
-  }
-
-  const userData = rawJson.data.additional_data?.user || rawJson.data.items[0].user
-
-  const profile = {
-    username: userData.username || null,
-    fullName: userData.full_name || null,
-    profilePic: userData.profile_pic_url_original || userData.profile_pic_url || null,
-  }
-
-  const stories = rawJson.data.items.map(item => {
-    const isVideo = item.is_video || item.media_type === 2
-    const highResImage = item.image_versions?.items?.[0]?.url_original || item.image_versions?.items?.[0]?.url || null
-
-    return {
-      storyId: item.id || null,
-      code: item.code || null,
-      takenAt: item.taken_at_date || null,
-      mediaType: item.media_format || (isVideo ? 'video' : 'image'),
-      download: highResImage,
-    }
-  })
-
-  return {
-    active: true,
-    user: profile,
-    totalStories: rawJson.data.count || stories.length,
-    stories,
-  }
-}
+/*
+ * Created by : febry.is-a.dev
+ * GitHub     : vandebry10-star
+ * Date       : 13-07-2026
+ * * Do not remove the creator's watermark, please respect the creator.
+ *
+ * # Name : Instagram Story Download
+ * # Type : CJS
+ * # Url  : https://snapinsta.im
+ * # Source : https://whatsapp.com/channel/0029VbDWBmtA89MamPba8q3f
+ */
 
 module.exports = function (app) {
-  app.get('/download/igstory', async (req, res) => {
+  const axios = require('axios')
+  const cheerio = require('cheerio')
+
+  async function snapinsta(username) {
     try {
-      const { user } = req.query
-
-      if (!user)
-        return res.status(400).json({
-          status: false,
-          message: 'Falta ?user= (username, URL de perfil o URL de story)',
-        })
-
-      const raw = await scrapeIgStory(user)
-      const result = parseStoryData(raw)
-
-      return res.json({
-        status: true,
-        ...result,
+      const body = new URLSearchParams({
+        url: username,
+        scope: 'storyDownloader',
+        locale: 'id',
+        viewerVersion: 'profile-r3'
       })
 
-    } catch (err) {
-      return res.status(500).json({
+      const { data: html } = await axios.post(
+        'https://snapinsta.im/process',
+        body.toString(),
+        {
+          headers: {
+            accept: '*/*',
+            'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            origin: 'https://snapinsta.im',
+            referer: 'https://snapinsta.im/',
+            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
+            'x-requested-with': 'XMLHttpRequest'
+          },
+          timeout: 30000,
+          validateStatus: () => true
+        }
+      )
+
+      const $ = cheerio.load(html)
+
+      const result = {
+        username: $('.snap-viewer').attr('data-viewer-username') || null,
+        session: $('.snap-viewer').attr('data-viewer-session') || null,
+        profile: {
+          name: $('.snap-profile h2').first().text().trim() || null,
+          username: $('.premium-eyebrow').first().text().trim() || null,
+          bio: $('.snap-bio-text').first().text().trim() || null,
+          followers: $('.snap-profile-stats span').eq(0).find('strong').text().trim() || null,
+          following: $('.snap-profile-stats span').eq(1).find('strong').text().trim() || null,
+          image: $('.snap-profile > img').first().attr('src') || null,
+          download: $('.snap-profile-actions a.download-media').first().attr('href') || null
+        },
+        highlights: [],
+        stories: [],
+        posts: []
+      }
+
+      $('.snap-profile-highlight').each((i, el) => {
+        const item = $(el)
+        result.highlights.push({
+          id: item.attr('data-highlight-id') || null,
+          title: item.find('span').text().trim() || null,
+          image: item.find('img').attr('src') || null
+        })
+      })
+
+      $('[data-profile-section="stories"] .snap-profile-group').each((i, el) => {
+        const group = $(el)
+
+        group.find('.snap-profile-card').each((j, card) => {
+          const item = $(card)
+          const media = item.find('.snap-open-media')
+
+          result.stories.push({
+            group: group.attr('data-profile-group') || null,
+            type: media.attr('data-profile-play') || null,
+            media: media.attr('data-playback-url') || null,
+            thumbnail: media.find('img').attr('src') || null,
+            download: item.find('a.download-media').attr('href') || null,
+            mediaToken: item.find('.snap-media-options').attr('data-media-token') || null
+          })
+        })
+      })
+
+      $('[data-profile-section="posts"] .snap-profile-group').each((i, el) => {
+        const group = $(el)
+
+        const post = {
+          id: group.attr('data-profile-group') || null,
+          caption: group.find('.snap-post-caption').first().text().trim() || null,
+          media: []
+        }
+
+        group.find('.snap-profile-card').each((j, card) => {
+          const item = $(card)
+          const media = item.find('.snap-open-media')
+
+          post.media.push({
+            type: media.attr('data-profile-play') || null,
+            media: media.attr('data-playback-url') || null,
+            thumbnail: media.find('img').attr('src') || null,
+            download: item.find('a.download-media').attr('href') || null,
+            mediaToken: item.find('.snap-media-options').attr('data-media-token') || null
+          })
+        })
+
+        result.posts.push(post)
+      })
+
+      return {
+        status: true,
+        data: result
+      }
+
+    } catch (e) {
+      return {
         status: false,
-        message: err.message,
+        message: e.response?.data
+          ? typeof e.response.data === 'string'
+            ? e.response.data
+            : JSON.stringify(e.response.data)
+          : e.message
+      }
+    }
+  }
+
+  app.get('/download/igstory', async (req, res) => {
+    try {
+      const { username } = req.query
+
+      if (!username) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?username='
+        })
+      }
+
+      const result = await snapinsta(username)
+      res.json(result)
+
+    } catch (err) {
+      res.json({
+        status: false,
+        message: err.message
       })
     }
   })
