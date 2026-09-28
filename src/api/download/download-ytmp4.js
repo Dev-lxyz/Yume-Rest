@@ -1,118 +1,173 @@
 /*
- * Created by : febry.is-a.dev
- * GitHub     : vandebry10-star
- * Date       : 13-07-2026
+ * Y2Mate Downloader
+ * Base  : https://eta.etacloud.org
+ * Route : GET /download/y2mate
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
  * * Do not remove the creator's watermark, please respect the creator.
  */
 
 module.exports = function (app) {
   const axios = require('axios')
-  const crypto = require('crypto')
 
-  const seedHex = 'C5D58EF67A7584E4A29F6C35BBC4EB12'
-  const keyBytes = Buffer.from(seedHex, 'hex')
+  const API_KEY = 'c6a644f406b57d0dd83837c868a7482e'
+  const API_HOST = 'https://eta.etacloud.org'
+  const REFERER = 'https://y2mate.gs/'
+  const UA = 'Mozilla/5.0 (Linux; Android 13; SM-A536E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+  const client = axios.create({
+    timeout: 120000,
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+      'Origin': REFERER.replace(/\/$/, ''),
+      'Referer': REFERER
+    },
+    validateStatus: s => s < 600,
+    transformResponse: [v => v]
+  })
 
-  async function getYt360p(youtubeUrl) {
+  function parseYoutubeId(url) {
+    if (!url) throw new Error('URL YouTube kosong')
+    const re = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([a-zA-Z0-9_-]{11})/
+    const m = String(url).match(re)
+    if (!m) throw new Error('URL YouTube tidak valid')
+    return m[1]
+  }
+
+  function parseJson(data) {
+    if (typeof data === 'string') {
+      try { return JSON.parse(data) } catch (_) { return null }
+    }
+    return data
+  }
+
+  function hasError(d) {
+    if (!d) return true
+    return Number(d.error ?? d.err ?? 0) > 0
+  }
+
+  async function auth() {
+    const r = await client.get(API_HOST + '/api/v1/auth', {
+      params: { api_key: API_KEY, _: Date.now() }
+    })
+    const d = parseJson(r.data)
+    if (r.status >= 400 || !d || hasError(d)) throw new Error('Auth gagal')
+    return d
+  }
+
+  async function init(key) {
+    const r = await client.get(API_HOST + '/api/v1/init', {
+      params: { _: Date.now() },
+      headers: { Authorization: 'Bearer ' + key }
+    })
+    const d = parseJson(r.data)
+    if (r.status >= 400 || !d || hasError(d)) throw new Error('Init gagal')
+    return d
+  }
+
+  async function callConvert(url, videoId, format) {
+    const base = url.split('&v=')[0]
+    const r = await client.get(base, {
+      params: { v: videoId, f: format, _: Date.now() }
+    })
+    const d = parseJson(r.data)
+    if (r.status >= 400 || !d) throw new Error('Convert gagal: HTTP ' + r.status)
+    if (Number(d.error) > 0) throw new Error('Convert error: ' + d.error)
+    return d
+  }
+
+  async function callProgress(progressUrl) {
+    const r = await client.get(progressUrl, { params: { _: Date.now() } })
+    const d = parseJson(r.data)
+    if (r.status >= 400 || !d) throw new Error('Progress gagal: HTTP ' + r.status)
+    if (Number(d.error) > 0) throw new Error('Progress error: ' + d.error)
+    return d
+  }
+
+  async function getDownloadUrl(youtubeUrl, format = 'mp3', maxWait = 120, onStatus) {
+    const videoId = parseYoutubeId(youtubeUrl)
+    const fmt = String(format).toLowerCase()
+    if (!['mp3', 'mp4'].includes(fmt)) throw new Error('Format harus mp3 atau mp4')
+
+    const status = typeof onStatus === 'function' ? onStatus : () => {}
     const started = Date.now()
 
-    // 1. Obtener CDN
-    const cdnRes = await axios.get('https://media.savetube.vip/api/random-cdn', {
-      timeout: 15000,
-      headers: { 'User-Agent': UA }
-    })
-    const cdn = cdnRes.data?.cdn
-    if (!cdn) throw new Error('No se pudo obtener CDN')
+    status('auth')
+    const authRes = await auth()
+    status('init')
+    const initRes = await init(authRes.key)
 
-    // 2. Solicitar info del video
-    const infoRes = await axios.post(
-      `https://${cdn}/v2/info`,
-      { url: youtubeUrl },
-      {
-        timeout: 20000,
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': UA,
-          'Origin': 'https://yt-mp4.net',
-          'Referer': 'https://yt-mp4.net/'
-        }
+    let currentUrl = initRes.convertURL
+    let title = ''
+    let downloadURL = ''
+    let progressURL = ''
+    const startTime = Date.now()
+    const timeoutMs = maxWait * 1000
+
+    for (let i = 0; i < 30; i++) {
+      if (Date.now() - startTime > timeoutMs) throw new Error('Timeout')
+
+      const res = await callConvert(currentUrl, videoId, fmt)
+
+      if (res.title) title = res.title
+      if (res.downloadURL) { downloadURL = res.downloadURL; break }
+      if (res.progressURL) progressURL = res.progressURL
+
+      if (res.redirectURL) {
+        currentUrl = res.redirectURL
+        status('redirect-' + i)
+        await new Promise(r => setTimeout(r, 1000))
+        continue
       }
-    )
-
-    const infoJson = infoRes.data
-    if (!infoJson?.status || !infoJson?.data) {
-      throw new Error(infoJson?.message || 'Error al obtener información del video')
+      if (res.redirect && res.redirectURL) {
+        currentUrl = res.redirectURL
+        continue
+      }
+      break
     }
 
-    // 3. Desencriptar AES-128-CBC
-    const rawBuffer = Buffer.from(infoJson.data, 'base64')
-    const iv = rawBuffer.subarray(0, 16)
-    const cipherText = rawBuffer.subarray(16)
-
-    const decipher = crypto.createDecipheriv('aes-128-cbc', keyBytes, iv)
-    let decrypted = decipher.update(cipherText, null, 'utf8')
-    decrypted += decipher.final('utf8')
-
-    const videoData = JSON.parse(decrypted)
-
-    // 4. Buscar SOLO 360p
-    let download = null
-
-    for (const v of videoData.video_formats || []) {
-      const qKey = v.quality || v.height
-      if (qKey === '360' || qKey === 360 || qKey === '360p') {
-        let url = v.url
-        if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
-
-        download = {
-          quality: '360p',
-          resolution: `${v.width || 640}x${v.height || 360}`,
-          label: v.label || 'MP4 video',
-          url
+    if (!downloadURL && progressURL) {
+      status('progress-start')
+      const pollStart = Date.now()
+      while (Date.now() - pollStart < timeoutMs) {
+        await new Promise(r => setTimeout(r, 3000))
+        const pr = await callProgress(progressURL)
+        if (pr.title) title = pr.title
+        if (pr.downloadURL) { downloadURL = pr.downloadURL; break }
+        if (pr.redirectURL) {
+          const rr = await callConvert(pr.redirectURL, videoId, fmt)
+          if (rr.title) title = rr.title
+          if (rr.downloadURL) { downloadURL = rr.downloadURL; break }
+          if (rr.progressURL) progressURL = rr.progressURL
         }
-        break
+        if (Number(pr.progress) >= 3 && !pr.downloadURL) {
+          throw new Error('Konversi selesai tapi downloadURL kosong')
+        }
+        status('progress-' + (pr.progress || 0))
       }
     }
 
-    // Fallback: la calidad más baja disponible
-    if (!download) {
-      const availableQualities = (videoData.video_formats || [])
-        .map(v => parseInt(v.quality || v.height || 0))
-        .filter(q => q > 0)
-        .sort((a, b) => a - b)
-
-      if (availableQualities.length > 0) {
-        const lowest = availableQualities[0]
-        for (const v of videoData.video_formats || []) {
-          if (parseInt(v.quality || v.height) === lowest) {
-            let url = v.url
-            if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
-
-            download = {
-              quality: `${lowest}p`,
-              resolution: `${v.width || 640}x${v.height || lowest}`,
-              label: v.label || `MP4 video ${lowest}p`,
-              url
-            }
-            break
-          }
-        }
-      }
-    }
+    if (!downloadURL) throw new Error('Download URL tidak ditemukan setelah redirect & progress')
 
     return {
-      title: videoData.title,
-      duration: videoData.durationLabel,
-      thumbnail: videoData.thumbnail,
-      download,
+      videoId,
+      format: fmt,
+      title: title || null,
+      downloadURL,
+      directURL: downloadURL + '&v=' + videoId + '&f=' + fmt + '&r=' + encodeURIComponent('y2mate.gs'),
       time_ms: Date.now() - started
     }
   }
 
+  // ============================
+  //  GET /download/y2mate
+  // ============================
   app.get('/download/ytmp4', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, format = 'mp4' } = req.query
 
       if (!url) {
         return res.json({
@@ -121,19 +176,19 @@ module.exports = function (app) {
         })
       }
 
-      const data = await getYt360p(url)
-
-      if (!data.video360 || !data.video360.url) {
+      const fmt = String(format).toLowerCase()
+      if (!['mp3', 'mp4'].includes(fmt)) {
         return res.json({
           status: false,
-          message: 'No se encontró enlace de descarga.',
-          data
+          message: '❀ format inválido. Usa: mp3, mp4'
         })
       }
 
+      const result = await getDownloadUrl(url, fmt, 120)
+
       res.json({
         status: true,
-        data
+        data: result
       })
 
     } catch (err) {
