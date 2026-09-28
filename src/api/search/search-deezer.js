@@ -70,9 +70,7 @@ module.exports = function (app) {
       id: t.id,                                        // <-- track ID incluido
       title: t.title,
       artist: t.artist?.name || null,
-      artist_id: t.artist?.id || null,
       album: t.album?.title || null,
-      album_id: t.album?.id || null,
       duration: `${t.duration}s (${formatDuration(t.duration)})`,
       date: includeDate ? (datesMap[t.id] || null) : null, // solo si ?date=true
       thumbnail: t.album?.cover_big || t.album?.cover_medium || t.album?.cover || null,
