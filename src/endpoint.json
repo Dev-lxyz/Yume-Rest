@@ -2144,7 +2144,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "user": "Enter user..."
+            "user": "Enter username..."
           }
         },
         {
