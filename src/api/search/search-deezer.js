@@ -85,7 +85,7 @@ module.exports = function (app) {
 
   app.get('/search/deezer', async (req, res) => {
     try {
-      const { q, limit = 10, date } = req.query
+      const { q, limit = 10, date = true } = req.query
 
       if (!q) {
         return res.json({

@@ -26,7 +26,17 @@ module.exports = function (app) {
     return `${m}:${String(s).padStart(2, '0')}`
   }
 
-  async function searchDeezer(q, limit = 10) {
+  // Pide el detalle de un track solo para sacar release_date
+  async function getReleaseDate(trackId) {
+    try {
+      const r = await client.get(`https://api.deezer.com/track/${trackId}`)
+      return r.data?.release_date || null
+    } catch {
+      return null
+    }
+  }
+
+  async function searchDeezer(q, limit = 10, includeDate = false) {
     if (!q) throw new Error('Falta parametro ?q=')
 
     const res = await client.get('https://api.deezer.com/search', {
@@ -42,13 +52,29 @@ module.exports = function (app) {
       throw new Error(data?.error?.message || 'Respuesta inválida de Deezer')
     }
 
-    return data.data.map(t => ({
-      id: t.id,
+    const tracks = data.data
+
+    // Si piden fecha, traemos el detalle en paralelo (depende del limit)
+    let datesMap = {}
+    if (includeDate) {
+      const details = await Promise.all(
+        tracks.map(async (t) => ({
+          id: t.id,
+          date: await getReleaseDate(t.id)
+        }))
+      )
+      details.forEach(d => { datesMap[d.id] = d.date })
+    }
+
+    return tracks.map(t => ({
+      id: t.id,                                        // <-- track ID incluido
       title: t.title,
       artist: t.artist?.name || null,
+      artist_id: t.artist?.id || null,
       album: t.album?.title || null,
+      album_id: t.album?.id || null,
       duration: `${t.duration}s (${formatDuration(t.duration)})`,
-      date: t.release_date || null,
+      date: includeDate ? (datesMap[t.id] || null) : null, // solo si ?date=true
       thumbnail: t.album?.cover_big || t.album?.cover_medium || t.album?.cover || null,
       preview: t.preview || null,
       link: t.link,
@@ -59,7 +85,7 @@ module.exports = function (app) {
 
   app.get('/search/deezer', async (req, res) => {
     try {
-      const { q, limit = 10 } = req.query
+      const { q, limit = 10, date } = req.query
 
       if (!q) {
         return res.json({
@@ -70,12 +96,16 @@ module.exports = function (app) {
 
       const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
 
-      const results = await searchDeezer(q, lim)
+      // Acepta ?date=true, ?date=1 o ?date=yes
+      const includeDate = ['true', '1', 'yes'].includes(String(date).toLowerCase())
+
+      const results = await searchDeezer(q, lim, includeDate)
 
       res.json({
         status: true,
         query: q,
         limit: lim,
+        withDate: includeDate,
         total: results.length,
         data: results
       })
