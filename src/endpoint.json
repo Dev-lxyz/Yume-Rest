@@ -3417,18 +3417,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query...",
-            "format": "Enter Format : mp3, flac"
-          }
-        },
-        {
-          "name": "𝗗𝗲𝘁𝗮𝗶𝗹 𝗗𝗲𝗲𝘇𝗲𝗿",
-          "desc": "Para que sirve este para obtener el audio xd ya que el endpoint de arriba está xD.",
-          "path": "/api/play/detail-deezer",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "url": "Enter example : https://up1.sr00.workers.dev/file/Hps4VZgT7ykOcQbVHZHu..."
+            "q": "Enter query..."
           }
         }
       ]
