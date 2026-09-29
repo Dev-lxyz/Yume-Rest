@@ -24,6 +24,19 @@ function extractId(url) {
   return patterns.find(p => p.test(url))?.exec(url)?.[1] || null
 }
 
+function formatNumber(num) {
+  if (num === null || num === undefined) return null
+  const clean = String(num).replace(/[^\d]/g, '')
+  if (!clean) return null
+  return Number(clean).toLocaleString('en-US')
+}
+
+function parseViews(str) {
+  if (!str) return null
+  const match = str.match(/[\d.,]+/)
+  return match ? match[0] : null
+}
+
 async function getContentLengthMB(url) {
   if (!url) return null
   try {
@@ -178,8 +191,8 @@ async function searchFirstVideo(query) {
     videoId: video.videoId,
     title: safeText(video.title),
     channel: safeText(video.ownerText) || safeText(video.longBylineText),
-    views: safeText(video.viewCountText) || safeText(video.shortViewCountText),
-    likes,
+    views: parseViews(safeText(video.viewCountText) || safeText(video.shortViewCountText)),
+    likes: formatNumber(likes),
     thumbnail: video.thumbnail?.thumbnails?.at(-1)?.url || null,
     duration: durationText,
     description,
