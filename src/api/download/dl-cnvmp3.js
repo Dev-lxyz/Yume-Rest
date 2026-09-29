@@ -6,14 +6,10 @@
  * Creator : @Nijuxi - Bōwie Stōhl
  * * Do not remove the creator's watermark, please respect the creator.
  *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
  */
 
 module.exports = function (app) {
   const axios = require('axios')
-
-  const CREATOR = '@Nijuxi - Bōwie Stōhl'
   const BASE_URL = 'https://cnvmp3.com'
 
   const HEADERS = {
@@ -131,7 +127,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/cnvmp3
   // ============================
-  app.get('/download/cnvmp3', async (req, res) => {
+  app.get('/download/cnvmp3.php', async (req, res) => {
     try {
       const {
         url,
@@ -143,7 +139,6 @@ module.exports = function (app) {
 
       if (!url) {
         return res.json({
-          creator: CREATOR,
           status: false,
           msg: '❀ Falta parametro ?url='
         })
@@ -152,7 +147,6 @@ module.exports = function (app) {
       const videoId = extractVideoId(url)
       if (!videoId) {
         return res.json({
-          creator: CREATOR,
           status: false,
           msg: 'Invalid YouTube URL'
         })
@@ -166,7 +160,6 @@ module.exports = function (app) {
         info = await getInfo(url)
       } catch (e) {
         return res.json({
-          creator: CREATOR,
           status: false,
           msg: 'Error obteniendo info: ' + e.message
         })
@@ -295,7 +288,6 @@ module.exports = function (app) {
 
       // Respuesta JSON normal
       res.json({
-        creator: CREATOR,
         status: true,
         title: info.title,
         thumbnail: info.thumbnail,
