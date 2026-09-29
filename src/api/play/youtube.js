@@ -1,11 +1,3 @@
-/*
- * YouTube Play + Search
- * Route : GET /api/play/youtube
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
 
 const axios = require('axios')
 const crypto = require('crypto')
@@ -13,13 +5,13 @@ const crypto = require('crypto')
 const BASE_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
   'Accept-Language': 'en-US,en;q=0.9',
-  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
 }
 
 const axiosClient = axios.create({
   timeout: 15000,
   headers: BASE_HEADERS,
-  maxRedirects: 5
+  maxRedirects: 5,
 })
 
 function extractId(url) {
@@ -28,175 +20,11 @@ function extractId(url) {
     /youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/,
     /youtube\.com\/v\/([a-zA-Z0-9_-]{11})/,
     /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
-    /youtu\.be\/([a-zA-Z0-9_-]{11})/
+    /youtu\.be\/([a-zA-Z0-9_-]{11})/,
   ]
   return patterns.find(p => p.test(url))?.exec(url)?.[1] || null
 }
 
-function safeText(obj) {
-  if (!obj) return ''
-  if (typeof obj === 'string') return obj
-  if (obj.simpleText) return obj.simpleText
-  if (obj.runs) return obj.runs.map(v => v.text).join('')
-  return ''
-}
-
-function extractJson(html, varName) {
-  const match = html.match(new RegExp(`var ${varName}\\s*=\\s*(\\{[\\s\\S]*?\\});`, 's'))
-  if (!match?.[1]) return null
-  try { return JSON.parse(match[1]) } catch { return null }
-}
-
-// Convierte bytes a MB con 2 decimales
-function toMB(bytes) {
-  if (!bytes || isNaN(bytes)) return null
-  return +(Number(bytes) / 1024 / 1024).toFixed(2)
-}
-
-// Formatea fecha a DD-MM-YYYY
-function formatDate(input) {
-  if (!input) return null
-
-  // Si es ISO string
-  if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)) {
-    const d = new Date(input)
-    if (!isNaN(d)) {
-      const day = String(d.getDate()).padStart(2, '0')
-      const month = String(d.getMonth() + 1).padStart(2, '0')
-      const year = d.getFullYear()
-      return `${day}-${month}-${year}`
-    }
-  }
-
-  // Si es relative ("2 months ago") devolver como está
-  return input
-}
-
-// Obtiene el tamaño de un archivo con HEAD
-async function getFileSizeMB(url) {
-  if (!url) return null
-  try {
-    const res = await axios.head(url, {
-      timeout: 10000,
-      maxRedirects: 5,
-      headers: BASE_HEADERS,
-      validateStatus: () => true
-    })
-    const len = res.headers?.['content-length']
-    if (len) return toMB(len)
-  } catch (_) {}
-  return null
-}
-
-// ============================================================
-//  Detalles completos del video (likes, comments, descripción, fecha)
-// ============================================================
-async function getVideoDetails(videoId) {
-  const out = {
-    likes: null,
-    comments: null,
-    description: null,
-    date: null
-  }
-
-  try {
-    const { data: html } = await axiosClient.get(
-      `https://www.youtube.com/watch?v=${videoId}`,
-      { headers: BASE_HEADERS }
-    )
-
-    // 1. Intentar con ytInitialData (likes, comments, description)
-    const initialData = extractJson(html, 'ytInitialData')
-    if (initialData) {
-      try {
-        // Buscar likes y comments en los botones de engagement
-        const contents =
-          initialData?.contents?.twoColumnWatchNextResults?.results?.results?.contents || []
-
-        for (const c of contents) {
-          const videoPrimary = c?.videoPrimaryInfoRenderer
-          if (videoPrimary) {
-            // Descripción completa
-            const desc = safeText(videoPrimary?.attributedDescription) ||
-                        safeText(videoPrimary?.description)
-            if (desc) out.description = desc
-
-            // Fecha (relative, ej "Nov 1, 2020" o "2 months ago")
-            const dateText = safeText(videoPrimary?.dateText)
-            if (dateText) out.date = dateText
-          }
-
-          const videoSecondary = c?.videoSecondaryInfoRenderer
-          if (videoSecondary) {
-            const desc = safeText(videoSecondary?.attributedDescription) ||
-                        safeText(videoSecondary?.description)
-            if (desc) out.description = desc
-          }
-        }
-
-        // Buscar likes y comments en todos los botones de actions
-        const actionsRegex = /"accessibilityText":"([^"]+)"/g
-        let m
-        while ((m = actionsRegex.exec(html)) !== null) {
-          const txt = m[1]
-          const likesMatch = txt.match(/like this video along with ([\d.,KMB]+)/i)
-          if (likesMatch && !out.likes) out.likes = likesMatch[1]
-
-          const commentsMatch = txt.match(/([\d.,KMB]+) comments?/i)
-          if (commentsMatch && !out.comments) out.comments = commentsMatch[1]
-        }
-      } catch (_) {}
-    }
-
-    // 2. Intentar con ytInitialPlayerResponse (fecha exacta + descripción completa)
-    const initialPlayer = extractJson(html, 'ytInitialPlayerResponse')
-    if (initialPlayer) {
-      const micro = initialPlayer?.microformat?.playerMicroformatRenderer
-      if (micro) {
-        if (micro.publishDate && !out.date) out.date = micro.publishDate
-        if (micro.uploadDate && !out.date) out.date = micro.uploadDate
-        const fullDesc = micro?.description?.simpleText ||
-                         micro?.description?.runs?.map(r => r.text).join('')
-        if (fullDesc) out.description = fullDesc
-      }
-
-      // Descripción completa desde videoDetails
-      const vd = initialPlayer?.videoDetails
-      if (vd?.shortDescription && !out.description) {
-        out.description = vd.shortDescription
-      }
-    }
-
-    // 3. Fallback con regex directo en HTML para likes
-    if (!out.likes) {
-      const likeMatch = html.match(/"likeCount":\s*"?([\d,]+)"?/) ||
-                        html.match(/\["like this video along with ([\d.,KMB]+) other/i)
-      if (likeMatch) out.likes = likeMatch[1]
-    }
-
-    // 4. Fallback para comments
-    if (!out.comments) {
-      const commentMatch = html.match(/"commentCount":\s*\{[^}]*"simpleText":\s*"([^"]+)"/) ||
-                           html.match(/([\d.,KMB]+)\s+Comments/i)
-      if (commentMatch) out.comments = commentMatch[1]
-    }
-
-    // 5. Fallback para fecha exacta
-    if (!out.date) {
-      const dateMatch = html.match(/"publishDate":\s*"([^"]+)"/) ||
-                        html.match(/"uploadDate":\s*"([^"]+)"/) ||
-                        html.match(/<meta itemprop="datePublished" content="([^"]+)"/)
-      if (dateMatch) out.date = dateMatch[1]
-    }
-
-  } catch (_) {}
-
-  return out
-}
-
-// ============================================================
-//  Audio (savetube)
-// ============================================================
 async function getAudio(url) {
   const id = extractId(url)
   if (!id) throw new Error('No se pudo extraer el ID del video')
@@ -205,8 +33,8 @@ async function getAudio(url) {
     headers: {
       'content-type': 'application/json',
       'origin': 'https://yt.savetube.me',
-      'user-agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36'
-    }
+      'user-agent': 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36',
+    },
   })
 
   const { data: { cdn } } = await api.get('https://media.savetube.vip/api/random-cdn')
@@ -227,7 +55,7 @@ async function getAudio(url) {
     id,
     downloadType: 'audio',
     quality: '128',
-    key: decrypted.key
+    key: decrypted.key,
   })
 
   let durationFormatted = null
@@ -241,13 +69,11 @@ async function getAudio(url) {
     duration: durationFormatted,
     audio: downloadUrl,
     title: decrypted.title || null,
-    thumbnail: decrypted.thumbnail || null
+    thumbnail: decrypted.thumbnail || null,
   }
 }
 
-// ============================================================
-//  Video (rapidapi)
-// ============================================================
+// ─── Video (rapidapi) ─────────────────────────────────────────
 async function getVideo(url) {
   const id = extractId(url)
   if (!id) throw new Error('No se pudo extraer el ID del video')
@@ -257,17 +83,28 @@ async function getVideo(url) {
     {
       headers: {
         'x-rapidapi-host': 'ytstream-download-youtube-videos.p.rapidapi.com',
-        'x-rapidapi-key': '6fabfe3ba0msha10853256d5c5f9p1c1247jsnf1625ea46cb6'
+        'x-rapidapi-key': '6fabfe3ba0msha10853256d5c5f9p1c1247jsnf1625ea46cb6',
       },
-      timeout: 15000
+      timeout: 15000,
     }
   )
   return data
 }
 
-// ============================================================
-//  Búsqueda en YouTube
-// ============================================================
+function safeText(obj) {
+  if (!obj) return ''
+  if (typeof obj === 'string') return obj
+  if (obj.simpleText) return obj.simpleText
+  if (obj.runs) return obj.runs.map(v => v.text).join('')
+  return ''
+}
+
+function extractJson(html, varName) {
+  const match = html.match(new RegExp(`var ${varName}\\s*=\\s*(\\{[\\s\\S]*?\\});`, 's'))
+  if (!match?.[1]) return null
+  try { return JSON.parse(match[1]) } catch { return null }
+}
+
 async function searchFirstVideo(query) {
   const { data: html } = await axiosClient.get(
     `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
@@ -288,11 +125,18 @@ async function searchFirstVideo(query) {
 
   if (!video) throw new Error('No se encontró ningún video')
 
-  const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) ||
+  // Extracción adicional segura de descripción y fecha (publishedTimeText)
+ // const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) || 
                       safeText(video.descriptionSnippet) || null
+                      
+                      
+                      
+  const description = _jp.query(item, '$..detailedMetadataSnippets..snippetText..text').join('') || _jp.query(item, '$..description..text').join('') || _jp.query(item, '$..descriptionSnippet..text').join('')
+
 
   const date = safeText(video.publishedTimeText) || null
-  const durationText = safeText(video.lengthText) || null
+
+  let durationText = safeText(video.lengthText) || null
 
   return {
     videoId: video.videoId,
@@ -302,83 +146,51 @@ async function searchFirstVideo(query) {
     thumbnail: video.thumbnail?.thumbnails?.at(-1)?.url || null,
     duration: durationText,
     description,
-    date
+    date,
   }
 }
 
-// ============================================================
-//  Función principal
-// ============================================================
 async function ytplay(query, format = 'all') {
-  const started = Date.now()
   const meta = await searchFirstVideo(query)
   const watchUrl = `https://www.youtube.com/watch?v=${meta.videoId}`
 
   let mp3 = null
   let mp4 = null
-  let duration = meta.duration
+  let duration = meta.duration // Tomamos la duración inicial de la búsqueda si está disponible
   let thumbnail = meta.thumbnail
-
-  // Obtener detalles completos (likes, comments, descripción, fecha) en paralelo
-  const detailsPromise = getVideoDetails(meta.videoId)
 
   if (format === 'mp3' || format === 'all') {
     try {
       const audio = await getAudio(watchUrl)
       mp3 = audio.audio
-      if (audio.duration) duration = audio.duration
+      if (audio.duration) duration = audio.duration // Si Savetube la da, la priorizamos
       if (audio.thumbnail) thumbnail = audio.thumbnail
-    } catch (_) {}
+    } catch {}
   }
 
   if (format === 'mp4' || format === 'all') {
     try {
       const video = await getVideo(watchUrl)
       mp4 = video?.link || video?.formats?.[0]?.url || null
-    } catch (_) {}
+    } catch {}
   }
-
-  const details = await detailsPromise
-
-  // Calcular sizes en paralelo
-  const [sizeMp3, sizeMp4] = await Promise.all([
-    mp3 ? getFileSizeMB(mp3) : Promise.resolve(null),
-    mp4 ? getFileSizeMB(mp4) : Promise.resolve(null)
-  ])
-
-  // Fecha formateada
-  const rawDate = details.date || meta.date
-  const formattedDate = formatDate(rawDate)
 
   return {
     title: meta.title,
     channel: meta.channel,
     views: meta.views,
-    likes: details.likes || null,
-    comments: details.comments || null,
     duration,
-    description: details.description || meta.description,
-    date: formattedDate,
-    dateRaw: rawDate,
+    description: meta.description,
+    date: meta.date,
     thumbnail,
     url: watchUrl,
     download: {
-      ...(format === 'mp3' || format === 'all' ? {
-        mp3,
-        mp3SizeMB: sizeMp3
-      } : {}),
-      ...(format === 'mp4' || format === 'all' ? {
-        mp4,
-        mp4SizeMB: sizeMp4
-      } : {})
+      ...(format === 'mp3' || format === 'all' ? { mp3 } : {}),
+      ...(format === 'mp4' || format === 'all' ? { mp4 } : {}),
     },
-    time_ms: Date.now() - started
   }
 }
 
-// ============================================================
-//  Endpoint
-// ============================================================
 module.exports = function (app) {
   app.get('/api/play/youtube', async (req, res) => {
     try {
@@ -390,7 +202,7 @@ module.exports = function (app) {
       if (!['mp3', 'mp4', 'all'].includes(format))
         return res.status(400).json({
           status: false,
-          message: 'Format inválido. Usa: mp3, mp4 o all'
+          message: 'Format inválido. Usa: mp3, mp4 o all',
         })
 
       const data = await ytplay(q, format)
