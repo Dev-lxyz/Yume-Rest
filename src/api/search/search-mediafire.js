@@ -71,7 +71,7 @@ module.exports = function (app) {
         query: q,
         page: pageNum,
         total: items.length,
-        results: items,
+        data: items,
         time_ms: Date.now() - started
       })
 
