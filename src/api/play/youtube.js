@@ -1,4 +1,3 @@
-
 const axios = require('axios')
 const crypto = require('crypto')
 
@@ -23,6 +22,22 @@ function extractId(url) {
     /youtu\.be\/([a-zA-Z0-9_-]{11})/,
   ]
   return patterns.find(p => p.test(url))?.exec(url)?.[1] || null
+}
+
+async function getContentLengthMB(url) {
+  if (!url) return null
+  try {
+    const res = await axios.head(url, {
+      maxRedirects: 5,
+      timeout: 10000,
+      headers: BASE_HEADERS,
+      validateStatus: () => true,
+    })
+    const len = parseInt(res.headers['content-length'] || '0', 10)
+    return len > 0 ? +(len / (1024 * 1024)).toFixed(2) : null
+  } catch {
+    return null
+  }
 }
 
 async function getAudio(url) {
@@ -65,9 +80,12 @@ async function getAudio(url) {
     durationFormatted = `${min}:${sec}`
   }
 
+  const sizeMB = await getContentLengthMB(downloadUrl)
+
   return {
     duration: durationFormatted,
     audio: downloadUrl,
+    sizeMB,
     title: decrypted.title || null,
     thumbnail: decrypted.thumbnail || null,
   }
@@ -125,24 +143,43 @@ async function searchFirstVideo(query) {
 
   if (!video) throw new Error('No se encontró ningún video')
 
-  // Extracción adicional segura de descripción y fecha (publishedTimeText)
- // const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) || 
-                      safeText(video.descriptionSnippet) || null
-                      
-                      
-                      
-  const description = _jp.query(item, '$..detailedMetadataSnippets..snippetText..text').join('') || _jp.query(item, '$..description..text').join('') || _jp.query(item, '$..descriptionSnippet..text').join('')
+  const watchUrl = `https://www.youtube.com/watch?v=${video.videoId}`
 
+  let likes = null
+  let description = null
+  try {
+    const { data: watchHtml } = await axiosClient.get(watchUrl)
+
+    // ── Likes ────────────────────────────────────────────────
+    if (!likes) {
+      const likeMatch = watchHtml.match(/"likeCount":\s*"?([\d,]+)"?/) ||
+                        watchHtml.match(/\["like this video along with ([\d.,KMB]+) other/i)
+      if (likeMatch) likes = likeMatch[1]
+    }
+
+    // ── Description ─────────────────────────────────────────
+    const descMatch =
+      watchHtml.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/) ||
+      watchHtml.match(/"attributedDescription":\{"content":"((?:[^"\\]|\\.)*)"/)
+    if (descMatch) {
+      description = descMatch[1]
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\"/g, '"')
+        .replace(/\\\//g, '/')
+        .replace(/\\\\/g, '\\')
+    }
+  } catch {}
 
   const date = safeText(video.publishedTimeText) || null
-
-  let durationText = safeText(video.lengthText) || null
+  const durationText = safeText(video.lengthText) || null
 
   return {
     videoId: video.videoId,
     title: safeText(video.title),
     channel: safeText(video.ownerText) || safeText(video.longBylineText),
     views: safeText(video.viewCountText) || safeText(video.shortViewCountText),
+    likes,
     thumbnail: video.thumbnail?.thumbnails?.at(-1)?.url || null,
     duration: durationText,
     description,
@@ -156,14 +193,16 @@ async function ytplay(query, format = 'all') {
 
   let mp3 = null
   let mp4 = null
-  let duration = meta.duration // Tomamos la duración inicial de la búsqueda si está disponible
+  let sizeMB = null
+  let duration = meta.duration
   let thumbnail = meta.thumbnail
 
   if (format === 'mp3' || format === 'all') {
     try {
       const audio = await getAudio(watchUrl)
       mp3 = audio.audio
-      if (audio.duration) duration = audio.duration // Si Savetube la da, la priorizamos
+      if (audio.sizeMB) sizeMB = audio.sizeMB
+      if (audio.duration) duration = audio.duration
       if (audio.thumbnail) thumbnail = audio.thumbnail
     } catch {}
   }
@@ -172,6 +211,7 @@ async function ytplay(query, format = 'all') {
     try {
       const video = await getVideo(watchUrl)
       mp4 = video?.link || video?.formats?.[0]?.url || null
+      if (!sizeMB && mp4) sizeMB = await getContentLengthMB(mp4)
     } catch {}
   }
 
@@ -179,11 +219,13 @@ async function ytplay(query, format = 'all') {
     title: meta.title,
     channel: meta.channel,
     views: meta.views,
+    likes: meta.likes,
     duration,
     description: meta.description,
     date: meta.date,
     thumbnail,
     url: watchUrl,
+    sizeMB,
     download: {
       ...(format === 'mp3' || format === 'all' ? { mp3 } : {}),
       ...(format === 'mp4' || format === 'all' ? { mp4 } : {}),

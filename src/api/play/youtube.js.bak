@@ -126,12 +126,12 @@ async function searchFirstVideo(query) {
   if (!video) throw new Error('No se encontró ningún video')
 
   // Extracción adicional segura de descripción y fecha (publishedTimeText)
-  const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) || 
+ // const description = safeText(video.detailedMetadataSnippets?.[0]?.snippetText) || 
                       safeText(video.descriptionSnippet) || null
                       
                       
                       
-  //const description = _jp.query(item, '$..detailedMetadataSnippets..snippetText..text').join('') || _jp.query(item, '$..description..text').join('') || _jp.query(item, '$..descriptionSnippet..text').join('')
+  const description = _jp.query(item, '$..detailedMetadataSnippets..snippetText..text').join('') || _jp.query(item, '$..description..text').join('') || _jp.query(item, '$..descriptionSnippet..text').join('')
 
 
   const date = safeText(video.publishedTimeText) || null
