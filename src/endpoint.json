@@ -1130,7 +1130,7 @@
           }
         },
         {
-          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰 𝗩2",
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰 𝗩2",
           "desc": "search from applemusic.",
           "path": "/search/applemusic/v2",
           "method": "GET",
@@ -2558,7 +2558,7 @@
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰",
           "desc": "Downloader from Applemusic.",
           "path": "/download/applemusic",
           "method": "GET",
@@ -2568,7 +2568,7 @@
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰 𝗩2",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰 𝗩2",
           "desc": "Downloader from Applemusic (una mrda, muy lento el endpoint).",
           "path": "/download/applemusic/v2",
           "method": "GET",
@@ -3371,7 +3371,7 @@
       "status": true,
       "items": [
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲𝗺𝘂𝘀𝗶𝗰 𝗣𝗹𝗮𝘆",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰 𝗣𝗹𝗮𝘆",
           "desc": "Downloader from applemusic.",
           "path": "/api/play/applemusic",
           "method": "GET",
