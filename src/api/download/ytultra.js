@@ -1,13 +1,3 @@
-/*
- * YouTube Downloader (YTUltra)
- * Base  : https://www.ytultra.com
- * Route : GET /download/ytultra
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
