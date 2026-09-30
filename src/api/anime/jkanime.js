@@ -73,8 +73,8 @@ module.exports = function (app) {
 
   async function search(query, page = 1) {
     const url = page > 1
-      ? `${BASE}/buscar/?q=${encodeURIComponent(query)}&page=${page}`
-      : `${BASE}/buscar/?q=${encodeURIComponent(query)}`
+      ? `${BASE}/buscar/${encodeURIComponent(query)}&page=${page}`
+      : `${BASE}/buscar/${encodeURIComponent(query)}`
 
     const res = await client.get(url)
     const html = typeof res.data === 'string' ? res.data : String(res.data)
