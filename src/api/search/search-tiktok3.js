@@ -1,13 +1,3 @@
-/*
- * TikTok Search (stats completos)
- * Base  : https://api.stellarwa.xyz
- * Route : GET /search/tiktok
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
@@ -21,9 +11,9 @@ module.exports = function (app) {
     transformResponse: [v => v]
   })
 
-  // ─── Cache 1 minuto ───
+  // ─── Cache 30 segundos ───
   const cache = new Map()
-  const CACHE_TTL = 1 * 60 * 1000
+  const CACHE_TTL = 30 * 1000
 
   function getCache(key) {
     const item = cache.get(key)
@@ -55,10 +45,10 @@ module.exports = function (app) {
     return +(Number(bytes) / 1024 / 1024).toFixed(2)
   }
 
-  // ============ Search base ============
-  async function searchTikTok(query, limit = 10) {
+  // ============ Search base (sin limit, lo aplicamos nosotros) ============
+  async function searchTikTok(query) {
     const res = await client.get(API, {
-      params: { query, limit, key: KEY },
+      params: { query, key: KEY },
       headers: { 'User-Agent': UA }
     })
 
@@ -95,12 +85,16 @@ module.exports = function (app) {
     }
   }
 
-  // ============ Formatear item COMPLETO (igual que stellar) ============
+  // ============ Formatear item ============
   function formatItem(item) {
+    const withWm = item.size?.with_watermark ?? null
+    const withoutWm = item.size?.without_watermark ?? null
+
     return {
       title: item.title || null,
       id: item.id || null,
-      dl: item.dl || null,
+      link: item.id ? `https://www.tiktok.com/@${item.author?.nickname || 'user'}/video/${item.id}` : null,
+      dl_url: item.dl || null,
       watermark: item.watermark || null,
       taken_at: item.taken_at || null,
       region: item.region || null,
@@ -130,55 +124,55 @@ module.exports = function (app) {
         avatar: item.author?.avatar || null
       },
       size: {
-        with_watermark: item.size?.with_watermark ?? null,
-        with_watermark_MB: toMB(item.size?.with_watermark),
-        without_watermark: item.size?.without_watermark ?? null,
-        without_watermark_MB: toMB(item.size?.without_watermark)
+        with_watermark: withWm,
+        with_watermark_MB: withWm ? `${toMB(withWm)} MB` : null,
+        without_watermark: withoutWm,
+        without_watermark_MB: withoutWm ? `${toMB(withoutWm)} MB` : null
       }
     }
   }
 
   // ============================
-  //  GET /search/tiktok
+  //  GET /search/tiktok/v3
   // ============================
   app.get('/search/tiktok/v3', async (req, res) => {
     try {
-      const { query, q, limit = 10, file, upload } = req.query
+      const { q, limit = 10, file } = req.query
 
-      const keyword = query || q
-      if (!keyword) {
+      if (!q) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?query= o ?q='
+          message: '❀ Falta parametro ?q='
         })
       }
 
       const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
-      const shouldUpload = String(file).toLowerCase() === 'true' || String(upload).toLowerCase() === 'true'
+      const shouldUpload = String(file).toLowerCase() === 'true'
 
-      const cacheKey = `${keyword}::${lim}`
+      const cacheKey = `${q}`
       const cached = getCache(cacheKey)
 
       if (cached && !shouldUpload) {
+        const sliced = cached.result.slice(0, lim).map(formatItem)
         return res.json({
           status: true,
           cached: true,
           creator: cached.creator || "I'm Diego and CheirZ",
-          query: keyword,
+          query: q,
           limit: lim,
-          total: cached.result.length,
-          result: cached.result.map(formatItem)
+          total: sliced.length,
+          result: sliced
         })
       }
 
       const started = Date.now()
-      const json = cached || await searchTikTok(keyword, lim)
+      const json = cached || await searchTikTok(q)
 
       if (!cached) setCache(cacheKey, json)
 
-      let result = (json.result || []).map(formatItem)
+      let result = (json.result || []).slice(0, lim).map(formatItem)
 
-      // Si pidió upload → subir dl + cover + music a /files
+      // Si pidió upload → subir dl + cover + avatar + music + watermark a /files
       if (shouldUpload) {
         const uploaded = await Promise.all(
           result.map(async (item) => {
@@ -190,7 +184,7 @@ module.exports = function (app) {
               if (videoUpload) {
                 out.dl = videoUpload.dl
                 out.dl_size = videoUpload.size
-                out.dl_sizeMB = videoUpload.sizeMB
+                out.dl_sizeMB = videoUpload.sizeMB ? `${videoUpload.sizeMB} MB` : null
                 out.dl_id = videoUpload.id
                 out.dl_filename = videoUpload.filename
               }
@@ -202,7 +196,7 @@ module.exports = function (app) {
               if (coverUpload) {
                 out.cover = coverUpload.dl
                 out.cover_size = coverUpload.size
-                out.cover_sizeMB = coverUpload.sizeMB
+                out.cover_sizeMB = coverUpload.sizeMB ? `${coverUpload.sizeMB} MB` : null
               }
             }
 
@@ -214,7 +208,7 @@ module.exports = function (app) {
                   ...out.author,
                   avatar: avatarUpload.dl,
                   avatar_size: avatarUpload.size,
-                  avatar_sizeMB: avatarUpload.sizeMB
+                  avatar_sizeMB: avatarUpload.sizeMB ? `${avatarUpload.sizeMB} MB` : null
                 }
               }
             }
@@ -227,18 +221,18 @@ module.exports = function (app) {
                   ...out.music,
                   url: musicUpload.dl,
                   size: musicUpload.size,
-                  sizeMB: musicUpload.sizeMB
+                  sizeMB: musicUpload.sizeMB ? `${musicUpload.sizeMB} MB` : null
                 }
               }
             }
 
-            // Watermark (si existe)
+            // Watermark
             if (item.watermark) {
               const wmUpload = await uploadToFiles(req, item.watermark)
               if (wmUpload) {
                 out.watermark = wmUpload.dl
                 out.watermark_size = wmUpload.size
-                out.watermark_sizeMB = wmUpload.sizeMB
+                out.watermark_sizeMB = wmUpload.sizeMB ? `${wmUpload.sizeMB} MB` : null
               }
             }
 
@@ -252,7 +246,7 @@ module.exports = function (app) {
       res.json({
         status: true,
         cached: !!cached,
-        query: keyword,
+        query: q,
         limit: lim,
         total: result.length,
         uploaded: shouldUpload,
