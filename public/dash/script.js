@@ -1,5 +1,4 @@
 'use strict';
-/*  Nexus API Dashboard · script.js  v4 — Full Enhanced*/
 
 const BASE = window.location.origin;
 const $    = id => document.getElementById(id);
@@ -7,14 +6,12 @@ const $    = id => document.getElementById(id);
 let DATA         = null;
 let SETTINGS     = null;
 let NOTIFS       = [];
-let MUSIC        = [];
 let DB           = null;
 let lastResp     = {};
 let uptimeTimer  = null;
 let apiStartTime = null;
 let ADMIN_OPEN   = false;
 
-const PLAYER = { audio:null, idx:0, playing:false, volume:0.8, muted:false };
 const REQ_LOG = [];
 let CLIENT_IP = '—';
 // obtener IP real del cliente una sola vez
@@ -52,12 +49,10 @@ document.addEventListener('DOMContentLoaded', () => {
     fetch('/src/endpoint.json').then(r=>{loaderProgress(25,'Endpoints…');return r.json();}),
     fetch('/src/settings.json').then(r=>{loaderProgress(45,'Settings…');return r.json();}),
     fetch('/notifications.json').then(r=>r.json()).catch(()=>[]),
-    fetch('/music.json').then(r=>r.json()).catch(()=>[]),
     fetch('/src/database.json').then(r=>r.json()).catch(()=>null),
-  ]).then(([ep,st,nf,ms,db])=>{
+  ]).then(([ep,st,nf,db])=>{
     DATA=ep; SETTINGS=st;
     NOTIFS=Array.isArray(nf)?nf.map(n=>({...n,enabled:n.enabled!==false})):[];
-    MUSIC=Array.isArray(ms)?ms:[];
     DB=db;
     const name=SETTINGS.name||'Nexus', first=name.split(' ')[0];
     $('logo-mark').textContent=(first[0]||'N').toUpperCase();
@@ -67,7 +62,6 @@ document.addEventListener('DOMContentLoaded', () => {
       :(SETTINGS.uptime?Date.now()-SETTINGS.uptime*1000:Date.now());
     loaderProgress(90,'Renderizando…');
     renderAll();
-    initPlayer();
     updateNotifBadge();
     loaderDone();
   }).catch(err=>{
@@ -397,40 +391,6 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .notif-card-body.open{display:block;padding-top:12px;}
 .notif-empty{text-align:center;padding:40px 20px;color:var(--t3);font-size:12px;}
 .notif-empty i{font-size:32px;margin-bottom:12px;display:block;opacity:.4;}
-/* Music */
-.player-card{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r16);overflow:hidden;margin-bottom:18px;position:relative;}
-.player-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:blur(40px) saturate(200%);opacity:.18;transition:background-image .5s;}
-.player-inner{position:relative;z-index:1;padding:24px 24px 16px;}
-.player-art-wrap{width:110px;height:110px;border-radius:var(--r12);overflow:hidden;margin:0 auto 16px;box-shadow:0 16px 40px rgba(0,0,0,.5);}
-.player-art{width:100%;height:100%;object-fit:cover;display:block;}
-.player-art.spin{animation:artSpin 8s linear infinite;}
-@keyframes artSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-.player-info{text-align:center;margin-bottom:14px;}
-.player-title{font-size:17px;font-weight:800;margin-bottom:3px;}
-.player-id{font-size:9px;color:var(--t3);font-family:'JetBrains Mono',monospace;}
-.player-progress-wrap{margin-bottom:12px;}
-.player-progress-track{height:5px;background:var(--bg4);border-radius:99px;cursor:pointer;position:relative;}
-.player-progress-fill{height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:99px;width:0%;pointer-events:none;transition:width .1s linear;}
-.player-times{display:flex;justify-content:space-between;font-size:9px;color:var(--t3);font-family:'JetBrains Mono',monospace;margin-top:4px;}
-.player-controls{display:flex;align-items:center;justify-content:center;gap:10px;}
-.p-btn{background:none;border:none;color:var(--t2);cursor:pointer;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:14px;transition:all .2s;}
-.p-btn:hover{color:var(--t1);background:var(--bg3);}
-.p-btn.play-pause{width:50px;height:50px;background:linear-gradient(135deg,var(--acc),#818cf8);color:#fff;font-size:18px;box-shadow:0 8px 20px rgba(99,102,241,.35);}
-.p-btn.play-pause:hover{transform:scale(1.07);}
-.player-vol-row{display:flex;align-items:center;gap:9px;padding:10px 24px 14px;border-top:1px solid var(--bdr);}
-.player-vol-row i{color:var(--t3);font-size:13px;width:16px;text-align:center;cursor:pointer;transition:color .2s;flex-shrink:0;}
-.player-vol-row i:hover{color:var(--acc);}
-.vol-track{flex:1;height:4px;background:var(--bg4);border-radius:99px;cursor:pointer;}
-.vol-fill{height:100%;background:var(--acc2);border-radius:99px;pointer-events:none;}
-.music-list{display:flex;flex-direction:column;gap:5px;}
-.music-list-item{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);cursor:pointer;transition:all .2s;}
-.music-list-item:hover{border-color:var(--acc);background:var(--bg3);}
-.music-list-item.active{border-color:var(--acc);background:rgba(99,102,241,.08);}
-.mli-art{width:36px;height:36px;border-radius:var(--r8);object-fit:cover;flex-shrink:0;}
-.mli-info{flex:1;min-width:0;}
-.mli-title{font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.mli-id{font-size:9px;color:var(--t3);font-family:'JetBrains Mono',monospace;}
-.mli-indicator{width:20px;height:20px;display:grid;place-items:center;font-size:11px;}
 /* Footer */
 .footer{margin-left:236px;padding:14px 32px;border-top:1px solid var(--bdr);background:var(--bg1);font-size:10px;color:var(--t3);text-align:center;}
 .footer a{color:var(--acc);text-decoration:none;}
@@ -456,9 +416,7 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .resp-content audio{display:block;width:100%;margin-top:8px;border-radius:var(--r8);}
 
 @media(max-width:1024px){.sidebar{transform:translateX(-100%);}.sidebar.open{transform:none;}.main,.footer{margin-left:0;}}
-@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}
-/* FIX: título largo en música móvil */
-.player-title{font-size:14px;word-break:break-word;}}
+@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}}
 `;
   document.head.appendChild(s);
   const lk=document.createElement('link');lk.rel='stylesheet';
@@ -487,7 +445,6 @@ function injectShell(){
     <div class="pill pill-ok"><div class="pill-dot"></div><span id="status-text">Online</span></div>
     <button class="icon-btn" onclick="toggleTheme()" title="Tema"><i class="fas fa-circle-half-stroke"></i></button>
     <button class="icon-btn" onclick="goNotifs()" title="Notificaciones"><i class="fas fa-bell"></i><span class="notif-badge" id="notif-badge">0</span></button>
-    <button class="icon-btn" onclick="goMusic()" title="Música"><i class="fas fa-music"></i></button>
     <button class="icon-btn admin-btn" id="admin-btn" onclick="openAdmin()" title="Admin"><i class="fas fa-lock"></i></button>
     <button class="icon-btn" onclick="toggleSidebar()" title="Menú"><i class="fas fa-bars"></i></button>
   </div>
@@ -498,7 +455,6 @@ function injectShell(){
       <div class="sb-label">Navegación</div>
       <button class="sb-item" id="nav-home" onclick="goHome()"><i class="fas fa-house"></i> Home</button>
       <button class="sb-item" id="nav-notifs" onclick="goNotifs()"><i class="fas fa-bell"></i> Notificaciones</button>
-      <button class="sb-item" id="nav-music" onclick="goMusic()"><i class="fas fa-music"></i> Música</button>
       <button class="sb-item" onclick="selectAll()"><i class="fas fa-layer-group"></i> All Endpoints<span class="sb-badge" id="sb-all-count">0</span></button>
       <a class="sb-item" href="/status" target="_blank"><i class="fas fa-circle-check"></i> Status</a>
       <a class="sb-item" href="/perfil" target="_blank"><i class="fas fa-user-circle"></i> Perfil</a>
@@ -591,7 +547,7 @@ function hl(json){
    SPA
  */
 function hideAll(){
-  ['home-view','cats-view','all-view','notif-view','music-view'].forEach(id=>{
+  ['home-view','cats-view','all-view','notif-view'].forEach(id=>{
     const el=$(id);if(el)el.style.display='none';
   });
   document.querySelectorAll('.cat-section').forEach(s=>s.classList.remove('active'));
@@ -607,7 +563,6 @@ window.selectCategory=function(idx){
 };
 window.selectAll=function(){hideAll();const v=$('all-view');if(v)v.style.display='';window.scrollTo({top:0,behavior:'smooth'});};
 window.goNotifs=function(){hideAll();const v=$('notif-view');if(v)v.style.display='';$('nav-notifs')?.classList.add('active');window.scrollTo({top:0,behavior:'smooth'});};
-window.goMusic=function(){hideAll();const v=$('music-view');if(v)v.style.display='';$('nav-music')?.classList.add('active');window.scrollTo({top:0,behavior:'smooth'});};
 window.toggleTheme=function(){
   const h=document.documentElement,n=h.getAttribute('data-theme')==='dark'?'light':'dark';
   h.setAttribute('data-theme',n);localStorage.setItem('theme',n);toast(n==='dark'?'🌙 Dark':'☀️ Light');
@@ -894,144 +849,6 @@ window.toggleNotifCard=function(i){
 };
 
 /* 
-   MUSIC PLAYER — auto-next, vol, seek, prev con restart
- */
-function initPlayer(){
-  if(!MUSIC.length)return;
-  if(!PLAYER.audio){
-    PLAYER.audio=new Audio();
-    PLAYER.audio.volume=PLAYER.volume;
-    PLAYER.audio.addEventListener('ended',()=>playerNext(true));
-    PLAYER.audio.addEventListener('timeupdate',updateProgress);
-    PLAYER.audio.addEventListener('loadedmetadata',updateProgress);
-    loadTrack(0,false);
-  } else {
-    refreshPlayerUI();
-    refreshMusicList();
-  }
-}
-function loadTrack(idx,autoplay){
-  if(!MUSIC[idx])return;
-  PLAYER.idx=idx;
-  PLAYER.audio.src=MUSIC[idx].url;
-  PLAYER.audio.volume=PLAYER.muted?0:PLAYER.volume;
-  if(autoplay){PLAYER.audio.play().catch(()=>{});PLAYER.playing=true;}
-  else PLAYER.playing=false;
-  refreshPlayerUI();refreshMusicList();
-}
-function refreshPlayerUI(){
-  const t=MUSIC[PLAYER.idx];if(!t)return;
-  const art=$('p-art'),bg=$('p-bg'),title=$('p-title'),pid=$('p-id'),icon=$('p-play-icon');
-  if(art){art.src=t.img||'';art.classList.toggle('spin',PLAYER.playing);}
-  if(bg)bg.style.backgroundImage=`url(${t.img||''})`;
-  if(title)title.textContent=t.title||'Sin título';
-  if(pid)pid.textContent=t.id||'';
-  if(icon)icon.className='fas '+(PLAYER.playing?'fa-pause':'fa-play');
-  updateProgress();updateVolBar();
-}
-function updateProgress(){
-  const fill=$('p-prog-fill'),cur=$('p-time-cur'),dur=$('p-time-dur'),audio=PLAYER.audio;
-  if(!audio)return;
-  const pct=audio.duration?(audio.currentTime/audio.duration)*100:0;
-  if(fill)fill.style.width=pct+'%';
-  if(cur)cur.textContent=fmtTime(audio.currentTime);
-  if(dur)dur.textContent=fmtTime(audio.duration||0);
-}
-function updateVolBar(){
-  const fill=$('vol-fill');if(fill)fill.style.width=(PLAYER.muted?0:PLAYER.volume*100)+'%';
-  const icon=$('vol-icon');
-  if(icon)icon.className='fas '+(PLAYER.muted||PLAYER.volume===0?'fa-volume-xmark':PLAYER.volume<0.5?'fa-volume-low':'fa-volume-high');
-}
-function fmtTime(s){if(!s||isNaN(s))return'0:00';return Math.floor(s/60)+':'+pad(Math.floor(s%60));}
-function refreshMusicList(){
-  document.querySelectorAll('.music-list-item').forEach((el,i)=>{
-    el.classList.toggle('active',i===PLAYER.idx);
-    const ind=el.querySelector('.mli-indicator');
-    if(ind)ind.innerHTML=i===PLAYER.idx
-      ?`<i class="fas ${PLAYER.playing?'fa-pause':'fa-play'}" style="color:var(--acc)"></i>`
-      :`<span style="color:var(--t3);font-family:'JetBrains Mono',monospace;font-size:9px">${String(i+1).padStart(2,'0')}</span>`;
-  });
-}
-window.playerToggle=function(){
-  if(!PLAYER.audio)return;
-  if(PLAYER.playing){PLAYER.audio.pause();PLAYER.playing=false;}
-  else{PLAYER.audio.play().catch(()=>{});PLAYER.playing=true;}
-  refreshPlayerUI();refreshMusicList();
-};
-window.playerPrev=function(){
-  if(PLAYER.audio&&PLAYER.audio.currentTime>3){PLAYER.audio.currentTime=0;updateProgress();}
-  else loadTrack((PLAYER.idx-1+MUSIC.length)%MUSIC.length,PLAYER.playing);
-};
-window.playerNext=function(auto){
-  const nextIdx=(PLAYER.idx+1)%MUSIC.length;
-  loadTrack(nextIdx,auto||PLAYER.playing);
-};
-window.playerSeek=function(e){
-  if(!PLAYER.audio||!PLAYER.audio.duration)return;
-  const rect=e.currentTarget.getBoundingClientRect();
-  PLAYER.audio.currentTime=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))*PLAYER.audio.duration;
-};
-window.playerSetVol=function(e){
-  const rect=e.currentTarget.getBoundingClientRect();
-  PLAYER.volume=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-  PLAYER.muted=false;
-  if(PLAYER.audio)PLAYER.audio.volume=PLAYER.volume;
-  updateVolBar();
-};
-window.playerToggleMute=function(){
-  PLAYER.muted=!PLAYER.muted;
-  if(PLAYER.audio)PLAYER.audio.muted=PLAYER.muted;
-  updateVolBar();
-};
-window.playerSelectTrack=function(idx){if(idx===PLAYER.idx){playerToggle();return;}loadTrack(idx,true);};
-
-function renderMusicView(){
-  const el=$('music-view');if(!el)return;
-  const t=MUSIC[PLAYER.idx]||{};
-  el.innerHTML=`
-<div class="sec-head">
-  <div class="sec-icon" style="background:linear-gradient(135deg,#7c3aed,#ec4899)"><i class="fas fa-music"></i></div>
-  <div><div class="sec-name">Música</div><div class="sec-sub">${MUSIC.length} pista${MUSIC.length!==1?'s':''}</div></div>
-</div>
-${MUSIC.length===0?`<div style="text-align:center;padding:60px 20px;color:var(--t3)"><i class="fas fa-music" style="font-size:36px;opacity:.3;display:block;margin-bottom:12px"></i>No hay música cargada</div>`:`
-<div class="player-card">
-  <div class="player-bg" id="p-bg" style="background-image:url(${esc(t.img||'')})"></div>
-  <div class="player-inner">
-    <div class="player-art-wrap"><img class="player-art ${PLAYER.playing?'spin':''}" id="p-art" src="${esc(t.img||'')}" alt=""></div>
-    <div class="player-info">
-      <div class="player-title" id="p-title">${esc(t.title||'—')}</div>
-      <div class="player-id" id="p-id">${esc(t.id||'')}</div>
-    </div>
-    <div class="player-progress-wrap">
-      <div class="player-progress-track" onclick="playerSeek(event)">
-        <div class="player-progress-fill" id="p-prog-fill"></div>
-      </div>
-      <div class="player-times"><span id="p-time-cur">0:00</span><span id="p-time-dur">0:00</span></div>
-    </div>
-    <div class="player-controls">
-      <button class="p-btn" onclick="playerPrev()" title="Anterior / Reiniciar"><i class="fas fa-backward-step"></i></button>
-      <button class="p-btn play-pause" onclick="playerToggle()"><i class="fas ${PLAYER.playing?'fa-pause':'fa-play'}" id="p-play-icon"></i></button>
-      <button class="p-btn" onclick="playerNext(false)" title="Siguiente"><i class="fas fa-forward-step"></i></button>
-    </div>
-  </div>
-  <div class="player-vol-row">
-    <i class="fas fa-volume-high" id="vol-icon" onclick="playerToggleMute()" title="Mute"></i>
-    <div class="vol-track" onclick="playerSetVol(event)"><div class="vol-fill" id="vol-fill" style="width:${PLAYER.volume*100}%"></div></div>
-  </div>
-</div>
-<div class="sec-title">Lista de reproducción</div>
-<div class="music-list">
-${MUSIC.map((tr,i)=>`
-<div class="music-list-item ${i===PLAYER.idx?'active':''}" onclick="playerSelectTrack(${i})">
-  <img class="mli-art" src="${esc(tr.img||'')}" alt="">
-  <div class="mli-info"><div class="mli-title">${esc(tr.title||'Sin título')}</div><div class="mli-id">${esc(tr.id||'')}</div></div>
-  <div class="mli-indicator">${i===PLAYER.idx?`<i class="fas ${PLAYER.playing?'fa-pause':'fa-play'}" style="color:var(--acc)"></i>`:`<span style="color:var(--t3);font-family:'JetBrains Mono',monospace;font-size:9px">${String(i+1).padStart(2,'0')}</span>`}</div>
-</div>`).join('')}
-</div>`}`;
-  updateProgress();updateVolBar();
-}
-
-/* 
    RENDER ALL
  */
 function renderAll(){
@@ -1188,12 +1005,11 @@ function renderAll(){
   DATA.categories.forEach((cat,ci)=>{cat.items.forEach((ep,ei)=>{html+=buildEpBase(ep,ci,ei,true,cat.name);});});
   html+=`</div></div>`;
 
-  // NOTIF + MUSIC placeholders
+  // NOTIF placeholder
   html+='<div id="notif-view" style="display:none"></div>';
-  html+='<div id="music-view" style="display:none"></div>';
 
   content.innerHTML=html;
-  renderSidebar();renderNotifsView();renderMusicView();
+  renderSidebar();renderNotifsView();
 
   // Attach submit handlers
   DATA.categories.forEach((cat,ci)=>{
@@ -1205,7 +1021,7 @@ function renderAll(){
 
   startUptime();measureLatency();
   $('nav-home')?.classList.add('active');
-  ['notif-view','music-view'].forEach(id=>{const v=$(id);if(v)v.style.display='none';});
+  const nv=$('notif-view');if(nv)nv.style.display='none';
 }
 
 /* ── Sidebar ──────────── */
