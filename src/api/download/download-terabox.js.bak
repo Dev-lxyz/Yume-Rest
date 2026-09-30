@@ -1,70 +1,87 @@
+/*
+ * TeraBox Downloader (TeraPlayer API)
+ * Base  : https://www.teraplayer.in
+ * Route : GET /download/terabox
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
+
 module.exports = function (app) {
+  const axios = require('axios')
 
-  const ORIGIN = 'https://1024teradownloader.com'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36 Edg/148.0.0.0'
+  const API = 'https://teraplayer-backend-temp.onrender.com/api/preview'
 
-  async function teraboxStream(url) {
-    const u = String(url || '').trim()
-    if (!/^https?:\/\//i.test(u)) throw new Error('URL inválida')
-
-    const landing = await fetch(ORIGIN + '/', {
-      headers: {
-        'user-agent': UA,
-        'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-      }
-    })
-    if (!landing.ok) throw new Error('Landing page falló: HTTP ' + landing.status)
-
-    const setCookies = landing.headers.getSetCookie ? landing.headers.getSetCookie() : []
-    const cookies = setCookies.map(c => c.split(';')[0]).join('; ')
-    if (!cookies) throw new Error('No se obtuvieron cookies de sesión')
-
-    const form = new FormData()
-    form.append('url', u)
-
-    const r = await fetch(ORIGIN + '/api/stream', {
-      method: 'POST',
-      body: form,
-      headers: {
-        'user-agent': UA,
-        'accept': '*/*',
-        'origin': ORIGIN,
-        'referer': ORIGIN + '/',
-        'cookie': cookies
-      }
-    })
-    if (!r.ok) throw new Error('API stream devolvió HTTP ' + r.status)
-
-    const data = await r.json()
-    if (data.status !== 'success') throw new Error(data.message || 'Error en la API de Terabox')
-
-    return {
-      total_files:   data.total_files   || 0,
-      total_folders: data.total_folders || 0,
-      files: (data.list || []).map(f => ({
-        id:           f.fs_id,
-        name:         f.name,
-        path:         f.file_path,
-        type:         f.type,
-        is_folder:    f.is_dir === '1' || f.is_dir === 1,
-        size:         f.size,
-        size_formatted: f.size_formatted,
-        download_url: f.normal_dlink,
-        folder:       f.folder
-      }))
-    }
+  const HEADERS = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3',
+    'Origin': 'https://www.teraplayer.in',
+    'Referer': 'https://www.teraplayer.in/'
   }
 
+  const client = axios.create({
+    timeout: 60000,
+    validateStatus: s => s < 600,
+    transformResponse: [v => v]
+  })
+
+  function safeJson(d) {
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
+    }
+    return d
+  }
+
+  async function teraboxDownloader(url, password = '') {
+    const { data, status } = await client.post(API, { url, password }, { headers: HEADERS })
+
+    const json = safeJson(data)
+    if (!json) throw new Error('Respuesta no JSON: ' + String(data).slice(0, 200))
+
+    if (status >= 400) throw new Error(`HTTP ${status}: ${json?.message || json?.error || 'unknown'}`)
+
+    return json
+  }
+
+  // ============================
+  //  GET /download/terabox
+  // ============================
   app.get('/download/terabox', async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
+      const { url, password = '' } = req.query
 
-      const result = await teraboxStream(url)
-      res.json({ status: true, ...result })
+      if (!url) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
+      }
+
+      const started = Date.now()
+      const result = await teraboxDownloader(url, password)
+
+      // Si la API devuelve su propio status false, lo respetamos
+      if (result && result.status === false) {
+        return res.json({
+          status: false,
+          message: result.message || result.error || 'Error en la API de TeraPlayer',
+          data: result,
+          time_ms: Date.now() - started
+        })
+      }
+
+      res.json({
+        status: true,
+        data: result,
+        time_ms: Date.now() - started
+      })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
 
