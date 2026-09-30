@@ -1,14 +1,3 @@
-/**
- * aio
- * Creator: IzzXd
- * Base: https://downr.org
- * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
- * Note: req scrape bawa url
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
 
 module.exports = function (app) {
   const axios = require('axios')
@@ -113,7 +102,6 @@ module.exports = function (app) {
     }
 
     return {
-      ...WM,
       status: true,
       source: json.source || null,
       title: json.title || null,
@@ -138,7 +126,6 @@ module.exports = function (app) {
 
       if (!url) {
         return res.json({
-          ...WM,
           status: false,
           error: '❀ Falta parametro ?url='
         })
