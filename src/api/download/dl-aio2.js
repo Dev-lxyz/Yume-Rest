@@ -1,19 +1,25 @@
-
 module.exports = function (app) {
   const axios = require('axios')
+  const crypto = require('crypto')
 
-  const BASE = 'https://downr.org'
-  const USER_AGENT = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36'
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+  const BASE = 'https://j2download.com'
 
-  const WM = {
-    Creator: 'IzzXd',
-    Saluran: 'https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K'
-  }
+  // ─── Cache de token (5 min) ───
+  let tokenCache = { token: null, cookie: null, nonce: null, at: 0 }
+  const TOKEN_TTL = 5 * 60 * 1000
 
   const client = axios.create({
-    timeout: 30000,
-    validateStatus: () => true,
-    transformResponse: [v => v]
+    timeout: 60000,
+    validateStatus: s => s < 600,
+    transformResponse: [v => v],
+    maxRedirects: 5,
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Referer': BASE + '/',
+      'Origin': BASE
+    }
   })
 
   function safeJson(d) {
@@ -23,102 +29,121 @@ module.exports = function (app) {
     return d
   }
 
-  // 1. Obtener cookie de sesión
-  async function session() {
-    const res = await client.get(`${BASE}/.netlify/functions/analytics`, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Referer': `${BASE}/`
-      }
-    })
+  // ─── Proof of Work helpers ───
+  function hasLeadingZeroNibbles(bytes, difficulty) {
+    const fullBytes = (difficulty / 2) | 0
+    const hasHalfByte = (difficulty & 1) === 1
 
-    if (res.status >= 400) {
-      throw new Error(`Session init gagal (HTTP ${res.status})`)
+    for (let i = 0; i < fullBytes; i++) {
+      if (bytes[i] !== 0) return false
     }
-
-    // Extraer cookies del header set-cookie (puede ser array o string)
-    let raw = res.headers['set-cookie'] || []
-    if (!Array.isArray(raw)) raw = [raw]
-    if (!raw.length) raw = []
-
-    return raw
-      .filter(Boolean)
-      .map(c => String(c).split(';')[0])
-      .join('; ')
+    if (hasHalfByte && (bytes[fullBytes] & 0xf0) !== 0) return false
+    return true
   }
 
-  // 2. Convertir URL
-  async function convert(url, cookie) {
-    const res = await client.post(
-      `${BASE}/.netlify/functions/bbc`,
-      { url },
+  function solvePow(challenge, nonce, difficulty, challengeType = 'classic') {
+    const prefix = challengeType === 'alt' ? `pow:${nonce}:` : `pow:${challenge}:`
+    const suffix = challengeType === 'alt' ? `:${challenge}` : `:${nonce}:${challenge.length}`
+
+    for (let n = 0; n < 10000000; n++) {
+      const str = `${prefix}${n}${suffix}`
+      const hash = crypto.createHash('sha256').update(str).digest()
+      if (hasLeadingZeroNibbles(hash, difficulty)) return String(n)
+    }
+    return null
+  }
+
+  // ─── Obtener token (con cache) ───
+  async function getToken(force = false) {
+    if (!force && tokenCache.token && Date.now() - tokenCache.at < TOKEN_TTL) {
+      return { token: tokenCache.token, cookie: tokenCache.cookie, nonce: tokenCache.nonce }
+    }
+
+    // 1. Homepage
+    const homeRes = await client.get(BASE, { headers: { 'Accept': 'text/html' } })
+    const rawCookie = homeRes.headers['set-cookie'] || []
+    const cookie = (Array.isArray(rawCookie) ? rawCookie[0] : rawCookie)?.split(';')[0] || ''
+    const html = typeof homeRes.data === 'string' ? homeRes.data : String(homeRes.data)
+
+    // 2. Extraer __BOOTSTRAP__
+    const match = html.match(/window\.__BOOTSTRAP__\s*=\s*(\{.*?\});/)
+    if (!match) throw new Error('No se pudo extraer __BOOTSTRAP__')
+
+    const bootstrap = safeJson(match[1])
+    if (!bootstrap) throw new Error('Bootstrap no es JSON válido')
+
+    // 3. Resolver PoW
+    const solution = solvePow(
+      bootstrap.powChallenge,
+      bootstrap.nonce,
+      bootstrap.powDifficulty || 3,
+      bootstrap.challengeType || 'classic'
+    )
+    if (!solution) throw new Error('No se pudo resolver el Proof-of-Work')
+
+    // 4. Pedir token
+    const authRes = await client.post(
+      `${BASE}/api/auth/issue`,
+      {},
       {
         headers: {
-          'Content-Type': 'application/json',
+          'User-Agent': UA,
+          'Referer': BASE + '/',
           'Origin': BASE,
-          'Referer': `${BASE}/`,
-          'User-Agent': USER_AGENT,
-          ...(cookie ? { 'Cookie': cookie } : {})
+          'Cookie': cookie,
+          'X-Page-Nonce': bootstrap.nonce,
+          'X-Pow-Solution': solution,
+          'Accept': 'application/json, text/plain, */*'
         }
       }
     )
 
-    return res
+    const authData = safeJson(authRes.data)
+    const token = authData?.accessToken
+    if (!token) throw new Error(authData?.message || 'No se pudo obtener Access Token')
+
+    tokenCache = { token, cookie, nonce: bootstrap.nonce, at: Date.now() }
+
+    return { token, cookie, nonce: bootstrap.nonce }
   }
 
-  // 3. Flujo completo
-  async function downr(link) {
-    let cookie = await session()
-    let res = await convert(link, cookie)
+  // ─── Autolink (obtener medias) ───
+  async function fetchAutolink(youtubeUrl, force = false) {
+    const { token, cookie, nonce } = await getToken(force)
 
-    // Retry si es 403 con "user_retry_required"
-    if (res.status === 403) {
-      const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
-      if (text.trim() !== 'user_retry_required') {
-        throw new Error('Access forbidden')
+    const res = await client.post(
+      `${BASE}/api/autolink`,
+      { data: { url: youtubeUrl, unlock: true } },
+      {
+        headers: {
+          'User-Agent': UA,
+          'Referer': BASE + '/',
+          'Origin': BASE,
+          'Cookie': cookie,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/plain, */*'
+        }
       }
-
-      cookie = await session()
-      res = await convert(link, cookie)
-
-      if (res.status === 403) {
-        throw new Error('Access forbidden')
-      }
-    }
-
-    if (res.status === 429) {
-      throw new Error('Kebanyakan request, coba lagi nanti')
-    }
+    )
 
     const json = safeJson(res.data)
     if (!json) throw new Error('Respuesta no JSON: ' + String(res.data).slice(0, 200))
 
-    if (json.error) {
-      throw new Error(
-        typeof json.error === 'string' && json.error.trim()
-          ? json.error
-          : 'URL tidak valid atau tidak didukung'
-      )
+    // Si el token expiró, refrescar y reintentar 1 vez
+    if (json.error && /token|auth|expired|unauthorized/i.test(String(json.message || ''))) {
+      if (!force) {
+        return await fetchAutolink(youtubeUrl, true)
+      }
     }
 
-    return {
-      status: true,
-      source: json.source || null,
-      title: json.title || null,
-      thumbnail: json.thumbnail || null,
-      url: json.url || link,
-      medias: (json.medias || []).map(m => ({
-        type: m.type || null,
-        quality: m.quality || null,
-        extension: m.extension || null,
-        is_audio: m.is_audio ?? null,
-        url: m.url
-      }))
-    }
+    if (json.error) throw new Error(json.message || 'Server j2download devolvió error')
+
+    return json
   }
 
   // ============================
-  //  GET /download/aio
+  //  GET /download/j2download
   // ============================
   app.get('/download/aio/v2', async (req, res) => {
     try {
@@ -127,23 +152,37 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: '❀ Falta parametro ?url='
+          message: '❀ Falta parametro ?url='
         })
       }
 
       const started = Date.now()
-      const result = await downr(url)
+      const result = await fetchAutolink(url)
 
       res.json({
-        ...result,
+        status: true,
+        data: {
+          videoId: result.videoId || null,
+          title: result.title || null,
+          author: result.author || null,
+          duration: result.duration || result.lengthSeconds || null,
+          thumbnail: result.thumbnail || null,
+          viewCount: result.viewCount || null,
+          medias: (result.medias || []).map(m => ({
+            quality: m.quality || null,
+            label: m.label || null,
+            url: m.url || null,
+            extension: m.extension || null,
+            type: m.type || null
+          }))
+        },
         time_ms: Date.now() - started
       })
 
     } catch (err) {
       res.json({
-        ...WM,
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })
