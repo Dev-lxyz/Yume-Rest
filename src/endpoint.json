@@ -847,6 +847,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗽𝗸𝗖𝗼𝗺𝗯𝗼",
+          "desc": "search from apkcombo.",
+          "path": "/search/apkcombo",
+          "method": "GET",
+          "status": false,
+          "params": {
+            "q": "Enter Query"
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗠𝗲𝗱𝗶𝗮𝗳𝗶𝗿𝗲",
           "desc": "search from MediaFire.",
           "path": "/search/mediafire",
@@ -2118,6 +2128,16 @@
       "name": "DOWNLOAD",
       "status": true,
       "items": [
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗸𝗖𝗼𝗺𝗯𝗼",
+          "desc": "Downloader from apkcombo.",
+          "path": "/download/apkcombo",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url, slug o app"
+          }
+        },
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗽𝗼𝘀𝘁",
           "desc": "Downloader from YouTube Post.",
