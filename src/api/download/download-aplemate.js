@@ -209,14 +209,14 @@ module.exports = function (app) {
           message: '❀ Falta parametro ?url='
         })
       }
-
+/*
       if (!/music\.apple\.com|song\/\d+/.test(appleUrl)) {
         return res.json({
           status: false,
           message: '❀ URL de Apple Music inválida'
         })
       }
-
+*/
       const started = Date.now()
       const result = cmdDownload(appleUrl)
 
