@@ -157,7 +157,6 @@ module.exports = function (app) {
         return res.json({
           status: true,
           cached: true,
-          creator: cached.creator || "I'm Diego and CheirZ",
           query: q,
           limit: lim,
           total: sliced.length,
