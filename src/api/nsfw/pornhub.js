@@ -23,11 +23,11 @@ module.exports = function (app) {
   }
 
   // ── SEARCH ──────────────────────────────────
-  app.get('/search/pornhub', async (req, res) => {
+  app.get('/nsfw/search/pornhub', async (req, res) => {
     try {
       const { q, query, page = 1, ordering = "newest", period = "alltime", thumbsize = "small" } = req.query;
       const searchQuery = q || query;
-      if (!searchQuery) return res.json({ status: false, message: "Falta?q=" });
+      if (!searchQuery) return res.json({ status: false, message: "Falta el paramtero ?q=" });
 
       await waitRate();
       const { data } = await client.get(`${WM}/search`, {
@@ -36,7 +36,6 @@ module.exports = function (app) {
 
       res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         total: data.videos?.length || 0,
         data: data.videos || [],
         raw: data
@@ -47,7 +46,7 @@ module.exports = function (app) {
   });
 
   // ── DOWNLOAD / VIDEO INFO ───────────────────
-  app.get('/download/pornhub', async (req, res) => {
+  app.get('/nsfw/download/pornhub', async (req, res) => {
     try {
       let { id, url, quality = "720" } = req.query;
       if (!id && url) {
@@ -55,7 +54,7 @@ module.exports = function (app) {
         const m = url.match(/viewkey=([a-z0-9]+)/i) || url.match(/view_video\.php\?viewkey=([a-z0-9]+)/);
         id = m? m[1] : url;
       }
-      if (!id) return res.json({ status: false, message: "Falta?id= o?url=" });
+      if (!id) return res.json({ status: false, message: "Falta de parámetros ?id= o ?url=" });
 
       await waitRate();
       // 1. info de webmasters API
