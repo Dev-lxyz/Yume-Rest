@@ -2129,6 +2129,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗠𝗣4 𝗨𝗽𝗹𝗼𝗮𝗱",
+          "desc": "Downloader from mp4upload.",
+          "path": "/download/mp4upload",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url* Ejemplo: ?url=https://www.mp4upload.com/xxxxxxxx"
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗸𝗖𝗼𝗺𝗯𝗼",
           "desc": "Downloader from apkcombo.",
           "path": "/download/apkcombo",
