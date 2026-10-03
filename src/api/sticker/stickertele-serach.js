@@ -1,15 +1,3 @@
-/*
- * Sticker Telegram Search
- * Base  : https://www.sigstick.com
- * Route : GET /search/sticker
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- *
- * Source : https://whatsapp.com/channel/0029VbDWBmtA89MamPba8q3f
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
