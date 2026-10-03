@@ -1,16 +1,3 @@
-/*
- * APKCombo Search
- * Base  : https://apkcombo.com
- * Route : GET /search/apkcombo
- *
- * Creator: xDonzCode
- * Source : https://whatsapp.com/channel/0029VbDT59vC1Fu4nO1w6t2d
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const cheerio = require('cheerio')
@@ -110,9 +97,8 @@ module.exports = function (app) {
     })
 
     return {
-      creator: 'xDonzCode',
       query,
-      total: results.length,
+      count: results.length,
       results
     }
   }
