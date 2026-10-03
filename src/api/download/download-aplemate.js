@@ -1,23 +1,8 @@
-/*
- * APL Mate Downloader
- * Base  : https://aplmate.com
- * Route : GET /download/aplmate
- *
- * Creator: xDonzCode
- * Source : https://whatsapp.com/channel/0029VbDT59vC1Fu4nO1w6t2d
- *          https://whatsapp.com/channel/0029Vb8kHBk7T8beomv2wd0y
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const { execFileSync } = require('node:child_process')
   const fs = require('node:fs')
   const path = require('node:path')
 
-  const crx = 'xDonzCode'
   const BASE = 'https://aplmate.com'
   const UA = 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
   const COOKIE = path.join(process.env.HOME || '/tmp', '.aplmate_cookies.txt')
