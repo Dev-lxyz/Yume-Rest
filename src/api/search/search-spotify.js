@@ -1,14 +1,3 @@
-/*
- * Spotify Track Search
- * Base  : https://open.spotify.com
- * Route : GET /search/spotify
- *
- * Creator: xDonzCode
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const crypto = require('crypto')
@@ -190,7 +179,6 @@ module.exports = function (app) {
     return tokenCache
   }
 
-  // ─── Query genérica a pathfinder ───
   async function query(variables, opKey = 'search') {
     const { token, clientToken } = await getToken()
     const op = QUERY[opKey]
@@ -221,7 +209,6 @@ module.exports = function (app) {
     return data
   }
 
-  // ─── Obtener detalle (para playcount + fecha) ───
   async function getTrackDetail(trackId) {
     try {
       const data = await query({ uri: `spotify:track:${trackId}` }, 'track')
@@ -231,19 +218,14 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Formatear track (search) ───
   function formatTrack(t, detail = null) {
     const album = t.albumOfTrack || {}
     const detailAlbum = detail?.albumOfTrack || {}
 
-    // Fecha: priorizar la del detail (que sí la trae), fallback a la del search
     const dateSource = detailAlbum.date || album.date
     const dateInfo = formatDate(dateSource)
-
-    // Playcount: solo viene en el detail
     const playcount = parseInt(detail?.playcount) || 0
 
-    // Artistas: si el search los trae, usarlos; sino del detail
     const searchArtists = (t.artists?.items || []).map(a => ({
       ...getLink(a.uri),
       name: a.profile?.name || null
@@ -257,7 +239,6 @@ module.exports = function (app) {
       name: a.profile?.name || null
     }))
 
-    // Unir y deduplicar por ID
     const artistMap = new Map()
     ;[...searchArtists, ...detailArtists].forEach(a => {
       if (a.id && !artistMap.has(a.id)) artistMap.set(a.id, a)
@@ -309,15 +290,9 @@ module.exports = function (app) {
     }
   }
 
-  // ============================
-  //  GET /search/spotify
-  //  Acepta: ?q=query | ?q=URL | ?q=ID | ?url=URL | ?id=ID
-  // ============================
   app.get('/search/spotify', async (req, res) => {
     try {
       const { q, url, id, limit = 10 } = req.query
-
-      // Input combinado: prioridad url > id > q
       const input = url || id || q
 
       if (!input) {
@@ -328,8 +303,6 @@ module.exports = function (app) {
       }
 
       const started = Date.now()
-
-      // 🔎 Modo URL/ID: si el input es una URL o ID de track, devolvemos detalle directo
       const trackId = extractTrackId(input)
 
       if (trackId) {
@@ -337,7 +310,6 @@ module.exports = function (app) {
 
         if (!detail) {
           return res.json({
-            creator: 'xDonzCode',
             status: false,
             message: '❀ Track no encontrado o no accesible'
           })
@@ -346,21 +318,17 @@ module.exports = function (app) {
         const track = formatTrackFromDetail(detail)
 
         return res.json({
-          creator: 'xDonzCode',
           status: true,
           type: 'track',
           query: input,
           track_id: trackId,
-          total: 1,
           tracks: [track],
           time_ms: Date.now() - started
         })
       }
 
-      // 🔎 Modo búsqueda normal por query
       const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
 
-      // 1) Search principal
       const data = await query({
         searchTerm: input,
         offset: 0,
@@ -388,19 +356,16 @@ module.exports = function (app) {
       const tracks = rawTracks.map((t, i) => formatTrack(t, details[i]))
 
       res.json({
-        creator: 'xDonzCode',
         status: true,
         type: 'search',
         query: input,
         limit: lim,
-        total: tracks.length,
         tracks,
         time_ms: Date.now() - started
       })
 
     } catch (err) {
       res.json({
-        creator: 'xDonzCode',
         status: false,
         message: err.message
       })
