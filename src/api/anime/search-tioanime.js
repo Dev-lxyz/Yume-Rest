@@ -73,18 +73,41 @@ async function getDetail(url) {
     if (key && val.length) info[key.trim().toLowerCase()] = val.join(':').trim()
   })
 
+  // ─── FIX: Extraer slug correcto desde la URL ───
+  // URL tipo: https://tioanime.com/anime/rezero-kara-hajimeru-isekai-seikatsu-hyouketsu-no-kizuna
+  let slug = ''
+  const slugFromUrl = url.match(/\/anime\/([^\/\?#]+)/)
+  if (slugFromUrl) {
+    slug = slugFromUrl[1]
+  }
+
+  // Si no se pudo extraer de la URL, intentar desde el script (fallback)
+  if (!slug) {
+    const scriptContent = $('script').map((_, el) => $(el).html()).get().join('\n')
+    const slugMatch = scriptContent.match(/var\s+anime_info\s*=\s*(\[[\s\S]*?\]);/)
+    if (slugMatch) {
+      try {
+        const info_arr = JSON.parse(slugMatch[1])
+        const possibleSlug = info_arr[1] || ''
+        if (possibleSlug && !possibleSlug.includes(' ')) {
+          slug = possibleSlug
+        } else {
+          slug = (possibleSlug || info_arr[2] || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9\s-]/g, '')
+            .replace(/\s+/g, '-')
+            .replace(/-+/g, '-')
+            .trim()
+        }
+      } catch {}
+    }
+  }
+
   // Episodios desde script
   const scriptContent = $('script').map((_, el) => $(el).html()).get().join('\n')
   const epsMatch = scriptContent.match(/var\s+episodes\s*=\s*(\[[\s\S]*?\]);/)
-  const slugMatch = scriptContent.match(/var\s+anime_info\s*=\s*(\[[\s\S]*?\]);/)
-
-  let slug = ''
-  if (slugMatch) {
-    try {
-      const info_arr = JSON.parse(slugMatch[1])
-      slug = info_arr[2] || ''
-    } catch {}
-  }
 
   if (epsMatch) {
     try {
@@ -122,6 +145,7 @@ async function getDetail(url) {
     status,
     genres,
     info,
+    slug, // útil para debug
     totalEpisodes: episodes.length,
     episodes: episodes.reverse(),
   }
@@ -218,6 +242,28 @@ async function getDirectory(page = 1, genre = '') {
   return result
 }
 
+// ─── Búsqueda por género (alias de getDirectory con genre) ────
+async function getByGenre(genre, page = 1) {
+  return getDirectory(page, genre)
+}
+
+// ─── Lista de géneros ─────────────────────────────────────────
+async function getGenres() {
+  const $ = await get(`${BASE}/directorio`)
+  const genres = []
+
+  $('a[href*="genero="]').each((_, el) => {
+    const href = $(el).attr('href') || ''
+    const name = $(el).text().trim()
+    const slug = href.match(/genero=([^&]+)/)?.[1]
+    if (name && slug && !genres.some(g => g.slug === slug)) {
+      genres.push({ name, slug, url: fixUrl(href) })
+    }
+  })
+
+  return genres
+}
+
 // ─── Endpoints ───────────────────────────────────────────────
 module.exports = function (app) {
 
@@ -282,6 +328,30 @@ module.exports = function (app) {
       const { page = '1', genre = '' } = req.query
       const result = await getDirectory(parseInt(page), genre)
       return res.json({ status: true, page: parseInt(page), total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
+    }
+  })
+
+  // 🏷️ LISTA DE GÉNEROS
+  // GET /anime/genres/tioanime
+  app.get('/anime/genres/tioanime', async (req, res) => {
+    try {
+      const result = await getGenres()
+      return res.json({ status: true, total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
+    }
+  })
+
+  // 🎯 ANIMES POR GÉNERO
+  // GET /anime/genre/tioanime?genre=accion&page=1
+  app.get('/anime/genre/tioanime', async (req, res) => {
+    try {
+      const { genre, page = '1' } = req.query
+      if (!genre) return res.status(400).json({ status: false, message: 'Falta ?genre=' })
+      const result = await getByGenre(genre, parseInt(page))
+      return res.json({ status: true, genre, page: parseInt(page), total: result.length, result })
     } catch (e) {
       return res.status(500).json({ status: false, message: e.message })
     }
