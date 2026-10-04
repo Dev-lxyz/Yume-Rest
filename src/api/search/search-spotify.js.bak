@@ -306,19 +306,8 @@ module.exports = function (app) {
       thumbnail: getImages(album.coverArt)[0]?.url || null,
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
-
-
       artists,
-
-      album: {
-        ...getLink(album.uri),
-        name: album.name || null,
-        type: album.type || null,
-        release_year: dateInfo.year,
-        release_date: dateInfo.formatted,
-        release_date_raw: dateInfo.raw,
-        images: getImages(album.coverArt)
-      }
+      album: album.name || null,
     }
   }
 

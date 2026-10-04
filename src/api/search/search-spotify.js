@@ -307,7 +307,7 @@ module.exports = function (app) {
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
       artists,
-      album: album.name || null,
+      album: album.name || null
     }
   }
 
