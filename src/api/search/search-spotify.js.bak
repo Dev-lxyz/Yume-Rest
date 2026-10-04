@@ -249,6 +249,11 @@ module.exports = function (app) {
       duration: msToTime(t.duration?.totalMilliseconds || 0),
       explicit: t.contentRating?.label === 'EXPLICIT',
 
+      // 🖼️ Thumbnail / Imagen
+      thumbnail: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
+      image: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
+      cover: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
+
       // 🔥 Popularidad (solo detail)
       playcount,
       playcount_formatted: playcount.toLocaleString('en-US'),

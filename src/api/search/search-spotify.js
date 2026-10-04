@@ -120,6 +120,27 @@ module.exports = function (app) {
     return { raw: null, formatted: null, year: null }
   }
 
+  // ─── Detectar y extraer Track ID de input ───
+  function extractTrackId(input) {
+    if (!input || typeof input !== 'string') return null
+    const v = input.trim()
+
+    // 1) URI: spotify:track:ID
+    let m = v.match(/^spotify:track:([A-Za-z0-9]{22})$/i)
+    if (m) return m[1]
+
+    // 2) URL: https://open.spotify.com/track/ID  (con o sin query/intl)
+    m = v.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/i)
+    if (m) return m[1]
+
+    // 3) URL corta: spotify.link/xxx o spoti.fi/xxx (no se puede resolver sin redirect, se ignora)
+    // 4) ID puro (22 chars base62)
+    m = v.match(/^([A-Za-z0-9]{22})$/)
+    if (m) return m[1]
+
+    return null
+  }
+
   // ─── Token ───
   async function getToken() {
     if (tokenCache.token && Date.now() - tokenCache.at < TOKEN_TTL) {
@@ -284,26 +305,115 @@ module.exports = function (app) {
     }
   }
 
+  // ─── Formatear track desde DETAIL puro (cuando es URL/ID) ───
+  function formatTrackFromDetail(detail) {
+    if (!detail) return null
+
+    const album = detail.albumOfTrack || {}
+    const dateInfo = formatDate(album.date)
+    const playcount = parseInt(detail.playcount) || 0
+
+    const artists = [
+      ...(detail.firstArtist?.items || []),
+      ...(detail.otherArtists?.items || [])
+    ].map(a => ({
+      ...getLink(a.uri),
+      name: a.profile?.name || null
+    }))
+
+    const link = getLink(detail.uri)
+
+    return {
+      ...link,
+      name: detail.name || null,
+      duration_ms: detail.duration?.totalMilliseconds || 0,
+      duration: msToTime(detail.duration?.totalMilliseconds || 0),
+      explicit: detail.contentRating?.label === 'EXPLICIT',
+
+      thumbnail: getImages(album.coverArt)[0]?.url || null,
+      image: getImages(album.coverArt)[0]?.url || null,
+      cover: getImages(album.coverArt)[0]?.url || null,
+
+      playcount,
+      playcount_formatted: playcount.toLocaleString('en-US'),
+
+      release_date: dateInfo.formatted,
+      release_date_raw: dateInfo.raw,
+      release_year: dateInfo.year,
+
+      playability: {
+        playable: !!detail.playability?.playable,
+        reason: detail.playability?.reason || null
+      },
+
+      artists,
+
+      album: {
+        ...getLink(album.uri),
+        name: album.name || null,
+        type: album.type || null,
+        release_year: dateInfo.year,
+        release_date: dateInfo.formatted,
+        release_date_raw: dateInfo.raw,
+        images: getImages(album.coverArt)
+      }
+    }
+  }
+
   // ============================
   //  GET /search/spotify
+  //  Acepta: ?q=query | ?q=URL | ?q=ID | ?url=URL | ?id=ID
   // ============================
   app.get('/search/spotify', async (req, res) => {
     try {
-      const { q, limit = 10 } = req.query
+      const { q, url, id, limit = 10 } = req.query
 
-      if (!q) {
+      // Input combinado: prioridad url > id > q
+      const input = url || id || q
+
+      if (!input) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?q='
+          message: '❀ Falta parametro ?q= (query, URL o ID de Spotify)'
         })
       }
 
-      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
       const started = Date.now()
+
+      // 🔎 Modo URL/ID: si el input es una URL o ID de track, devolvemos detalle directo
+      const trackId = extractTrackId(input)
+
+      if (trackId) {
+        const detail = await getTrackDetail(trackId)
+
+        if (!detail) {
+          return res.json({
+            creator: 'xDonzCode',
+            status: false,
+            message: '❀ Track no encontrado o no accesible'
+          })
+        }
+
+        const track = formatTrackFromDetail(detail)
+
+        return res.json({
+          creator: 'xDonzCode',
+          status: true,
+          type: 'track',
+          query: input,
+          track_id: trackId,
+          total: 1,
+          tracks: [track],
+          time_ms: Date.now() - started
+        })
+      }
+
+      // 🔎 Modo búsqueda normal por query
+      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
 
       // 1) Search principal
       const data = await query({
-        searchTerm: q,
+        searchTerm: input,
         offset: 0,
         limit: lim,
         numberOfTopResults: 5,
@@ -318,11 +428,10 @@ module.exports = function (app) {
       const rawTracks = items.map(node => node.item?.data).filter(Boolean)
 
       // 2) Detalle en paralelo SOLO para los tracks encontrados
-      //    (aquí es donde "depende del limit" — más limit = más requests)
       const details = await Promise.all(
         rawTracks.map(t => {
-          const id = getLink(t.uri).id
-          return id ? getTrackDetail(id) : Promise.resolve(null)
+          const tid = getLink(t.uri).id
+          return tid ? getTrackDetail(tid) : Promise.resolve(null)
         })
       )
 
@@ -332,7 +441,8 @@ module.exports = function (app) {
       res.json({
         creator: 'xDonzCode',
         status: true,
-        query: q,
+        type: 'search',
+        query: input,
         limit: lim,
         total: tracks.length,
         tracks,
