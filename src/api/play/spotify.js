@@ -8,6 +8,7 @@ module.exports = function (app) {
   }
 
   const SPOTIDOWN_BASE = 'https://spotidown.app'
+  const NEXUS_BASE = 'https://nexus-light-zhc4.onrender.com'
 
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
@@ -25,7 +26,7 @@ module.exports = function (app) {
 
  
   async function searchSpotify(query, limit = 1) {
-    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify`, {
+    const { data } = await axios.get(`${NEXUS_BASE}/search/spotify`, {
       params: { q: query, limit },
       headers: HEADERS
     })
