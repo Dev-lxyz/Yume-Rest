@@ -98,7 +98,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/ytmp4
   // ============================
-  app.get('/download/ytmp4', async (req, res) => {
+  app.get('/download/ytv', async (req, res) => {
     try {
       const { url, quality = DEFAULT_QUALITY } = req.query
 

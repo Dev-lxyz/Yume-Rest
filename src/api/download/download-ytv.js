@@ -1,137 +1,228 @@
 /*
- * YouTube MP4 Downloader (convert1s)
- * Base  : https://hub.convert1s.com
- * Route : GET /download/ytmp4
+ * YouTube Downloader (ytb.rip)
+ * Base  : https://ytb.rip
+ * Route : GET /download/ytbrip
  *
+ * Author : Shannz
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
  * * Do not remove the creator's watermark, please respect the creator.
  */
 
 module.exports = function (app) {
+  const crypto = require('crypto')
   const axios = require('axios')
 
-  const API = 'https://hub.convert1s.com/api/download'
-  const YT_REGEX = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/
-  const VALID_QUALITIES = ['360', '480', '720', '1080']
-  const DEFAULT_QUALITY = '480'
-
-  const HEADERS = {
-    'accept': 'application/json',
-    'content-type': 'application/json',
-    'origin': 'https://ssvid.cc',
-    'referer': 'https://ssvid.cc/',
-    'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36'
-  }
-
-  const client = axios.create({
-    timeout: 30000,
-    validateStatus: s => s < 600,
-    transformResponse: [v => v],
-    headers: HEADERS
-  })
-
-  function safeJson(d) {
-    if (typeof d === 'string') {
-      try { return JSON.parse(d) } catch { return null }
+  const CONFIG = {
+    BASE_URL: 'https://ytb.rip',
+    API_URL: 'https://ytb.rip/api/convert',
+    CONFIG_TS: 1771534846328,
+    HASH_SECRET: 'c7d6fe8b7a87fd4129f36353253e4696b7ca4768d84a5cf5a3432775758ad5d2',
+    HEADERS: {
+      'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'id,en-US;q=0.9,en;q=0.8',
+      'Origin': 'https://ytb.rip',
+      'Referer': 'https://ytb.rip/'
     }
-    return d
   }
 
-  function toMB(bytes) {
-    if (!bytes || isNaN(bytes)) return null
-    return +(Number(bytes) / 1024 / 1024).toFixed(2)
-  }
-
-  async function ytmp4(ytUrl, quality = DEFAULT_QUALITY) {
-    // 1. Iniciar conversión
-    const initRes = await client.post(API, {
-      url: ytUrl,
-      video: { quality: `${quality}p` },
-      output: { type: 'video', format: 'mp4' }
-    })
-
-    const initData = safeJson(initRes.data)
-    if (!initData) throw new Error('Respuesta no JSON del servidor')
-
-    const { statusUrl, title, duration } = initData
-    if (!statusUrl) throw new Error('No se pudo obtener statusUrl')
-
-    // 2. Polling hasta que se complete
-    let downloadData = null
-    let attempts = 0
-    const maxAttempts = 40
-
-    while (!downloadData) {
-      if (++attempts > maxAttempts) {
-        throw new Error('Timeout: la conversión tardó demasiado')
+  const ytbrip = {
+    _generatePayload: (url) => {
+      const ts = Date.now()
+      const hash = crypto.createHash('sha256').update(url + ts + CONFIG.HASH_SECRET).digest('hex')
+      return {
+        sf_url: url,
+        ts: String(ts),
+        _ts: String(CONFIG.CONFIG_TS),
+        _tsc: '0',
+        _s: hash
       }
+    },
 
-      const statusRes = await client.get(statusUrl)
-      const statusData = safeJson(statusRes.data)
-      if (!statusData) throw new Error('Respuesta no JSON del status')
+    _resolveConverter: async (convUrl) => {
+      const res = await axios.get(convUrl + '&popup=true', {
+        timeout: 30000,
+        validateStatus: s => s < 600,
+        headers: { ...CONFIG.HEADERS, Referer: 'https://ytb.rip/' }
+      })
+      const task = res.data?.task
+      if (task?.status === 'finished' && task?.downloadUrl) return task.downloadUrl
 
-      if (statusData.status === 'completed') {
-        downloadData = statusData
-      } else if (statusData.status === 'error' || statusData.status === 'failed') {
-        throw new Error('La conversión falló en el servidor')
-      } else {
-        await new Promise(r => setTimeout(r, 1500))
+      const res2 = await axios.get(convUrl, {
+        headers: { ...CONFIG.HEADERS, Referer: 'https://ytb.rip/' },
+        maxRedirects: 0,
+        validateStatus: s => s < 400,
+        timeout: 30000
+      })
+      const loc = res2.headers?.location || ''
+      const taskId = loc.match(/[?&]t=([^&]+)/)?.[1]
+
+      if (taskId) {
+        const sseRes = await axios.get(`https://du.sf-converter.com/tasks/${taskId}`, {
+          headers: { Accept: 'text/event-stream', ...CONFIG.HEADERS, Referer: 'https://ytb.rip/' },
+          responseType: 'stream',
+          timeout: 60000
+        })
+        for await (const chunk of sseRes.data) {
+          for (const line of new TextDecoder().decode(chunk).split('\n')) {
+            if (line.startsWith('data: ')) {
+              const evt = JSON.parse(line.slice(6))
+              if (evt.status === 'finished' && evt.downloadUrl) return evt.downloadUrl
+            }
+          }
+        }
       }
-    }
+      if (loc.startsWith('http')) return loc
+      throw new Error('Failed to get download URL from converter')
+    },
 
-    if (!downloadData.downloadUrl) {
-      throw new Error('No se devolvió downloadUrl')
-    }
+    getAvailable: async (videoUrl) => {
+      try {
+        const payload = ytbrip._generatePayload(videoUrl)
+        const res = await axios.post(CONFIG.API_URL, new URLSearchParams(payload).toString(), {
+          timeout: 30000,
+          validateStatus: s => s < 600,
+          headers: { ...CONFIG.HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' }
+        })
+        const data = res.data
+        if (!data || !data.url) return { success: false, message: 'Failed to fetch video data' }
 
-    return {
-      title: downloadData.title || title || null,
-      duration: downloadData.duration || duration || null,
-      quality: downloadData.quality || `${quality}p`,
-      downloadUrl: downloadData.downloadUrl,
-      size: downloadData.size || downloadData.filesize || null,
-      sizeMB: toMB(downloadData.size || downloadData.filesize),
-      thumbnail: downloadData.thumbnail || downloadData.thumb || null
+        const qualities = data.url
+          .filter(u => u.downloadable || u.isConverterUI || u.audio)
+          .sort((a, b) => (b.qualityNumber || +b.subname || 0) - (a.qualityNumber || +a.subname || 0))
+          .map(q => {
+            let type = 'direct'
+            if (q.isConverterUI) type = 'converter'
+            else if (q.audio) type = 'audio'
+            const ext = q.audio ? q.ext || q.type?.split(' ')[0] || 'm4a' : 'mp4'
+            return {
+              label: `${q.name} ${q.subname}`,
+              quality: q.subname,
+              type,
+              ext,
+              filesize: q.contentLength || q.filesize || null
+            }
+          })
+
+        return {
+          success: true,
+          data: {
+            id: data.id,
+            title: data.meta?.title,
+            source: data.meta?.source,
+            duration: data.meta?.duration,
+            thumb: data.thumb,
+            qualities
+          }
+        }
+      } catch (error) {
+        return { success: false, message: error.response?.data?.message || error.message }
+      }
+    },
+
+    download: async (videoUrl, quality) => {
+      try {
+        const payload = ytbrip._generatePayload(videoUrl)
+        const res = await axios.post(CONFIG.API_URL, new URLSearchParams(payload).toString(), {
+          timeout: 30000,
+          validateStatus: s => s < 600,
+          headers: { ...CONFIG.HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' }
+        })
+        const data = res.data
+        if (!data || !data.url) return { success: false, message: 'Failed to fetch video data' }
+
+        const match = data.url
+          .filter(u => u.downloadable || u.isConverterUI || u.audio)
+          .find(u => u.subname === String(quality) || u.quality === String(quality))
+
+        if (!match) return { success: false, message: `Quality ${quality} not available` }
+
+        let type = 'direct'
+        if (match.isConverterUI) type = 'converter'
+        else if (match.audio) type = 'audio'
+
+        let downloadUrl = match.url
+        if (type === 'converter') downloadUrl = await ytbrip._resolveConverter(downloadUrl)
+        const ext = match.audio ? match.ext || match.type?.split(' ')[0] || 'm4a' : 'mp4'
+
+        return {
+          success: true,
+          data: {
+            id: data.id,
+            title: data.meta?.title,
+            quality: match.subname,
+            type,
+            ext,
+            filesize: match.contentLength || match.filesize || null,
+            download_url: downloadUrl
+          }
+        }
+      } catch (error) {
+        return { success: false, message: error.response?.data?.message || error.message }
+      }
     }
   }
 
   // ============================
-  //  GET /download/ytmp4
+  //  GET /download/ytbrip
   // ============================
   app.get('/download/ytv', async (req, res) => {
     try {
-      const { url, quality = DEFAULT_QUALITY } = req.query
+      const { url, quality = '720' } = req.query
 
-      if (!url) {
+      if (!url || !/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/.+/i.test(url)) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?url='
+          message: '❀ Falta parametro ?url= o URL inválida'
         })
       }
-
-      if (!YT_REGEX.test(url)) {
-        return res.json({
-          status: false,
-          message: '❀ URL de YouTube inválida'
-        })
-      }
-
-      const cleanQuality = String(quality).replace(/p$/i, '')
-      const finalQuality = VALID_QUALITIES.includes(cleanQuality) ? cleanQuality : DEFAULT_QUALITY
 
       const started = Date.now()
-      const result = await ytmp4(url, finalQuality)
+
+      const info = await ytbrip.getAvailable(url)
+      if (!info.success) {
+        return res.json({
+          status: false,
+          message: info.message || 'Failed to fetch video info',
+          time_ms: Date.now() - started
+        })
+      }
+
+      const result = await ytbrip.download(url, quality)
+      if (!result.success) {
+        const available = info.data.qualities.map(q => q.quality).join(', ')
+        return res.json({
+          status: false,
+          message: `${result.message}\n\nAvailable qualities: ${available}`,
+          qualities: info.data.qualities,
+          time_ms: Date.now() - started
+        })
+      }
 
       res.json({
         status: true,
-        data: result,
+        data: {
+          id: result.data.id,
+          title: result.data.title,
+          quality: result.data.quality,
+          type: result.data.type,
+          ext: result.data.ext,
+          filesize: result.data.filesize,
+          download_url: result.data.download_url,
+          source: info.data.source,
+          duration: info.data.duration,
+          thumb: info.data.thumb,
+          available_qualities: info.data.qualities
+        },
         time_ms: Date.now() - started
       })
 
-    } catch (err) {
+    } catch (error) {
+      console.error('YT Download Error:', error.message)
       res.json({
         status: false,
-        message: err.message
+        message: error.message
       })
     }
   })
