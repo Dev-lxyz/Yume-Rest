@@ -271,12 +271,9 @@ module.exports = function (app) {
       thumbnail: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
-
-      artists: [...artistMap.values()],
-
-      // 💿 Álbum
-      album: album.name || detailAlbum.name || null
-      
+      artists: [...artistMap.values()].map(a => a.name).filter(Boolean),
+      album: album.name || detailAlbum.name || null,
+      preview: t.audioPreview?.url || detail?.audioPreview?.url || null
     }
   }
 
@@ -306,8 +303,9 @@ module.exports = function (app) {
       thumbnail: getImages(album.coverArt)[0]?.url || null,
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
-      artists,
-      album: album.name || null
+      artists: artists.map(a => a.name).filter(Boolean),
+      album: album.name || null,
+      preview: detail.audioPreview?.url || null
     }
   }
 

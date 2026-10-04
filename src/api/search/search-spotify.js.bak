@@ -272,11 +272,10 @@ module.exports = function (app) {
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
 
-      artists: [...artistMap.values()],
+      artists: [...artistMap.values()].map(a => a.name).filter(Boolean),
 
       // 💿 Álbum
-      album: name: album.name || detailAlbum.name || null
-      
+      album: album.name || detailAlbum.name || null
     }
   }
 
@@ -306,7 +305,7 @@ module.exports = function (app) {
       thumbnail: getImages(album.coverArt)[0]?.url || null,
       playcount: playcount.toLocaleString('en-US'),
       publish: dateInfo.formatted,
-      artists,
+      artists: artists.map(a => a.name).filter(Boolean),
       album: album.name || null
     }
   }
