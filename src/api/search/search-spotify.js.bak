@@ -86,14 +86,37 @@ module.exports = function (app) {
     return `${min}:${String(s).padStart(2, '0')}`
   }
 
-  // Formatea fecha a DD-MM-YYYY (ignora la parte T00:00:00Z)
-  function formatDate(raw) {
-    if (!raw) return null
-    const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/)
-    if (m) return `${m[3]}-${m[2]}-${m[1]}`
-    // si solo tiene año
-    if (/^\d{4}$/.test(raw)) return raw
-    return raw
+  // Formatea fecha ISO -> DD-MM-YYYY
+  function formatDate(dateObj) {
+    if (!dateObj) return { raw: null, formatted: null, year: null }
+
+    // Preferir isoString si existe
+    const iso = dateObj.isoString || null
+
+    if (iso) {
+      // Limpiar posible "Z" o timezone
+      const clean = iso.split('T')[0]
+      const [y, m, d] = clean.split('-')
+      return {
+        raw: iso,
+        formatted: `${d}-${m}-${y}`,
+        year: parseInt(y) || dateObj.year || null
+      }
+    }
+
+    // Fallback con year/month/day
+    if (dateObj.year) {
+      const y = dateObj.year
+      const m = String(dateObj.month || 1).padStart(2, '0')
+      const d = String(dateObj.day || 1).padStart(2, '0')
+      return {
+        raw: `${y}-${m}-${d}T00:00:00Z`,
+        formatted: `${d}-${m}-${y}`,
+        year: y
+      }
+    }
+
+    return { raw: null, formatted: null, year: null }
   }
 
   // ─── Token ───
@@ -175,14 +198,10 @@ module.exports = function (app) {
     return data
   }
 
-  // ─── Formatear track (con date + playcount) ───
+  // ─── Formatear track (search) ───
   function formatTrack(t) {
     const album = t.albumOfTrack || {}
-    const releaseRaw = album.date?.isoString ||
-      (album.date?.year
-        ? `${album.date.year}${album.date.month ? '-' + String(album.date.month).padStart(2, '0') : ''}${album.date.day ? '-' + String(album.date.day).padStart(2, '0') : ''}`
-        : null)
-
+    const dateInfo = formatDate(album.date)
     const playcount = parseInt(t.playcount) || 0
 
     return {
@@ -196,24 +215,31 @@ module.exports = function (app) {
       playcount,
       playcount_formatted: playcount.toLocaleString('en-US'),
 
-      // 📅 Fecha de lanzamiento
-      release_date: formatDate(releaseRaw),
-      release_date_raw: releaseRaw,
-      release_year: album.date?.year || null,
+      // 📅 Fecha
+      release_date: dateInfo.formatted,
+      release_date_raw: dateInfo.raw,
+      release_year: dateInfo.year,
 
       playability: {
         playable: !!t.playability?.playable,
         reason: t.playability?.reason || null
       },
 
-      // 👤 Artistas (solo name)
+      // 👤 Artistas (solo name + link)
       artists: (t.artists?.items || []).map(a => ({
+        ...getLink(a.uri),
         name: a.profile?.name || null
       })),
 
-      // 💿 Álbum (solo name)
+      // 💿 Álbum (con fecha formateada + imágenes)
       album: {
-        name: album.name || null
+        ...getLink(album.uri),
+        name: album.name || null,
+        type: album.type || null,
+        release_year: dateInfo.year,
+        release_date: dateInfo.formatted,
+        release_date_raw: dateInfo.raw,
+        images: getImages(album.coverArt)
       }
     }
   }
