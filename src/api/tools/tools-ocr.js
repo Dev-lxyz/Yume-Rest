@@ -11,12 +11,15 @@
 module.exports = function (app) {
   const axios = require('axios')
   const fs = require('node:fs')
+  const path = require('node:path')
+  const os = require('node:os')
   const crypto = require('node:crypto')
 
   const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
   const BASE_URL = 'https://www.imagetotext.io/'
-  const TMP_DIR = '/files/imagetotext'
 
+  // Carpeta temporal
+  const TMP_DIR = path.join(os.tmpdir(), 'imagetotext')
   if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR, { recursive: true })
 
   const client = axios.create({
@@ -134,6 +137,7 @@ module.exports = function (app) {
     return d
   }
 
+  // ─── Descarga la imagen y la guarda en disco temporal ───
   async function downloadToFile(imageUrl) {
     const res = await client.get(imageUrl, {
       responseType: 'arraybuffer',
@@ -156,14 +160,16 @@ module.exports = function (app) {
       if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tiff'].includes(urlExt)) ext = urlExt
     }
 
-    const filename = `${crypto.randomBytes(8).toString('hex')}.${ext}`
-    const filePath = `${TMP_DIR}/${filename}`
+    const token = crypto.randomBytes(8).toString('hex')
+    const filename = `${token}.${ext}`
+    const filePath = path.join(TMP_DIR, filename)
 
     fs.writeFileSync(filePath, buffer)
 
     return { filePath, filename, buffer, ext }
   }
 
+  // ─── Sesión inicial ───
   async function getSession() {
     const res = await client.get(BASE_URL, {
       headers: {
@@ -178,13 +184,16 @@ module.exports = function (app) {
     const token = match ? match[1] : ''
 
     const newCookies = parseCookies(res.headers)
-    if (Object.keys(newCookies).length) cookieJar = cookiesToString(newCookies)
+    if (Object.keys(newCookies).length) {
+      cookieJar = cookiesToString(newCookies)
+    }
 
     if (!token) throw new Error('No se pudo obtener token CSRF')
 
     return { token, cookies: cookieJar }
   }
 
+  // ─── Resolver captcha ───
   async function solveCaptcha(token, cookies) {
     const url = `${BASE_URL}emd/captcha-verify/${Date.now()}`
     const body = new URLSearchParams({
@@ -214,7 +223,9 @@ module.exports = function (app) {
     return { reqKey: json.req_key, keyTime: json.key_time }
   }
 
+  // ─── Conversión usando el archivo temporal ───
   async function convertImage(fileInfo, token, cookies, captcha) {
+    // Leer el archivo desde disco (como el script original)
     const buffer = fs.readFileSync(fileInfo.filePath)
     const mime = extToMime(fileInfo.ext)
     const base64 = `data:${mime};base64,${buffer.toString('base64')}`
@@ -287,19 +298,34 @@ module.exports = function (app) {
       const { url, clean = '1' } = req.query
 
       if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
       }
+
       if (!/^https?:\/\//i.test(url)) {
-        return res.json({ status: false, message: '❀ URL de imagen inválida' })
+        return res.json({
+          status: false,
+          message: '❀ URL de imagen inválida'
+        })
       }
 
       const started = Date.now()
 
+      // 1. Descargar imagen a disco temporal
       fileInfo = await downloadToFile(url)
+
+      // 2. Obtener sesión
       const { token, cookies } = await getSession()
+
+      // 3. Resolver captcha
       const captcha = await solveCaptcha(token, cookies)
+
+      // 4. Convertir usando el archivo en disco
       const { json, dimension, sizeKB } = await convertImage(fileInfo, token, cookies, captcha)
 
+      // 5. Limpiar texto
       const text = clean === '0' ? (json.text || '') : cleanText(json.text || '')
 
       res.json({
@@ -315,19 +341,24 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
 
     } finally {
+      // Siempre borrar el archivo temporal
       if (fileInfo?.filePath && fs.existsSync(fileInfo.filePath)) {
         try { fs.unlinkSync(fileInfo.filePath) } catch (_) {}
       }
     }
   })
 
-  // Limpieza al arrancar
+  // Limpieza al arrancar (borrar restos antiguos)
   try {
-    for (const f of fs.readdirSync(TMP_DIR)) {
-      try { fs.unlinkSync(`${TMP_DIR}/${f}`) } catch (_) {}
+    const old = fs.readdirSync(TMP_DIR)
+    for (const f of old) {
+      try { fs.unlinkSync(path.join(TMP_DIR, f)) } catch (_) {}
     }
   } catch (_) {}
 
