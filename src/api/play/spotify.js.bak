@@ -35,7 +35,7 @@ module.exports = function (app) {
     return data.tracks
   }
 
-  // ==================== LYRICS ====================
+  // ==================== LYRICS (mismo nexus) ====================
   async function getLyricsByUrl(spotifyUrl) {
     const { data } = await axios.get(`${NEXUS_BASE}/search/spotify-lyrics`, {
       params: { url: spotifyUrl },
@@ -230,7 +230,6 @@ module.exports = function (app) {
       return { ok: res.status >= 200 && res.status < 300, status: res.status, data: res.data }
     }
 
-    // 1. INFO
     const info = await fetchJSON(`${SPOTSAVER_BASE}/api/spotify/?url=${encodeURIComponent(url)}`, {
       method: 'GET',
       headers: {
@@ -251,7 +250,6 @@ module.exports = function (app) {
     const thumbnail = track.thumbnail || null
     const duration = track.duration || 0
 
-    // 2. GET VIDEO ID
     const idRes = await fetchJSON(`${SPOTSAVER_BASE}/api/get-id/`, {
       method: 'POST',
       body: JSON.stringify({ title, artist })
@@ -260,7 +258,6 @@ module.exports = function (app) {
     if (!idRes.ok || !idRes.data?.videoId) throw new Error('Gagal mendapatkan videoId')
     const videoId = idRes.data.videoId
 
-    // 3. DOWNLOAD
     const dl = await fetchJSON(`${SPOTSAVER_BASE}/api/download/`, {
       method: 'POST',
       body: JSON.stringify({
@@ -300,7 +297,7 @@ module.exports = function (app) {
     return String(artistField)
   }
 
-  // ==================== ENDPOINT ====================
+  // ==================== ENDPOINT ÚNICO ====================
   app.get('/api/play/spotify', async (req, res) => {
     try {
       const { q, url, lyrics } = req.query
@@ -311,7 +308,11 @@ module.exports = function (app) {
 
       const cacheKey = url || q
       const cached = getCache(cacheKey)
-      if (cached && lyrics !== 'true') return res.json({ status: true, cached: true, result: cached })
+
+      // Solo usar caché si no piden lyrics (o si ya las tiene guardadas)
+      if (cached && (lyrics !== 'true' || cached.lyrics)) {
+        return res.json({ status: true, cached: true, result: cached })
+      }
 
       let trackUrl = url
       let trackInfo = null
@@ -370,18 +371,18 @@ module.exports = function (app) {
         server: serverUsed
       }
 
-      // ============ LYRICS OPCIONAL ============
+      // ============ LYRICS (del mismo nexus, opcional) ============
       if (lyrics === 'true') {
         try {
-          const lyricsData = await getLyricsByUrl(trackUrl)
+          const lyr = await getLyricsByUrl(trackUrl)
           result.lyrics = {
-            plain: lyricsData.plainLyrics || null,
-            synced: lyricsData.syncedLyrics || null,
-            instrumental: lyricsData.instrumental || false
+            plain: lyr.plainLyrics || null,
+            synced: lyr.syncedLyrics || null,
+            instrumental: lyr.instrumental || false,
+            hasWordSync: lyr.hasWordSync || false
           }
         } catch (lyErr) {
           result.lyrics = null
-          result.lyrics_error = lyErr.message
         }
       }
 
@@ -389,44 +390,6 @@ module.exports = function (app) {
 
       res.json({ status: true, result })
 
-    } catch (e) {
-      res.status(500).json({ status: false, message: e.message })
-    }
-  })
-
-  // ==================== ENDPOINT LYRICS ====================
-  app.get('/api/lyrics/spotify', async (req, res) => {
-    try {
-      const { q, url } = req.query
-      if (!q && !url) {
-        return res.json({ status: false, message: '🍡 Falta el parametro ?q= o ?url=' })
-      }
-
-      let trackUrl = url
-      let trackInfo = null
-
-      if (!trackUrl) {
-        const results = await searchSpotify(q, 1)
-        trackInfo = results[0]
-        trackUrl = trackInfo.url
-      }
-
-      const lyricsData = await getLyricsByUrl(trackUrl)
-
-      res.json({
-        status: true,
-        result: {
-          title: lyricsData.trackName || trackInfo?.title || null,
-          artist: lyricsData.artistName || (trackInfo?.artists ? formatArtists(trackInfo.artists) : null),
-          album: lyricsData.albumName || trackInfo?.album || null,
-          duration: lyricsData.duration || trackInfo?.duration || null,
-          instrumental: lyricsData.instrumental || false,
-          hasWordSync: lyricsData.hasWordSync || false,
-          plainLyrics: lyricsData.plainLyrics || null,
-          syncedLyrics: lyricsData.syncedLyrics || null,
-          link: trackUrl
-        }
-      })
     } catch (e) {
       res.status(500).json({ status: false, message: e.message })
     }

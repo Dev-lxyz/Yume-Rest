@@ -358,8 +358,9 @@ module.exports = function (app) {
         ? formatArtists(trackInfo.artists)
         : formatArtists(metadata.artist || trackInfo?.artist || 'Desconocido')
 
+      // ============ RESULT ============
       const result = {
-        title: metadata.name || trackInfo?.title || null,
+        title: trackInfo?.title || metadata.name || null,
         artist: finalArtist,
         album: metadata.album || trackInfo?.album || null,
         duration: metadata.duration || trackInfo?.duration || null,
@@ -371,7 +372,7 @@ module.exports = function (app) {
         server: serverUsed
       }
 
-      // ============ LYRICS (del mismo nexus, opcional) ============
+      // ============ LYRICS (opcional) ============
       if (lyrics === 'true') {
         try {
           const lyr = await getLyricsByUrl(trackUrl)
