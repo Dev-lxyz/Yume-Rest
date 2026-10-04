@@ -22,6 +22,10 @@ module.exports = function (app) {
     search: {
       opt: 'searchDesktop',
       sha: '21b3fe49546912ba782db5c47e9ef5a7dbd20329520ba0c7d0fcfadee671d24e'
+    },
+    track: {
+      opt: 'getTrack',
+      sha: '612585ae06ba435ad26369870deaae23b5c8800a256cd8a57e08eddc25a37294'
     }
   }
 
@@ -86,15 +90,13 @@ module.exports = function (app) {
     return `${min}:${String(s).padStart(2, '0')}`
   }
 
-  // Formatea fecha ISO -> DD-MM-YYYY
+  // Formatea fecha -> DD-MM-YYYY
   function formatDate(dateObj) {
     if (!dateObj) return { raw: null, formatted: null, year: null }
 
-    // Preferir isoString si existe
     const iso = dateObj.isoString || null
 
     if (iso) {
-      // Limpiar posible "Z" o timezone
       const clean = iso.split('T')[0]
       const [y, m, d] = clean.split('-')
       return {
@@ -104,7 +106,6 @@ module.exports = function (app) {
       }
     }
 
-    // Fallback con year/month/day
     if (dateObj.year) {
       const y = dateObj.year
       const m = String(dateObj.month || 1).padStart(2, '0')
@@ -168,17 +169,18 @@ module.exports = function (app) {
     return tokenCache
   }
 
-  // ─── Query a pathfinder ───
-  async function query(variables) {
+  // ─── Query genérica a pathfinder ───
+  async function query(variables, opKey = 'search') {
     const { token, clientToken } = await getToken()
+    const op = QUERY[opKey]
 
     const res = await client.post('https://api-partner.spotify.com/pathfinder/v2/query', {
       variables,
-      operationName: QUERY.search.opt,
+      operationName: op.opt,
       extensions: {
         persistedQuery: {
           version: 1,
-          sha256Hash: QUERY.search.sha
+          sha256Hash: op.sha
         }
       }
     }, {
@@ -198,11 +200,47 @@ module.exports = function (app) {
     return data
   }
 
+  // ─── Obtener detalle (para playcount + fecha) ───
+  async function getTrackDetail(trackId) {
+    try {
+      const data = await query({ uri: `spotify:track:${trackId}` }, 'track')
+      return data?.data?.trackUnion || null
+    } catch {
+      return null
+    }
+  }
+
   // ─── Formatear track (search) ───
-  function formatTrack(t) {
+  function formatTrack(t, detail = null) {
     const album = t.albumOfTrack || {}
-    const dateInfo = formatDate(album.date)
-    const playcount = parseInt(t.playcount) || 0
+    const detailAlbum = detail?.albumOfTrack || {}
+
+    // Fecha: priorizar la del detail (que sí la trae), fallback a la del search
+    const dateSource = detailAlbum.date || album.date
+    const dateInfo = formatDate(dateSource)
+
+    // Playcount: solo viene en el detail
+    const playcount = parseInt(detail?.playcount) || 0
+
+    // Artistas: si el search los trae, usarlos; sino del detail
+    const searchArtists = (t.artists?.items || []).map(a => ({
+      ...getLink(a.uri),
+      name: a.profile?.name || null
+    }))
+
+    const detailArtists = [
+      ...(detail?.firstArtist?.items || []),
+      ...(detail?.otherArtists?.items || [])
+    ].map(a => ({
+      ...getLink(a.uri),
+      name: a.profile?.name || null
+    }))
+
+    // Unir y deduplicar por ID
+    const artistMap = new Map()
+    ;[...searchArtists, ...detailArtists].forEach(a => {
+      if (a.id && !artistMap.has(a.id)) artistMap.set(a.id, a)
+    })
 
     return {
       ...getLink(t.uri),
@@ -211,35 +249,32 @@ module.exports = function (app) {
       duration: msToTime(t.duration?.totalMilliseconds || 0),
       explicit: t.contentRating?.label === 'EXPLICIT',
 
-      // 🔥 Popularidad
+      // 🔥 Popularidad (solo detail)
       playcount,
       playcount_formatted: playcount.toLocaleString('en-US'),
 
-      // 📅 Fecha
+      // 📅 Fecha (detail o search)
       release_date: dateInfo.formatted,
       release_date_raw: dateInfo.raw,
       release_year: dateInfo.year,
 
       playability: {
-        playable: !!t.playability?.playable,
-        reason: t.playability?.reason || null
+        playable: !!(t.playability?.playable ?? detail?.playability?.playable),
+        reason: t.playability?.reason || detail?.playability?.reason || null
       },
 
       // 👤 Artistas (solo name + link)
-      artists: (t.artists?.items || []).map(a => ({
-        ...getLink(a.uri),
-        name: a.profile?.name || null
-      })),
+      artists: [...artistMap.values()],
 
-      // 💿 Álbum (con fecha formateada + imágenes)
+      // 💿 Álbum
       album: {
-        ...getLink(album.uri),
-        name: album.name || null,
-        type: album.type || null,
+        ...getLink(album.uri || detailAlbum.uri),
+        name: album.name || detailAlbum.name || null,
+        type: album.type || detailAlbum.type || null,
         release_year: dateInfo.year,
         release_date: dateInfo.formatted,
         release_date_raw: dateInfo.raw,
-        images: getImages(album.coverArt)
+        images: getImages(album.coverArt) || getImages(detailAlbum.coverArt)
       }
     }
   }
@@ -261,6 +296,7 @@ module.exports = function (app) {
       const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
       const started = Date.now()
 
+      // 1) Search principal
       const data = await query({
         searchTerm: q,
         offset: 0,
@@ -274,11 +310,19 @@ module.exports = function (app) {
       })
 
       const items = data?.data?.searchV2?.tracksV2?.items || []
+      const rawTracks = items.map(node => node.item?.data).filter(Boolean)
 
-      const tracks = items
-        .map(node => node.item?.data)
-        .filter(Boolean)
-        .map(formatTrack)
+      // 2) Detalle en paralelo SOLO para los tracks encontrados
+      //    (aquí es donde "depende del limit" — más limit = más requests)
+      const details = await Promise.all(
+        rawTracks.map(t => {
+          const id = getLink(t.uri).id
+          return id ? getTrackDetail(id) : Promise.resolve(null)
+        })
+      )
+
+      // 3) Merge
+      const tracks = rawTracks.map((t, i) => formatTrack(t, details[i]))
 
       res.json({
         creator: 'xDonzCode',
