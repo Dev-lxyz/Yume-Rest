@@ -268,9 +268,9 @@ module.exports = function (app) {
   // ============================
   app.get('/download/y2mate4', async (req, res) => {
     try {
-      const { url, q, query, format = 'mp3', quality, action } = req.query
+      const { url, format = 'mp3', quality, action } = req.query
 
-      const input = url || q || query
+      const input = url
       if (!input) {
         return res.json({ status: false, message: '❀ Falta parametro ?url= o ?q=' })
       }
