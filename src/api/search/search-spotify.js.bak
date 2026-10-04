@@ -86,6 +86,16 @@ module.exports = function (app) {
     return `${min}:${String(s).padStart(2, '0')}`
   }
 
+  // Formatea fecha a DD-MM-YYYY (ignora la parte T00:00:00Z)
+  function formatDate(raw) {
+    if (!raw) return null
+    const m = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`
+    // si solo tiene año
+    if (/^\d{4}$/.test(raw)) return raw
+    return raw
+  }
+
   // ─── Token ───
   async function getToken() {
     if (tokenCache.token && Date.now() - tokenCache.at < TOKEN_TTL) {
@@ -165,27 +175,45 @@ module.exports = function (app) {
     return data
   }
 
-  // ─── Formatear track ───
+  // ─── Formatear track (con date + playcount) ───
   function formatTrack(t) {
+    const album = t.albumOfTrack || {}
+    const releaseRaw = album.date?.isoString ||
+      (album.date?.year
+        ? `${album.date.year}${album.date.month ? '-' + String(album.date.month).padStart(2, '0') : ''}${album.date.day ? '-' + String(album.date.day).padStart(2, '0') : ''}`
+        : null)
+
+    const playcount = parseInt(t.playcount) || 0
+
     return {
       ...getLink(t.uri),
       name: t.name || null,
       duration_ms: t.duration?.totalMilliseconds || 0,
       duration: msToTime(t.duration?.totalMilliseconds || 0),
       explicit: t.contentRating?.label === 'EXPLICIT',
+
+      // 🔥 Popularidad
+      playcount,
+      playcount_formatted: playcount.toLocaleString('en-US'),
+
+      // 📅 Fecha de lanzamiento
+      release_date: formatDate(releaseRaw),
+      release_date_raw: releaseRaw,
+      release_year: album.date?.year || null,
+
       playability: {
         playable: !!t.playability?.playable,
         reason: t.playability?.reason || null
       },
+
+      // 👤 Artistas (solo name)
       artists: (t.artists?.items || []).map(a => ({
-        ...getLink(a.uri),
         name: a.profile?.name || null
       })),
+
+      // 💿 Álbum (solo name)
       album: {
-        ...getLink(t.albumOfTrack?.uri),
-        name: t.albumOfTrack?.name || null,
-        release_year: t.albumOfTrack?.date?.year || null,
-        images: getImages(t.albumOfTrack?.coverArt)
+        name: album.name || null
       }
     }
   }
