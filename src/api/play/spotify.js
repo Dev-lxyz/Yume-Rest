@@ -23,13 +23,14 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
+ 
   async function searchSpotify(query, limit = 1) {
-    const { data } = await axios.get('https://api.delirius.online/search/spotify', {
+    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify`, {
       params: { q: query, limit },
       headers: HEADERS
     })
-    if (!data.status || !data.data?.length) throw new Error('No se encontraron resultados para esa busqueda')
-    return data.data
+    if (!data.status || !data.tracks?.length) throw new Error('No se encontraron resultados para esa busqueda')
+    return data.tracks
   }
 
   async function downloadSpotify(url) {
@@ -93,40 +94,67 @@ module.exports = function (app) {
     return { metadata, mp3, cover }
   }
 
-  // GET /api/play/spotify?q=...
+
+  function formatArtists(artistField) {
+    if (!artistField) return 'Desconocido'
+    if (Array.isArray(artistField)) return artistField.join(', ')
+    if (typeof artistField === 'string') {
+      return artistField
+        .split(/,|&|feat\.|ft\.| x /i)
+        .map(s => s.trim())
+        .filter(Boolean)
+        .join(', ')
+    }
+    return String(artistField)
+  }
+
+  // GET /api/play/spotify?q=...  ó  /api/play/spotify?url=...
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      const { q } = req.query
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      const { q, url } = req.query
 
-      const cached = getCache(q)
+      if (!q && !url) {
+        return res.json({ status: false, message: '🍡 Falta el parametro ?q= o ?url=' })
+      }
+
+      const cacheKey = url || q
+      const cached = getCache(cacheKey)
       if (cached) return res.json({ status: true, cached: true, result: cached })
 
-      const results = await searchSpotify(q, 1)
-      const track = results[0]
+      let trackUrl = url
+      let trackInfo = null
 
-      const { metadata, mp3, cover } = await downloadSpotify(track.url)
+      if (!trackUrl) {
+        const results = await searchSpotify(q, 1)
+        trackInfo = results[0]
+        trackUrl = trackInfo.url
+      }
+
+      const { metadata, mp3, cover } = await downloadSpotify(trackUrl)
 
       const baseUrl = `${req.protocol}://${req.get('host')}`
 
       const [uploadAudio, uploadCover] = await Promise.all([
         axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3 }, headers: HEADERS }),
-        axios.get(`${baseUrl}/api/files`, { params: { url: cover || metadata.cover || track.image }, headers: HEADERS })
+        axios.get(`${baseUrl}/api/files`, {
+          params: { url: cover || metadata.cover || trackInfo?.thumbnail },
+          headers: HEADERS
+        })
       ])
 
       const result = {
-        title: metadata.name || track.title,
-        artist: metadata.artist || track.artist,
-        album: metadata.album || track.album,
-        duration: metadata.duration || track.duration,
-        publish: track.publish,
-        image: uploadCover.data?.data?.dl || cover || metadata.cover || track.image,
-        link: track.url,
+        title: metadata.name || trackInfo?.title || null,
+        artist: formatArtists(metadata.artist || trackInfo?.artists || trackInfo?.artist),
+        album: metadata.album || trackInfo?.album || null,
+        duration: metadata.duration || trackInfo?.duration || null,
+        publish: trackInfo?.publish || null,
+        image: uploadCover.data?.data?.dl || cover || metadata.cover || trackInfo?.thumbnail || null,
+        link: trackUrl,
         download: uploadAudio.data?.data?.dl || mp3,
         size: uploadAudio.data?.data?.size_mb || uploadAudio.data?.data?.size || null
       }
 
-      setCache(q, result)
+      setCache(cacheKey, result)
 
       res.json({ status: true, result })
 
@@ -134,6 +162,4 @@ module.exports = function (app) {
       res.status(500).json({ status: false, message: e.message })
     }
   })
-
-
 }
