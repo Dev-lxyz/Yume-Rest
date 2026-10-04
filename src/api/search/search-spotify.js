@@ -265,7 +265,7 @@ module.exports = function (app) {
 
     return {
       ...getLink(t.uri),
-      name: t.name || null,
+      name: t.title || null,
       duration_ms: t.duration?.totalMilliseconds || 0,
       duration: msToTime(t.duration?.totalMilliseconds || 0),
       explicit: t.contentRating?.label === 'EXPLICIT',
@@ -325,7 +325,7 @@ module.exports = function (app) {
 
     return {
       ...link,
-      name: detail.name || null,
+      name: detail.title || null,
       duration_ms: detail.duration?.totalMilliseconds || 0,
       duration: msToTime(detail.duration?.totalMilliseconds || 0),
       explicit: detail.contentRating?.label === 'EXPLICIT',
