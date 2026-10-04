@@ -265,43 +265,18 @@ module.exports = function (app) {
 
     return {
       ...getLink(t.uri),
-      name: t.title || null,
-      duration_ms: t.duration?.totalMilliseconds || 0,
+      title: t.name || null,
       duration: msToTime(t.duration?.totalMilliseconds || 0),
       explicit: t.contentRating?.label === 'EXPLICIT',
-
-      // 🖼️ Thumbnail / Imagen
       thumbnail: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
-      image: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
-      cover: getImages(album.coverArt)[0]?.url || getImages(detailAlbum.coverArt)[0]?.url || null,
+      playcount: playcount.toLocaleString('en-US'),
+      publish: dateInfo.formatted,
 
-      // 🔥 Popularidad (solo detail)
-      playcount,
-      playcount_formatted: playcount.toLocaleString('en-US'),
-
-      // 📅 Fecha (detail o search)
-      release_date: dateInfo.formatted,
-      release_date_raw: dateInfo.raw,
-      release_year: dateInfo.year,
-
-      playability: {
-        playable: !!(t.playability?.playable ?? detail?.playability?.playable),
-        reason: t.playability?.reason || detail?.playability?.reason || null
-      },
-
-      // 👤 Artistas (solo name + link)
       artists: [...artistMap.values()],
 
       // 💿 Álbum
-      album: {
-        ...getLink(album.uri || detailAlbum.uri),
-        name: album.name || detailAlbum.name || null,
-        type: album.type || detailAlbum.type || null,
-        release_year: dateInfo.year,
-        release_date: dateInfo.formatted,
-        release_date_raw: dateInfo.raw,
-        images: getImages(album.coverArt) || getImages(detailAlbum.coverArt)
-      }
+      album: name: album.name || detailAlbum.name || null
+      
     }
   }
 
@@ -325,38 +300,14 @@ module.exports = function (app) {
 
     return {
       ...link,
-      name: detail.title || null,
-      duration_ms: detail.duration?.totalMilliseconds || 0,
+      title: detail.name || null,
       duration: msToTime(detail.duration?.totalMilliseconds || 0),
       explicit: detail.contentRating?.label === 'EXPLICIT',
-
       thumbnail: getImages(album.coverArt)[0]?.url || null,
-      image: getImages(album.coverArt)[0]?.url || null,
-      cover: getImages(album.coverArt)[0]?.url || null,
-
-      playcount,
-      playcount_formatted: playcount.toLocaleString('en-US'),
-
-      release_date: dateInfo.formatted,
-      release_date_raw: dateInfo.raw,
-      release_year: dateInfo.year,
-
-      playability: {
-        playable: !!detail.playability?.playable,
-        reason: detail.playability?.reason || null
-      },
-
+      playcount: playcount.toLocaleString('en-US'),
+      publish: dateInfo.formatted,
       artists,
-
-      album: {
-        ...getLink(album.uri),
-        name: album.name || null,
-        type: album.type || null,
-        release_year: dateInfo.year,
-        release_date: dateInfo.formatted,
-        release_date_raw: dateInfo.raw,
-        images: getImages(album.coverArt)
-      }
+      album: album.name || null,
     }
   }
 
