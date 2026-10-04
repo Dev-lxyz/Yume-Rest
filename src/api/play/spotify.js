@@ -35,6 +35,16 @@ module.exports = function (app) {
     return data.tracks
   }
 
+  // ==================== LYRICS (mismo nexus) ====================
+  async function getLyricsByUrl(spotifyUrl) {
+    const { data } = await axios.get(`${NEXUS_BASE}/search/spotify-lyrics`, {
+      params: { url: spotifyUrl },
+      headers: HEADERS
+    })
+    if (!data.status || !data.data) throw new Error('No se pudieron obtener las letras')
+    return data.data
+  }
+
   // ==================== SERVIDOR 1: SPOTIDOWN ====================
   async function downloadSpotifyServer1(url) {
     if (!url.includes('spotify.com')) throw new Error('URL de Spotify invalida')
@@ -220,7 +230,6 @@ module.exports = function (app) {
       return { ok: res.status >= 200 && res.status < 300, status: res.status, data: res.data }
     }
 
-    // 1. INFO
     const info = await fetchJSON(`${SPOTSAVER_BASE}/api/spotify/?url=${encodeURIComponent(url)}`, {
       method: 'GET',
       headers: {
@@ -241,7 +250,6 @@ module.exports = function (app) {
     const thumbnail = track.thumbnail || null
     const duration = track.duration || 0
 
-    // 2. GET VIDEO ID
     const idRes = await fetchJSON(`${SPOTSAVER_BASE}/api/get-id/`, {
       method: 'POST',
       body: JSON.stringify({ title, artist })
@@ -250,7 +258,6 @@ module.exports = function (app) {
     if (!idRes.ok || !idRes.data?.videoId) throw new Error('Gagal mendapatkan videoId')
     const videoId = idRes.data.videoId
 
-    // 3. DOWNLOAD
     const dl = await fetchJSON(`${SPOTSAVER_BASE}/api/download/`, {
       method: 'POST',
       body: JSON.stringify({
@@ -290,10 +297,10 @@ module.exports = function (app) {
     return String(artistField)
   }
 
-  // ==================== ENDPOINT ====================
+  // ==================== ENDPOINT ÚNICO ====================
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      const { q, url } = req.query
+      const { q, url, lyrics } = req.query
 
       if (!q && !url) {
         return res.json({ status: false, message: '🍡 Falta el parametro ?q= o ?url=' })
@@ -301,7 +308,11 @@ module.exports = function (app) {
 
       const cacheKey = url || q
       const cached = getCache(cacheKey)
-      if (cached) return res.json({ status: true, cached: true, result: cached })
+
+      // Solo usar caché si no piden lyrics (o si ya las tiene guardadas)
+      if (cached && (lyrics !== 'true' || cached.lyrics)) {
+        return res.json({ status: true, cached: true, result: cached })
+      }
 
       let trackUrl = url
       let trackInfo = null
@@ -342,9 +353,14 @@ module.exports = function (app) {
         }).catch(() => ({ data: { data: {} } }))
       ])
 
+      // ============ FIX ARTISTAS ============
+      const finalArtist = (trackInfo?.artists && trackInfo.artists.length)
+        ? formatArtists(trackInfo.artists)
+        : formatArtists(metadata.artist || trackInfo?.artist || 'Desconocido')
+
       const result = {
         title: metadata.name || trackInfo?.title || null,
-        artist: formatArtists(metadata.artist || trackInfo?.artists || trackInfo?.artist),
+        artist: finalArtist,
         album: metadata.album || trackInfo?.album || null,
         duration: metadata.duration || trackInfo?.duration || null,
         publish: trackInfo?.publish || null,
@@ -353,6 +369,21 @@ module.exports = function (app) {
         download: uploadAudio.data?.data?.dl || mp3,
         size: uploadAudio.data?.data?.size_mb || uploadAudio.data?.data?.size || null,
         server: serverUsed
+      }
+
+      // ============ LYRICS (del mismo nexus, opcional) ============
+      if (lyrics === 'true') {
+        try {
+          const lyr = await getLyricsByUrl(trackUrl)
+          result.lyrics = {
+            plain: lyr.plainLyrics || null,
+            synced: lyr.syncedLyrics || null,
+            instrumental: lyr.instrumental || false,
+            hasWordSync: lyr.hasWordSync || false
+          }
+        } catch (lyErr) {
+          result.lyrics = null
+        }
       }
 
       setCache(cacheKey, result)
