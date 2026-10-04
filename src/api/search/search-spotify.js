@@ -275,7 +275,7 @@ module.exports = function (app) {
       artists: [...artistMap.values()],
 
       // 💿 Álbum
-      album: name: album.name || detailAlbum.name || null
+      album: album.name || detailAlbum.name || null
       
     }
   }
