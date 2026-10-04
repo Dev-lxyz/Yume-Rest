@@ -1,410 +1,428 @@
-/*
- * JKAnime Scraper
- * Base  : https://jkanime.net
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
+const axios = require('axios')
+const cheerio = require('cheerio')
+const { JSDOM } = require('jsdom')
 
-module.exports = function (app) {
-  const axios = require('axios')
-  const cheerio = require('cheerio')
+const BASE = 'https://jkanime.net'
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+  'Referer': `${BASE}/`,
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+}
 
-  const BASE = 'https://jkanime.net'
+// ─── Helpers ─────────────────────────────────────────────────
+function fixUrl(url) {
+  if (!url) return ''
+  if (url.startsWith('//')) return 'https:' + url
+  if (url.startsWith('/')) return BASE + url
+  return url
+}
 
-  const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'es-PE,es;q=0.9',
-    'Referer': 'https://jkanime.net/',
-    'Origin': 'https://jkanime.net'
-  }
+async function get(url) {
+  const { data } = await axios.get(url, { headers: HEADERS, timeout: 30000 })
+  return cheerio.load(data)
+}
 
-  const client = axios.create({
-    timeout: 30000,
-    headers: HEADERS,
-    validateStatus: s => s < 600,
-    transformResponse: [v => v]
+async function getHtml(url) {
+  const { data } = await axios.get(url, { headers: HEADERS, timeout: 30000 })
+  return data
+}
+
+// ─── Search ──────────────────────────────────────────────────
+async function searchAnime(query) {
+  const url = `${BASE}/buscador?q=${encodeURIComponent(query)}`
+  const $ = await get(url)
+  const result = []
+
+  // JKAnime usa .anime__item para los cards del buscador
+  $('.anime__item').each((_, el) => {
+    const a = $(el).find('a').first()
+    const link = fixUrl(a.attr('href') || '')
+    const image = fixUrl($(el).find('img').attr('src') || $(el).find('img').attr('data-src') || '')
+    const title = $(el).find('h5, h3, .title, .anime__title').text().trim() || a.attr('title') || ''
+
+    if (title && link) result.push({ title, link, image })
   })
 
-  // ============ Helpers ============
-
-  function abs(url, base = BASE) {
-    if (!url) return null
-    if (/^https?:\/\//i.test(url)) return url
-    if (url.startsWith('//')) return 'https:' + url
-    return base + (url.startsWith('/') ? url : '/' + url)
-  }
-
-  function slugFromUrl(url) {
-    if (!url) return null
-    return url.replace(BASE, '').replace(/^\/|\/$/g, '')
-  }
-
-  function parseCard($, el) {
-    const item = $(el)
-    const a = item.find('a').first()
-    const link = a.attr('href') || ''
-    const title =
-      item.find('h3').first().text().trim() ||
-      item.find('h5').first().text().trim() ||
-      item.find('.anime__item__text h5').first().text().trim() ||
-      a.attr('title') || ''
-    const img =
-      item.find('img').first().attr('src') ||
-      item.find('img').first().attr('data-src') || ''
-
-    const meta = item.find('.anime__item__text ul li').map((i, li) => $(li).text().trim()).get()
-
-    if (!link || !title) return null
-
-    return {
-      title,
-      slug: slugFromUrl(link),
-      url: abs(link),
-      image: abs(img),
-      type: meta[0] || null,
-      extra: meta.slice(1)
-    }
-  }
-
-  // ============ Scrapers ============
-
-  async function search(query, page = 1) {
-    const url = page > 1
-      ? `${BASE}/buscar/${encodeURIComponent(query)}&page=${page}`
-      : `${BASE}/buscar/${encodeURIComponent(query)}`
-
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
-
-    const results = []
-    $('.anime__item, .card').each((i, el) => {
-      const card = parseCard($, el)
-      if (card) results.push(card)
-    })
-
-    return results
-  }
-
-  async function getInfo(slugOrUrl) {
-    const url = slugOrUrl.startsWith('http') ? slugOrUrl : `${BASE}/${slugOrUrl.replace(/^\/|\/$/g, '')}/`
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
-
-    const title =
-      $('h1').first().text().trim() ||
-      $('.anime__title').first().text().trim() ||
-      $('title').text().split('|')[0].trim() || null
-
-    const image = abs(
-      $('.anime__details__pic img').first().attr('src') ||
-      $('.anime__details__pic img').first().attr('data-src') ||
-      $('.anime__item img').first().attr('src') || ''
-    )
-
-    const synopsis =
-      $('.anime__details__text p').first().text().trim() ||
-      $('.anime__details__desc').first().text().trim() || null
-
-    const rating =
-      $('.anime__details__rating, .anime__rating').first().text().trim() || null
-
-    const info = {}
-    $('.anime__details__text ul li').each((i, el) => {
-      const t = $(el).text().trim()
-      const [k, ...v] = t.split(':')
-      if (k && v.length) info[k.trim().toLowerCase()] = v.join(':').trim()
-    })
-
-    const genres = []
-    $('.anime__details__text ul li a, .anime__genres a').each((i, el) => {
-      const g = $(el).text().trim()
-      if (g) genres.push(g)
-    })
-
-    const episodes = []
-    $('#episodes a, .episodes a, .anime__episodes a, #episode-list a').each((i, el) => {
+  // Fallback si no hay .anime__item
+  if (!result.length) {
+    $('a[href*="/anime/"]').each((_, el) => {
       const href = $(el).attr('href') || ''
-      const epTitle = $(el).find('.title, span').text().trim() || $(el).text().trim()
-      const epNum = (href.match(/\/(\d+)\/?$/) || [])[1]
-
-      if (href && epNum) {
-        episodes.push({
-          number: parseInt(epNum),
-          title: epTitle || `Episodio ${epNum}`,
-          url: abs(href)
+      const title = $(el).attr('title') || $(el).text().trim()
+      // Excluir links de episodios (terminan en número)
+      if (title && !href.match(/\/\d+\/?$/)) {
+        result.push({
+          title,
+          link: fixUrl(href),
+          image: null
         })
       }
     })
+  }
 
-    // Ordenar por número
-    episodes.sort((a, b) => a.number - b.number)
+  // Deduplicar por link
+  const seen = new Set()
+  return result.filter(item => {
+    if (seen.has(item.link)) return false
+    seen.add(item.link)
+    return true
+  })
+}
 
-    return {
-      title,
-      slug: slugFromUrl(url),
+// ─── Detail ──────────────────────────────────────────────────
+async function getDetail(url) {
+  const $ = await get(url)
+
+  const title = $('h1, .anime__title, .title').first().text().trim() || 'Anime JKAnime'
+  const image = fixUrl(
+    $('.anime__image img, .poster img, .thumb img').first().attr('src') ||
+    $('meta[property="og:image"]').attr('content') || ''
+  )
+  const synopsis =
+    $('.anime__sinopsis, .sinopsis, .description').first().text().trim() ||
+    $('meta[property="og:description"]').attr('content') || ''
+
+  const genres = []
+  $('.generos a, .genres a, a[href*="/genero/"]').each((_, el) => {
+    const g = $(el).text().trim()
+    if (g && !genres.includes(g)) genres.push(g)
+  })
+
+  // Info extra (Tipo, Estado, Episodios, Año, Estudio)
+  const info = {}
+  $('li, p, .anime__info li, .info-list li').each((_, el) => {
+    const text = $(el).text().trim()
+    const match = text.match(/(Tipo|Estado|Episodios|Año|Estudio|Género|Genero)\s*:\s*(.+)/i)
+    if (match) {
+      info[match[1].toLowerCase()] = match[2].trim()
+    }
+  })
+
+  // Slug para armar links de episodios
+  const slugMatch = url.match(/\/anime\/([^\/]+)/)
+  const slug = slugMatch ? slugMatch[1] : ''
+
+  // Episodios: en JKAnime los caps aparecen como links tipo /anime/{slug}/{num}/
+  const episodes = []
+  $(`a[href*="/anime/${slug}/"]`).each((_, el) => {
+    const href = $(el).attr('href') || ''
+    const text = $(el).text().trim()
+    const match = href.match(new RegExp(`/anime/${slug}/(\\d+)/?$`))
+    if (match) {
+      episodes.push({
+        episode: parseInt(match[1], 10),
+        title: text || `Episodio ${match[1]}`,
+        link: fixUrl(href)
+      })
+    }
+  })
+
+  episodes.sort((a, b) => a.episode - b.episode)
+
+  return {
+    title,
+    image,
+    synopsis,
+    genres,
+    info,
+    slug,
+    totalEpisodes: episodes.length,
+    episodes
+  }
+}
+
+// ─── Episode (con JSDOM) ─────────────────────────────────────
+// Extrae iframes, links de descarga y también intenta ejecutar el JS inline
+// para capturar los reproductores dinámicos de JKAnime.
+async function getEpisode(url) {
+  const html = await getHtml(url)
+
+  // 1) Parseamos con cheerio para lo estático (rápido)
+  const $ = cheerio.load(html)
+  const title = $('h1, .episode-title, .title').first().text().trim() || 'Episodio JKAnime'
+
+  const servers = []
+  const downloads = []
+
+  // Iframes presentes en el HTML inicial
+  $('iframe').each((_, el) => {
+    const src = fixUrl($(el).attr('src') || $(el).attr('data-src') || '')
+    if (src) servers.push({ server: 'iframe', url: src })
+  })
+
+  // Links de descarga visibles
+  $('a.btn-download, .download-links a, a[href*=".mp4"], a[href*="download"]').each((_, el) => {
+    const href = fixUrl($(el).attr('href') || '')
+    const label = $(el).text().trim() || 'download'
+    if (href) downloads.push({ label, url: href })
+  })
+
+  // 2) Buscamos en los scripts inline: URLs de reproductores (ok.ru, streamtape, etc.)
+  const scriptContent = $('script').map((_, el) => $(el).html() || '').get().join('\n')
+
+  // Patrones comunes de reproductores embebidos
+  const embedPatterns = [
+    /https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*/gi,
+    /https?:\/\/(?:www\.)?ok\.ru\/videoembed\/[^\s"'<>]+/gi,
+    /https?:\/\/streamtape\.com\/[^\s"'<>]+/gi,
+    /https?:\/\/[^\s"'<>]*desu\.online[^\s"'<>]*/gi,
+    /https?:\/\/[^\s"'<>]*fembed[^\s"'<>]*/gi,
+    /https?:\/\/[^\s"'<>]*mp4upload[^\s"'<>]*/gi,
+    /https?:\/\/[^\s"'<>]*yourupload[^\s"'<>]*/gi,
+    /https?:\/\/[^\s"'<>]*streamsb[^\s"'<>]*/gi,
+    /https?:\/\/[^\s"'<>]*uqload[^\s"'<>]*/gi,
+  ]
+
+  for (const pat of embedPatterns) {
+    const matches = scriptContent.match(pat) || []
+    for (const m of matches) {
+      const clean = m.replace(/\\/g, '').replace(/["']$/, '')
+      if (!servers.some(s => s.url === clean)) {
+        servers.push({ server: 'embed', url: clean })
+      }
+    }
+  }
+
+  // 3) JSDOM: ejecutar scripts inline y capturar los iframes que se inyectan
+  try {
+    const dom = new JSDOM(html, {
       url,
-      image,
-      synopsis,
-      rating,
-      type: info.tipo || null,
-      status: info.estado || null,
-      genres: [...new Set(genres)],
-      totalEpisodes: episodes.length,
-      episodes
-    }
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      virtualConsole: new (require('jsdom').VirtualConsole)().sendTo(console, { omitJSDOMErrors: true }),
+    })
+
+    // Esperamos un poco a que los scripts se ejecuten
+    await new Promise(resolve => setTimeout(resolve, 1500))
+
+    const doc = dom.window.document
+
+    // Iframes que aparecieron tras ejecutar scripts
+    doc.querySelectorAll('iframe').forEach(iframe => {
+      const src = iframe.src || iframe.getAttribute('data-src') || ''
+      if (src && !servers.some(s => s.url === src)) {
+        servers.push({ server: 'iframe-js', url: src })
+      }
+    })
+
+    // Videos con <video><source>
+    doc.querySelectorAll('video, source').forEach(v => {
+      const src = v.src || v.getAttribute('src') || ''
+      if (src && !downloads.some(d => d.url === src)) {
+        downloads.push({ label: 'video-tag', url: src })
+      }
+    })
+
+    // Links de descarga inyectados
+    doc.querySelectorAll('a[href*=".mp4"], a[href*="download"], a.download').forEach(a => {
+      const href = a.href || ''
+      if (href && !downloads.some(d => d.url === href)) {
+        downloads.push({ label: a.innerText?.trim() || 'download', url: href })
+      }
+    })
+
+    dom.window.close()
+  } catch (e) {
+    // Si JSDOM falla, seguimos con lo que tengamos
   }
 
-  async function getServers(slug, episode) {
-    const url = `${BASE}/${slug.replace(/^\/|\/$/g, '')}/${episode}/`
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
+  // Deduplicar servers por URL
+  const seenS = new Set()
+  const serversUniq = servers.filter(s => {
+    if (seenS.has(s.url)) return false
+    seenS.add(s.url)
+    return true
+  })
 
-    const servers = []
+  // Deduplicar downloads por URL
+  const seenD = new Set()
+  const downloadsUniq = downloads.filter(d => {
+    if (seenD.has(d.url)) return false
+    seenD.add(d.url)
+    return true
+  })
 
-    // Descargas directas
-    $('.anime__pagination a, .anime__downloads a, #downloads a, .servers a, .box a').each((i, el) => {
-      const name = $(el).text().trim()
+  return { title, url, servers: serversUniq, downloads: downloadsUniq }
+}
+
+// ─── Últimos episodios (portada) ─────────────────────────────
+async function getLatest() {
+  const $ = await get(`${BASE}/`)
+  const result = []
+
+  // En la portada, JKAnime muestra los caps recientes en .anime__item o similar
+  $('.anime__item, .card, article, .item, .episode').each((_, el) => {
+    const a = $(el).find('a').first()
+    const link = fixUrl(a.attr('href') || '')
+    const title = $(el).find('h5, h3, .title, .anime__title').text().trim() || a.attr('title') || ''
+    const image = fixUrl($(el).find('img').attr('src') || $(el).find('img').attr('data-src') || '')
+    const episode = $(el).find('.episode, .cap, .badge').text().trim() || ''
+
+    if (title && link) result.push({ title, episode, link, image })
+  })
+
+  // Fallback: buscar links de episodios directamente
+  if (!result.length) {
+    $('a[href*="/anime/"]').each((_, el) => {
       const href = $(el).attr('href') || ''
-      if (href && name && !href.startsWith('#')) {
-        servers.push({
-          server: name,
-          url: abs(href)
+      const title = $(el).text().trim()
+      if (title && href.match(/\/anime\/[^/]+\/\d+\/?$/)) {
+        result.push({
+          title,
+          episode: href.match(/\/(\d+)\/?$/)?.[1] || '',
+          link: fixUrl(href),
+          image: null
         })
       }
     })
+  }
 
-    // Iframe del reproductor
-    let videoIframe = null
-    $('iframe').each((i, el) => {
-      const src = $(el).attr('src') || ''
-      if (src.includes('/jkplayer/') || src.includes('player')) {
-        videoIframe = abs(src)
-      }
-    })
+  // Deduplicar
+  const seen = new Set()
+  return result.filter(item => {
+    if (seen.has(item.link)) return false
+    seen.add(item.link)
+    return true
+  })
+}
 
-    return {
-      title: $('h1').first().text().trim() || null,
-      episode: parseInt(episode),
-      videoIframe,
-      servers,
-      sourceUrl: url
+// ─── Directorio ──────────────────────────────────────────────
+async function getDirectory(page = 1) {
+  const url = page > 1 ? `${BASE}/directorio?p=${page}` : `${BASE}/directorio`
+  const $ = await get(url)
+  const result = []
+
+  $('.anime__item, .card, .item, article').each((_, el) => {
+    const a = $(el).find('a').first()
+    const link = fixUrl(a.attr('href') || '')
+    const title = $(el).find('h5, h3, .title').text().trim() || a.attr('title') || ''
+    const image = fixUrl($(el).find('img').attr('src') || $(el).find('img').attr('data-src') || '')
+    const type = $(el).find('.type, .badge').text().trim() || ''
+
+    if (title && link) result.push({ title, type, link, image })
+  })
+
+  return result
+}
+
+// ─── Búsqueda por género ─────────────────────────────────────
+async function getByGenre(genre, page = 1) {
+  const url = page > 1
+    ? `${BASE}/genero/${encodeURIComponent(genre)}?p=${page}`
+    : `${BASE}/genero/${encodeURIComponent(genre)}`
+  const $ = await get(url)
+  const result = []
+
+  $('.anime__item, .card, .item, article').each((_, el) => {
+    const a = $(el).find('a').first()
+    const link = fixUrl(a.attr('href') || '')
+    const title = $(el).find('h5, h3, .title').text().trim() || a.attr('title') || ''
+    const image = fixUrl($(el).find('img').attr('src') || $(el).find('img').attr('data-src') || '')
+    const type = $(el).find('.type, .badge').text().trim() || ''
+
+    if (title && link) result.push({ title, type, link, image })
+  })
+
+  return result
+}
+
+// ─── Lista de géneros ────────────────────────────────────────
+async function getGenres() {
+  const $ = await get(`${BASE}/`)
+  const genres = []
+
+  $('a[href*="/genero/"]').each((_, el) => {
+    const href = $(el).attr('href') || ''
+    const name = $(el).text().trim()
+    const slug = href.match(/\/genero\/([^\/\?#]+)/)?.[1]
+    if (name && slug && !genres.some(g => g.slug === slug)) {
+      genres.push({ name, slug, url: fixUrl(href) })
     }
-  }
+  })
 
-  async function getLatest(page = 1) {
-    const url = page > 1 ? `${BASE}/?p=${page}` : BASE
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
+  return genres
+}
 
-    const results = []
-    $('.anime__item, .card').each((i, el) => {
-      const card = parseCard($, el)
-      if (card) results.push(card)
-    })
+// ─── Endpoints ───────────────────────────────────────────────
+module.exports = function (app) {
 
-    return results
-  }
-
-  async function getOngoing() {
-    const url = `${BASE}/ongoing/`
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
-
-    const results = []
-    $('.anime__item, .card').each((i, el) => {
-      const card = parseCard($, el)
-      if (card) results.push(card)
-    })
-
-    return results
-  }
-
-  async function getByGenre(genre, page = 1) {
-    const url = page > 1
-      ? `${BASE}/genero/${encodeURIComponent(genre)}/${page}/`
-      : `${BASE}/genero/${encodeURIComponent(genre)}/`
-
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
-
-    const results = []
-    $('.anime__item, .card').each((i, el) => {
-      const card = parseCard($, el)
-      if (card) results.push(card)
-    })
-
-    return results
-  }
-
-  async function getByLetter(letter, page = 1) {
-    const url = page > 1
-      ? `${BASE}/letra/${encodeURIComponent(letter)}/${page}/`
-      : `${BASE}/letra/${encodeURIComponent(letter)}/`
-
-    const res = await client.get(url)
-    const html = typeof res.data === 'string' ? res.data : String(res.data)
-    const $ = cheerio.load(html)
-
-    const results = []
-    $('.anime__item, .card').each((i, el) => {
-      const card = parseCard($, el)
-      if (card) results.push(card)
-    })
-
-    return results
-  }
-
-  // ============================
-  //  RUTAS
-  // ============================
-
-  // --- SEARCH ---
+  // 🔍 SEARCH
   app.get('/anime/search/jkanime', async (req, res) => {
     try {
-      const { q, page = 1 } = req.query
-      if (!q) return res.json({ status: false, message: '❀ Falta ?q=' })
-
-      const started = Date.now()
-      const results = await search(q, parseInt(page))
-
-      res.json({
-        status: true,
-        query: q,
-        page: parseInt(page),
-        total: results.length,
-        data: results,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const { q } = req.query
+      if (!q) return res.status(400).json({ status: false, message: 'Falta ?q=' })
+      const result = await searchAnime(q)
+      return res.json({ status: true, total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
-  // --- DETAIL ---
+  // 📖 DETAIL
   app.get('/anime/detail/jkanime', async (req, res) => {
     try {
-      const { slug, url } = req.query
-      const input = slug || url
-      if (!input) return res.json({ status: false, message: '❀ Falta ?slug= o ?url=' })
-
-      const started = Date.now()
-      const info = await getInfo(input)
-
-      res.json({
-        status: true,
-        data: info,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const result = await getDetail(url)
+      return res.json({ status: true, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
-  // --- DOWNLOAD / SERVERS ---
-  app.get('/anime/download/jkanime', async (req, res) => {
+  // 🎬 EPISODE (con JSDOM)
+  app.get('/anime/episode/jkanime', async (req, res) => {
     try {
-      const { slug, episode } = req.query
-      if (!slug || !episode) return res.json({ status: false, message: '❀ Faltan ?slug= y ?episode=' })
-
-      const started = Date.now()
-      const data = await getServers(slug, episode)
-
-      res.json({
-        status: true,
-        data,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const result = await getEpisode(url)
+      return res.json({ status: true, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
-  // --- LATEST (últimos añadidos) ---
+  // 🆕 ÚLTIMOS EPISODIOS
   app.get('/anime/latest/jkanime', async (req, res) => {
     try {
-      const { page = 1 } = req.query
-      const started = Date.now()
-      const results = await getLatest(parseInt(page))
-
-      res.json({
-        status: true,
-        page: parseInt(page),
-        total: results.length,
-        data: results,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const result = await getLatest()
+      return res.json({ status: true, total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
-  // --- ONGOING (en emisión) ---
-  app.get('/anime/ongoing/jkanime', async (req, res) => {
+  // 📋 DIRECTORIO
+  app.get('/anime/directory/jkanime', async (req, res) => {
     try {
-      const started = Date.now()
-      const results = await getOngoing()
-
-      res.json({
-        status: true,
-        total: results.length,
-        data: results,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const { page = '1' } = req.query
+      const result = await getDirectory(parseInt(page))
+      return res.json({ status: true, page: parseInt(page), total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
-  // --- BY GENRE ---
+  // 🏷️ LISTA DE GÉNEROS
+  app.get('/anime/genres/jkanime', async (req, res) => {
+    try {
+      const result = await getGenres()
+      return res.json({ status: true, total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
+    }
+  })
+
+  // 🎯 ANIMES POR GÉNERO
   app.get('/anime/genre/jkanime', async (req, res) => {
     try {
-      const { genre, page = 1 } = req.query
-      if (!genre) return res.json({ status: false, message: '❀ Falta ?genre=' })
-
-      const started = Date.now()
-      const results = await getByGenre(genre, parseInt(page))
-
-      res.json({
-        status: true,
-        genre,
-        page: parseInt(page),
-        total: results.length,
-        data: results,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
-    }
-  })
-
-  // --- BY LETTER ---
-  app.get('/anime/letter/jkanime', async (req, res) => {
-    try {
-      const { letter, page = 1 } = req.query
-      if (!letter) return res.json({ status: false, message: '❀ Falta ?letter=' })
-
-      const started = Date.now()
-      const results = await getByLetter(letter, parseInt(page))
-
-      res.json({
-        status: true,
-        letter,
-        page: parseInt(page),
-        total: results.length,
-        data: results,
-        time_ms: Date.now() - started
-      })
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const { genre, page = '1' } = req.query
+      if (!genre) return res.status(400).json({ status: false, message: 'Falta ?genre=' })
+      const result = await getByGenre(genre, parseInt(page))
+      return res.json({ status: true, genre, page: parseInt(page), total: result.length, result })
+    } catch (e) {
+      return res.status(500).json({ status: false, message: e.message })
     }
   })
 
