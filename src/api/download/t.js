@@ -1,9 +1,7 @@
-/**
- * y2mate
- * Creator: IzzXd
- * Base: https://y2mate.in.net
- * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
- * Note: req scrape bawa url
+/*
+ * Mever Multi-Platform Downloader
+ * Base  : https://mever.zeabur.app/api
+ * Route : GET /download/mever
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
@@ -13,24 +11,34 @@
 module.exports = function (app) {
   const axios = require('axios')
 
-  const CNV = 'https://cnv.cx/v2'
-  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
-  const FRAME = 'https://frame.y2meta-uk.com'
-
-  const WM = {
-    Creator: 'IzzXd',
-    Saluran: 'https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K'
+  const BASE = 'https://mever.zeabur.app/api/'
+  const HEADERS = {
+    'X-Package-Name': 'com.dapascript.mever',
+    'User-Agent': 'okhttp/4.11.0'
   }
 
-  const http = axios.create({
-    timeout: 30000,
+  const MAP = {
+    tiktok: 'tiktok',
+    youtube: 'youtube',
+    facebook: 'fb',
+    instagram: 'ig',
+    pinterest: 'pin-v2',
+    twitter: 'twitter',
+    threads: 'threads',
+    soundcloud: 'soundcloud',
+    spotify: 'spotify',
+    pixiv: 'pixiv',
+    terabox: 'terabox',
+    videy: 'videy',
+    applemusic: 'applemusic',
+    douyin: 'douyin'
+  }
+
+  const client = axios.create({
+    timeout: 45000,
     validateStatus: s => s < 600,
     transformResponse: [v => v],
-    headers: {
-      'User-Agent': UA,
-      'Referer': FRAME + '/',
-      'Origin': FRAME
-    }
+    headers: HEADERS
   })
 
   function safeJson(d) {
@@ -40,135 +48,125 @@ module.exports = function (app) {
     return d
   }
 
-  function extractVideoId(url) {
-    const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/)
-    return m ? m[1] : null
+  function detectMode(url) {
+    const u = String(url).toLowerCase()
+    if (u.includes('tiktok.com')) return 'tiktok'
+    if (u.includes('douyin.com')) return 'douyin'
+    if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube'
+    if (u.includes('facebook.com') || u.includes('fb.watch')) return 'facebook'
+    if (u.includes('instagram.com')) return 'instagram'
+    if (u.includes('pinterest.com') || u.includes('pin.it')) return 'pinterest'
+    if (u.includes('twitter.com') || u.includes('x.com')) return 'twitter'
+    if (u.includes('threads.net')) return 'threads'
+    if (u.includes('soundcloud.com')) return 'soundcloud'
+    if (u.includes('open.spotify.com')) return 'spotify'
+    if (u.includes('pixiv.net')) return 'pixiv'
+    if (u.includes('terabox.com')) return 'terabox'
+    if (u.includes('videy.co')) return 'videy'
+    if (u.includes('music.apple.com')) return 'applemusic'
+    return null
   }
 
-  async function getKey(videoId) {
-    const res = await http.get(`${CNV}/sanity/key?id=${videoId}`)
+  function extractMediaUrl(data) {
+    const candidates = [
+      data?.url,
+      data?.download_url,
+      data?.downloadUrl,
+      data?.video_url,
+      data?.videoUrl,
+      data?.audio_url,
+      data?.audioUrl,
+      data?.medias?.[0]?.url,
+      data?.result?.[0]?.url,
+      data?.data?.[0]?.url,
+      data?.urls?.[0],
+      ...(Array.isArray(data?.medias) ? data.medias.map(x => x?.url) : []),
+      ...(Array.isArray(data?.results) ? data.results.map(x => x?.url) : [])
+    ]
+    return candidates.find(u => typeof u === 'string' && u.startsWith('http')) || null
+  }
+
+  function extractTitle(data) {
+    return data?.title || data?.caption || data?.description || data?.name || 'Media'
+  }
+
+  async function run(mode, url, quality = '720p', type = 'video') {
+    if (!MAP[mode]) throw new Error(`Modo no soportado: ${mode}`)
+
+    const res = await client.get(`${BASE}${MAP[mode]}`, {
+      params: { url, quality, type }
+    })
+
     const json = safeJson(res.data)
-    if (!json?.key) throw new Error('No se pudo obtener key')
-    return json.key
-  }
+    if (!json) throw new Error('Respuesta no JSON')
+    if (json.error) throw new Error(json.message || json.error)
 
-  async function convert(key, videoId, format, videoQuality, audioBitrate) {
-    const res = await http.post(
-      `${CNV}/converter`,
-      new URLSearchParams({
-        link: `https://youtu.be/${videoId}`,
-        format,
-        audioBitrate: String(audioBitrate),
-        videoQuality: String(videoQuality),
-        filenameStyle: 'pretty',
-        vCodec: 'h264'
-      }).toString(),
-      {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'accept': '*/*',
-          'key': key
-        }
-      }
-    )
-    const json = safeJson(res.data)
-    return {
-      url: json?.url || null,
-      filename: json?.filename || null,
-      status: json?.status || null
-    }
-  }
-
-  async function getTitle(videoId) {
-    try {
-      const res = await axios.get(
-        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
-        { timeout: 10000 }
-      )
-      return res.data?.title || 'Unknown'
-    } catch {
-      return 'Unknown'
-    }
+    return json?.data || json
   }
 
   // ============================
-  //  GET /download/y2mate3
+  //  GET /download/mever
   // ============================
-  app.get('/download/y2mate3', async (req, res) => {
+  app.get('/t', async (req, res) => {
     try {
-      const { url, type } = req.query
+      const { url, quality = '720p', type = 'video' } = req.query
 
       if (!url) {
         return res.json({
-          ...WM,
           status: false,
           message: '❀ Falta parametro ?url='
         })
       }
 
-      const videoId = extractVideoId(url)
-      if (!videoId) {
+      if (!/^https?:\/\//i.test(url)) {
         return res.json({
-          ...WM,
           status: false,
-          message: 'Video ID tidak válido'
+          message: '❀ URL inválida'
+        })
+      }
+
+      const mode = detectMode(url)
+      if (!mode) {
+        return res.json({
+          status: false,
+          message: '❀ Plataforma no soportada',
+          supported: Object.keys(MAP)
         })
       }
 
       const started = Date.now()
+      const data = await run(mode, url, quality, type)
 
-      // Obtener título y key en paralelo
-      const [title, key] = await Promise.all([getTitle(videoId), getKey(videoId)])
+      const mediaUrl = extractMediaUrl(data)
+      const title = extractTitle(data)
 
-      const mp4Qualities = [1080, 720, 360, 240, 144]
-      const mp3Qualities = [320, 256, 128]
-
-      let mp4Results = []
-      let mp3Results = []
-
-      // Filtro opcional por type
-      const wantMp4 = !type || type === 'mp4' || type === 'all'
-      const wantMp3 = !type || type === 'mp3' || type === 'all'
-
-      if (wantMp4) {
-        mp4Results = await Promise.all(
-          mp4Qualities.map(async (q) => {
-            try {
-              const { url, filename, status } = await convert(key, videoId, 'mp4', q, 128)
-              return { quality: `${q}p`, format: 'mp4', url, filename, status }
-            } catch (e) {
-              return { quality: `${q}p`, format: 'mp4', url: null, filename: null, error: e.message }
-            }
-          })
-        )
+      if (!mediaUrl) {
+        return res.json({
+          status: false,
+          message: '❀ No se encontró link de descarga en la respuesta',
+          platform: mode,
+          raw: data
+        })
       }
 
-      if (wantMp3) {
-        mp3Results = await Promise.all(
-          mp3Qualities.map(async (q) => {
-            try {
-              const { url, filename, status } = await convert(key, videoId, 'mp3', 720, q)
-              return { quality: `${q}kbps`, format: 'mp3', url, filename, status }
-            } catch (e) {
-              return { quality: `${q}kbps`, format: 'mp3', url: null, filename: null, error: e.message }
-            }
-          })
-        )
-      }
+      const isAudio = ['soundcloud', 'spotify', 'applemusic'].includes(mode)
+        || /\.(mp3|m4a)(\?|$)/i.test(mediaUrl)
 
       res.json({
-        ...WM,
         status: true,
-        videoId,
-        title,
-        mp4: mp4Results,
-        mp3: mp3Results,
+        data: {
+          platform: mode,
+          title,
+          type: isAudio ? 'audio' : 'video',
+          quality,
+          url: mediaUrl,
+          raw: data
+        },
         time_ms: Date.now() - started
       })
 
     } catch (err) {
       res.json({
-        ...WM,
         status: false,
         message: err.message
       })
