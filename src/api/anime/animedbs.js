@@ -102,7 +102,7 @@ async function searchAnimeDBS(query) {
   return resultados.slice(0, MAX_RESULTS)
 }
 
-// ─── Detail: lista de episodios de una serie ───
+// ─── Detail: lista de episodios + INFO EXTRA (SINÓPSIS, FECHAS, RANKING) ───
 function getAnchorKeyword(title, slug) {
   const slugWords = slug.split('-').filter(w => w.length >= 4)
   if (slugWords.length > 0) return slugWords[0]
@@ -111,6 +111,7 @@ function getAnchorKeyword(title, slug) {
   return titleWords[0] || normalize(title)
 }
 
+// NUEVA FUNCIÓN: Extrae la información extra de la página de detalle
 async function getDetail(url) {
   const $ = await get(url)
 
@@ -119,6 +120,60 @@ async function getDetail(url) {
   const slug = slugMatch ? slugMatch[1] : normalize(title).replace(/\s+/g, '-')
   const anchorKeyword = getAnchorKeyword(title, slug)
 
+  // --- Extraer Información Adicional ---
+  const info = {}
+
+  // 1. Imagen de Portada (Poster)
+  const posterImg = $('meta[property="og:image"]').attr('content')
+  if (posterImg) info.poster = posterImg
+
+  // 2. Sinópsis (generalmente en un párrafo con clase específica o el primer párrafo largo)
+  // Buscamos un párrafo que sea suficientemente largo o que esté en una sección de descripción
+  $('p').each((_, el) => {
+    const text = $(el).text().trim()
+    // Si el párrafo es largo y no contiene links de descarga, probablemente es la sinopsis
+    if (text.length > 100 && !$(el).find('a[href*="mediafire"]').length && !$(el).find('a[href*="mega"]').length) {
+        if (!info.synopsis) { // Tomar el primero que encontremos
+            info.synopsis = text
+        }
+    }
+  })
+  
+  // 3. Título Alternativo / Japonés (A veces está en un h2 o h3 después del h1)
+  const altTitle = $('h2, h3').filter((_, el) => {
+      const t = $(el).text().trim()
+      return t.toLowerCase().includes('japonés') || t.toLowerCase().includes('romaji')
+  }).first().text().trim()
+  if (altTitle) info.alternativeTitle = altTitle
+
+  // 4. Fechas, Ranking, etc. (Buscando en el texto de la página)
+  // Esta parte es un poco más frágil porque depende de cómo el sitio muestre la info.
+  // Buscamos términos clave en todo el texto del body.
+  const bodyText = $('body').text()
+  
+  // Extraer "Día de estreno" o "Fecha de estreno"
+  const estrenoMatch = bodyText.match(/(?:estreno|inicio|comenzó)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i) 
+  if (estrenoMatch) info.premiereDate = estrenoMatch[1]
+
+  // Extraer "Finalizó" o "Fin"
+  const finalMatch = bodyText.match(/(?:finalizó|terminó|fin)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i)
+  if (finalMatch) info.endDate = finalMatch[1]
+
+  // Extraer Ranking (ej: "Ranking: #123")
+  const rankMatch = bodyText.match(/Ranking\s*:?\s*#?(\d+)/i)
+  if (rankMatch) info.ranking = parseInt(rankMatch[1], 10)
+
+  // Extraer Tipo (TV, OVA, Película) - a menudo está cerca del título o en una lista
+  const typeMatch = bodyText.match(/Tipo\s*:?\s*(TV|OVA|ONA|Película|Especial)/i)
+  if (typeMatch) info.type = typeMatch[1]
+
+  // Extraer Estado (En emisión, Finalizado)
+  const statusMatch = bodyText.match(/Estado\s*:?\s*(En emisión|Finalizado|Próximamente)/i)
+  if (statusMatch) info.status = statusMatch[1]
+
+  // --- Fin de Extracción de Info Extra ---
+
+  // Lógica existente para Episodios
   const episodios = []
   $('a').each((_, el) => {
     const href = $(el).attr('href')
@@ -132,7 +187,13 @@ async function getDetail(url) {
       !href.includes('/anime/') &&
       normalize(href).includes(anchorKeyword)
     ) {
-      episodios.push({ numero: parseInt(match[1], 10), url: href })
+      // Extraer también la imagen del episodio si está disponible (a menudo en un lazy-load data-src)
+      const epImg = $(el).find('img').attr('data-src') || $(el).find('img').attr('src') || null
+      episodios.push({ 
+        numero: parseInt(match[1], 10), 
+        url: href,
+        imagen: epImg // Añadimos la imagen del episodio
+      })
     }
   })
 
@@ -141,7 +202,14 @@ async function getDetail(url) {
 
   if (!unicos.length) throw new Error(`No se encontraron episodios listados para "${title}"`)
 
-  return { title, url, totalEpisodes: unicos.length, episodes: unicos }
+  // Devolvemos todo junto
+  return { 
+    title, 
+    url, 
+    info, // Añadimos el objeto con la info extra
+    totalEpisodes: unicos.length, 
+    episodes: unicos 
+  }
 }
 
 // ─── Links de descarga (todos los hosts encontrados, sin resolver ninguno) ───
@@ -166,7 +234,7 @@ async function getEpisodeLinks(url) {
   return { title, url, hosts: foundLinks }
 }
 
-// ─── Ultimos episodios del dia ───
+// ─── Ultimos episodios del dia (CON IMÁGENES) ───
 async function getLatest() {
   const $ = await get(`${BASE}/`)
   const episodios = []
@@ -177,11 +245,16 @@ async function getLatest() {
     const match = texto.match(/Episodio\s*(\d+)/i)
 
     if (href && href.includes('animedbs.online') && !href.includes('/anime/')) {
-      const titleGuess = $(el).closest('article, .item, li, div').find('h2, h3, .title').first().text().trim()
+      // Buscamos el contenedor padre para encontrar la imagen y el título de la serie
+      const $parent = $(el).closest('article, .item, li, div')
+      const titleGuess = $parent.find('h2, h3, .title').first().text().trim()
+      const image = $parent.find('img').attr('data-src') || $parent.find('img').attr('src') || null
+      
       episodios.push({
         titulo: titleGuess || null,
         episodio: match ? parseInt(match[1], 10) : null,
-        url: href
+        url: href,
+        imagen: image // Añadimos la imagen al resultado
       })
     }
   })
