@@ -1037,9 +1037,9 @@
           }
         },
         {
-          "name": "𝗚𝗲𝗻𝗶𝘂𝘀 𝗟𝗶𝗿𝗶𝗸",
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗚𝗲𝗻𝗶𝘂𝘀",
           "desc": "search from genius.",
-          "path": "/search/genius-lirik",
+          "path": "/search/genius",
           "method": "GET",
           "status": true,
           "params": {
