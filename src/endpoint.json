@@ -2129,6 +2129,37 @@
       "status": true,
       "items": [
         {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼",
+          "desc": "Download from aio",
+          "path": "/download/aio",
+          "method": "GET",
+          "params": {
+            "url": "ᥙrᥣ",
+            "format": "Enter format..."
+          }
+        },
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼 V2",
+          "desc": "Download from aio platforms: Tiktok, Douyin, Capcut, Threads, Instagram, Facebook, Espn, Pinterest, imdb, imgur, ifunny, Izlesene, Reddit, Youtube, Twitter, Vimeo, Snapchat, Bilibili, Dailymotion, Sharechat, Likee, Linkedin, Tumblr, Hipi, Telegram, Getstickerpack, Bitchute, Febspot, 9GAG, ok.ru, Rumble, Streamable, Ted, SohuTv, Xvideos, Xnxx, Xiaohongshu, Ixigua, Weibo, Miaopai, Meipai, Xiaoying, National Video, Yingke, Sina, Vk-vkvideo, Soundcloud, Mixcloud, Spotify, Zingmp3, Bandcamp.",
+          "path": "/download/aio/v2",
+          "method": "GET",
+          "params": {
+            "url": "ᥙrᥣ"
+          }
+        },
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼 V3",
+          "desc": "Download from all downloder",
+          "path": "/download/aio",
+          "method": "GET",
+          "params": {
+            "url": "Enter url :",
+            "quality": "Enter quality :",
+            "type": "Enter type : audio o video"
+            
+          }
+        },
+        {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗠𝗣4 𝗨𝗽𝗹𝗼𝗮𝗱",
           "desc": "Downloader from mp4upload.",
           "path": "/download/mp4upload",
@@ -2647,25 +2678,6 @@
           "params": {
             "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ",
             "quality": "Enter quality: 144p, 240p, 360p, 480p, 720p, 1080p"
-          }
-        },
-        {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼",
-          "desc": "Download from aio",
-          "path": "/download/aio",
-          "method": "GET",
-          "params": {
-            "url": "ᥙrᥣ",
-            "format": "Enter format..."
-          }
-        },
-        {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼 V2",
-          "desc": "Download from aio platforms: Tiktok, Douyin, Capcut, Threads, Instagram, Facebook, Espn, Pinterest, imdb, imgur, ifunny, Izlesene, Reddit, Youtube, Twitter, Vimeo, Snapchat, Bilibili, Dailymotion, Sharechat, Likee, Linkedin, Tumblr, Hipi, Telegram, Getstickerpack, Bitchute, Febspot, 9GAG, ok.ru, Rumble, Streamable, Ted, SohuTv, Xvideos, Xnxx, Xiaohongshu, Ixigua, Weibo, Miaopai, Meipai, Xiaoying, National Video, Yingke, Sina, Vk-vkvideo, Soundcloud, Mixcloud, Spotify, Zingmp3, Bandcamp.",
-          "path": "/download/aio/v2",
-          "method": "GET",
-          "params": {
-            "url": "ᥙrᥣ"
           }
         },
         {

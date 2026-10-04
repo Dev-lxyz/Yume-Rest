@@ -107,7 +107,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/mever
   // ============================
-  app.get('/t', async (req, res) => {
+  app.get('/download/aio/v3', async (req, res) => {
     try {
       const { url, quality = '720p', type = 'video' } = req.query
 
