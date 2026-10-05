@@ -18,7 +18,7 @@ module.exports = function (app) {
     return d
   }
 
-  // ─── Múltiples patrones para video (Pinterest cambia seguido) ───
+  // ─── Múltiples patrones para video ───
   function extractVideo(html) {
     const patterns = [
       /"contentUrl"\s*:\s*"(https:\/\/v1\.pinimg\.com\/videos\/[^"]+\.mp4)"/,
@@ -56,12 +56,34 @@ module.exports = function (app) {
     const patterns = [
       /<meta\s+property="og:title"\s+content="([^"]+)"/i,
       /<meta\s+name="twitter:title"\s+content="([^"]+)"/i,
-      /"name"\s*:\s*"([^"]+)"/,
+      /"title"\s*:\s*"((?:[^"\\]|\\.)+)"/,
+      /"name"\s*:\s*"((?:[^"\\]|\\.)+)"/,
       /<title>([^<]+)<\/title>/i
     ]
     for (const re of patterns) {
       const m = html.match(re)
-      if (m) return decodeHtml(m[1])
+      if (m) {
+        const t = decodeHtml(m[1])
+        if (t && t !== 'Pinterest' && t !== '-') return t
+      }
+    }
+    return null
+  }
+
+  function extractDescription(html) {
+    const patterns = [
+      /<meta\s+property="og:description"\s+content="([^"]+)"/i,
+      /<meta\s+name="twitter:description"\s+content="([^"]+)"/i,
+      /<meta\s+name="description"\s+content="([^"]+)"/i,
+      /"description"\s*:\s*"((?:[^"\\]|\\.)+)"/,
+      /"closeupUnifiedDescription"\s*:\s*"((?:[^"\\]|\\.)+)"/
+    ]
+    for (const re of patterns) {
+      const m = html.match(re)
+      if (m) {
+        const d = decodeHtml(m[1])
+        if (d && d.length > 0) return d
+      }
     }
     return null
   }
@@ -91,6 +113,75 @@ module.exports = function (app) {
     return null
   }
 
+  // ─── Likes, comentarios, fecha ───
+  function extractLikes(html) {
+    const patterns = [
+      /"aggregatedPinData"\s*:\s*\{[^}]*?"likeCount"\s*:\s*(\d+)/,
+      /"likeCount"\s*:\s*(\d+)/,
+      /"reactionCount"\s*:\s*(\d+)/,
+      /"favoriteCount"\s*:\s*(\d+)/,
+      /(\d+)\s*(?:likes?|me gusta)/i
+    ]
+    for (const re of patterns) {
+      const m = html.match(re)
+      if (m) return parseInt(m[1], 10)
+    }
+    return 0
+  }
+
+  function extractComments(html) {
+    const patterns = [
+      /"aggregatedPinData"\s*:\s*\{[^}]*?"commentCount"\s*:\s*(\d+)/,
+      /"commentCount"\s*:\s*(\d+)/,
+      /"commentsCount"\s*:\s*(\d+)/,
+      /(\d+)\s*(?:comments?|comentarios)/i
+    ]
+    for (const re of patterns) {
+      const m = html.match(re)
+      if (m) return parseInt(m[1], 10)
+    }
+    return 0
+  }
+
+  function extractDate(html) {
+    const patterns = [
+      /"created_at"\s*:\s*"([^"]+)"/,
+      /"createdAt"\s*:\s*"([^"]+)"/,
+      /"date"\s*:\s*"([^"]+)"/,
+      /"publishDate"\s*:\s*"([^"]+)"/,
+      /<meta\s+property="article:published_time"\s+content="([^"]+)"/i,
+      /"created_at"\s*:\s*(\d+)/
+    ]
+    for (const re of patterns) {
+      const m = html.match(re)
+      if (m) return m[1]
+    }
+    return null
+  }
+
+  function formatDate(raw) {
+    if (!raw) return '-'
+    let d
+    // Si es timestamp numérico
+    if (/^\d+$/.test(raw)) {
+      d = new Date(parseInt(raw, 10) * (raw.length <= 10 ? 1000 : 1))
+    } else {
+      d = new Date(raw)
+    }
+    if (isNaN(d.getTime())) return raw
+
+    const pad = n => String(n).padStart(2, '0')
+    const month = pad(d.getMonth() + 1)
+    const day = pad(d.getDate())
+    const year = d.getFullYear()
+    let hours = d.getHours()
+    const minutes = pad(d.getMinutes())
+    const ampm = hours >= 12 ? 'PM' : 'AM'
+    hours = hours % 12
+    if (hours === 0) hours = 12
+    return `${month}-${day}-${year} ${hours}:${minutes} ${ampm}`
+  }
+
   function decodeHtml(s) {
     return String(s || '')
       .replace(/&quot;/g, '"')
@@ -101,12 +192,13 @@ module.exports = function (app) {
       .replace(/&gt;/g, '>')
       .replace(/\\u002F/g, '/')
       .replace(/\\\//g, '/')
+      .replace(/\\n/g, '\n')
+      .replace(/\\"/g, '"')
       .trim()
   }
 
   // ─── Resolver pin.it y obtener HTML ───
   async function fetchPinterest(url) {
-    // Intento 1: mobile UA
     let res = await client.get(url, {
       headers: {
         'User-Agent': UA_MOBILE,
@@ -117,7 +209,6 @@ module.exports = function (app) {
 
     let html = typeof res.data === 'string' ? res.data : String(res.data)
 
-    // Si no encontramos nada, reintenta con desktop UA
     if (!extractVideo(html) && !extractImage(html)) {
       res = await client.get(url, {
         headers: {
@@ -147,12 +238,17 @@ module.exports = function (app) {
     }
 
     const author = extractAuthor(html)
+    const rawDate = extractDate(html)
 
     return {
       type: video ? 'video' : 'image',
       title: extractTitle(html) || '-',
+      description: extractDescription(html) || '-',
       author: author.name || '-',
       username: author.username || '-',
+      likes: extractLikes(html),
+      comments: extractComments(html),
+      date: formatDate(rawDate),
       media: video || image,
       thumbnail: extractThumbnail(html) || image || null,
       pinterest_url: finalUrl

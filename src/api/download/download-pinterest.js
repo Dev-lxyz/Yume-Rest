@@ -18,7 +18,7 @@ module.exports = function (app) {
     return d
   }
 
-  // ─── Múltiples patrones para video ───
+  // ─── Video ───
   function extractVideo(html) {
     const patterns = [
       /"contentUrl"\s*:\s*"(https:\/\/v1\.pinimg\.com\/videos\/[^"]+\.mp4)"/,
@@ -34,7 +34,7 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Múltiples patrones para imagen ───
+  // ─── Imagen ───
   function extractImage(html) {
     const patterns = [
       /"imageSpec_736x"\s*:\s*\{\s*"url"\s*:\s*"(https:\/\/i\.pinimg\.com\/736x\/[^"]+)"/,
@@ -56,6 +56,7 @@ module.exports = function (app) {
     const patterns = [
       /<meta\s+property="og:title"\s+content="([^"]+)"/i,
       /<meta\s+name="twitter:title"\s+content="([^"]+)"/i,
+      /"grid_title"\s*:\s*"((?:[^"\\]|\\.)+)"/,
       /"title"\s*:\s*"((?:[^"\\]|\\.)+)"/,
       /"name"\s*:\s*"((?:[^"\\]|\\.)+)"/,
       /<title>([^<]+)<\/title>/i
@@ -75,8 +76,9 @@ module.exports = function (app) {
       /<meta\s+property="og:description"\s+content="([^"]+)"/i,
       /<meta\s+name="twitter:description"\s+content="([^"]+)"/i,
       /<meta\s+name="description"\s+content="([^"]+)"/i,
+      /"closeupUnifiedDescription"\s*:\s*"((?:[^"\\]|\\.)+)"/,
       /"description"\s*:\s*"((?:[^"\\]|\\.)+)"/,
-      /"closeupUnifiedDescription"\s*:\s*"((?:[^"\\]|\\.)+)"/
+      /"pinDescription"\s*:\s*"((?:[^"\\]|\\.)+)"/
     ]
     for (const re of patterns) {
       const m = html.match(re)
@@ -88,17 +90,68 @@ module.exports = function (app) {
     return null
   }
 
+  // ─── Author: nombre, username, avatar, seguidores, siguiendo, pins ───
   function extractAuthor(html) {
-    const patterns = [
-      /"fullName"\s*:\s*"([^"]+)"[^}]*?"username"\s*:\s*"([^"]+)"/,
-      /"username"\s*:\s*"([^"]+)"/,
-      /<meta\s+property="og:site_name"\s+content="([^"]+)"/i
-    ]
-    for (const re of patterns) {
-      const m = html.match(re)
-      if (m) return { name: decodeHtml(m[1]), username: m[2] ? decodeHtml(m[2]) : null }
+    const out = {
+      name: null,
+      username: null,
+      avatar: null,
+      followers: 0,
+      following: 0,
+      pins: 0,
+      verified: false,
+      about: null
     }
-    return { name: null, username: null }
+
+    // fullName + username juntos
+    let m = html.match(/"fullName"\s*:\s*"([^"]+)"[^}]*?"username"\s*:\s*"([^"]+)"/)
+    if (m) {
+      out.name = decodeHtml(m[1])
+      out.username = decodeHtml(m[2])
+    } else {
+      m = html.match(/"username"\s*:\s*"([^"]+)"/)
+      if (m) out.username = decodeHtml(m[1])
+      m = html.match(/"fullName"\s*:\s*"([^"]+)"/)
+      if (m) out.name = decodeHtml(m[1])
+    }
+
+    // Avatar
+    const av = html.match(/"image_xlarge_url"\s*:\s*"([^"]+)"/) ||
+               html.match(/"image_medium_url"\s*:\s*"([^"]+)"/) ||
+               html.match(/"avatarUrl"\s*:\s*"([^"]+)"/) ||
+               html.match(/"image_small_url"\s*:\s*"([^"]+)"/)
+    if (av) out.avatar = av[1].replace(/\\u002F/g, '/').replace(/\\\//g, '/')
+
+    // Followers (varios formatos)
+    const fw = html.match(/"followerCount"\s*:\s*(\d+)/) ||
+               html.match(/"followers"\s*:\s*(\d+)/) ||
+               html.match(/"follower_count"\s*:\s*(\d+)/) ||
+               html.match(/"followersCount"\s*:\s*(\d+)/)
+    if (fw) out.followers = parseInt(fw[1], 10)
+
+    // Following
+    const fg = html.match(/"followingCount"\s*:\s*(\d+)/) ||
+               html.match(/"following"\s*:\s*(\d+)/) ||
+               html.match(/"following_count"\s*:\s*(\d+)/)
+    if (fg) out.following = parseInt(fg[1], 10)
+
+    // Pins
+    const pn = html.match(/"pinCount"\s*:\s*(\d+)/) ||
+               html.match(/"pins"\s*:\s*(\d+)/) ||
+               html.match(/"boardCount"\s*:\s*(\d+)/)
+    if (pn) out.pins = parseInt(pn[1], 10)
+
+    // Verified
+    if (/"verified"\s*:\s*true/.test(html) || /"isVerified"\s*:\s*true/.test(html)) {
+      out.verified = true
+    }
+
+    // About / bio
+    const bio = html.match(/"about"\s*:\s*"((?:[^"\\]|\\.)+)"/) ||
+                html.match(/"bio"\s*:\s*"((?:[^"\\]|\\.)+)"/)
+    if (bio) out.about = decodeHtml(bio[1])
+
+    return out
   }
 
   function extractThumbnail(html) {
@@ -113,13 +166,16 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Likes, comentarios, fecha ───
+  // ─── Likes ───
   function extractLikes(html) {
     const patterns = [
       /"aggregatedPinData"\s*:\s*\{[^}]*?"likeCount"\s*:\s*(\d+)/,
       /"likeCount"\s*:\s*(\d+)/,
       /"reactionCount"\s*:\s*(\d+)/,
       /"favoriteCount"\s*:\s*(\d+)/,
+      /"heartCount"\s*:\s*(\d+)/,
+      /"totalLikes"\s*:\s*(\d+)/,
+      /"likes"\s*:\s*(\d+)/,
       /(\d+)\s*(?:likes?|me gusta)/i
     ]
     for (const re of patterns) {
@@ -129,11 +185,17 @@ module.exports = function (app) {
     return 0
   }
 
+  // ─── Comentarios (más patrones) ───
   function extractComments(html) {
     const patterns = [
       /"aggregatedPinData"\s*:\s*\{[^}]*?"commentCount"\s*:\s*(\d+)/,
       /"commentCount"\s*:\s*(\d+)/,
       /"commentsCount"\s*:\s*(\d+)/,
+      /"comment_count"\s*:\s*(\d+)/,
+      /"totalComments"\s*:\s*(\d+)/,
+      /"numComments"\s*:\s*(\d+)/,
+      /"comments"\s*:\s*(\d+)/,
+      /"pinCommentCount"\s*:\s*(\d+)/,
       /(\d+)\s*(?:comments?|comentarios)/i
     ]
     for (const re of patterns) {
@@ -143,12 +205,14 @@ module.exports = function (app) {
     return 0
   }
 
+  // ─── Fecha ───
   function extractDate(html) {
     const patterns = [
       /"created_at"\s*:\s*"([^"]+)"/,
       /"createdAt"\s*:\s*"([^"]+)"/,
       /"date"\s*:\s*"([^"]+)"/,
       /"publishDate"\s*:\s*"([^"]+)"/,
+      /"publishedAt"\s*:\s*"([^"]+)"/,
       /<meta\s+property="article:published_time"\s+content="([^"]+)"/i,
       /"created_at"\s*:\s*(\d+)/
     ]
@@ -159,10 +223,10 @@ module.exports = function (app) {
     return null
   }
 
+  // ─── Formato: MM-DD-YYYY H:MM:SS AM/PM ───
   function formatDate(raw) {
     if (!raw) return '-'
     let d
-    // Si es timestamp numérico
     if (/^\d+$/.test(raw)) {
       d = new Date(parseInt(raw, 10) * (raw.length <= 10 ? 1000 : 1))
     } else {
@@ -174,12 +238,13 @@ module.exports = function (app) {
     const month = pad(d.getMonth() + 1)
     const day = pad(d.getDate())
     const year = d.getFullYear()
+    const secs = pad(d.getSeconds())
     let hours = d.getHours()
     const minutes = pad(d.getMinutes())
     const ampm = hours >= 12 ? 'PM' : 'AM'
     hours = hours % 12
     if (hours === 0) hours = 12
-    return `${month}-${day}-${year} ${hours}:${minutes} ${ampm}`
+    return `${month}-${day}-${year} ${hours}:${minutes}:${secs} ${ampm}`
   }
 
   function decodeHtml(s) {
@@ -197,7 +262,7 @@ module.exports = function (app) {
       .trim()
   }
 
-  // ─── Resolver pin.it y obtener HTML ───
+  // ─── Fetch ───
   async function fetchPinterest(url) {
     let res = await client.get(url, {
       headers: {
@@ -240,12 +305,24 @@ module.exports = function (app) {
     const author = extractAuthor(html)
     const rawDate = extractDate(html)
 
+    // Si el título no existe, usar la descripción como fallback
+    const title = extractTitle(html) || extractDescription(html) || '-'
+    const description = extractDescription(html) || '-'
+
     return {
       type: video ? 'video' : 'image',
-      title: extractTitle(html) || '-',
-      description: extractDescription(html) || '-',
-      author: author.name || '-',
-      username: author.username || '-',
+      title: title,
+      description: description,
+      author: {
+        name: author.name || '-',
+        username: author.username || '-',
+        avatar: author.avatar || null,
+        followers: author.followers,
+        following: author.following,
+        pins: author.pins,
+        verified: author.verified,
+        about: author.about || '-'
+      },
       likes: extractLikes(html),
       comments: extractComments(html),
       date: formatDate(rawDate),
