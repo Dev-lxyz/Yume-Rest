@@ -57,19 +57,12 @@ module.exports = function (app) {
       return (bytes / Math.pow(1024, i)).toFixed(2) + ' ' + sizes[i]
     },
 
-    // ─── Parsear URL Mega (soporta todos los formatos) ───
+    // ─── Parsear URL Mega (sin validación de dominio) ───
     parseUrl: (url) => {
       if (!url || typeof url !== 'string') return null
 
       const clean = url.trim()
 
-      // Validar que sea de mega.nz o mega.io
-      if (!/^https?:\/\/(www\.)?mega\.(nz|io)\//i.test(clean)) {
-        return null
-      }
-
-      // Formato NUEVO: https://mega.nz/file/XXXXX#KEY
-      // Formatos con folder: https://mega.nz/folder/XXX#KEY/file/XXX
       let fileId = null
       let fileKey = null
 
@@ -88,7 +81,7 @@ module.exports = function (app) {
 
       // /{id}#{key} (formato viejo sin #!)
       if (!fileId) {
-        const oldShort = clean.match(/mega\.(?:nz|io)\/([a-zA-Z0-9_-]{8,})#([a-zA-Z0-9_-]+)/)
+        const oldShort = clean.match(/\/([a-zA-Z0-9_-]{8,})#([a-zA-Z0-9_-]+)/)
         if (oldShort) {
           fileId = oldShort[1]
           fileKey = oldShort[2]
@@ -100,12 +93,10 @@ module.exports = function (app) {
         const hashIdx = clean.indexOf('#')
         if (hashIdx !== -1) {
           const afterHash = clean.substring(hashIdx + 1)
-          // Formato viejo: !xxx!key
           if (afterHash.startsWith('!')) {
             const parts = afterHash.split('!').filter(Boolean)
             if (parts.length >= 2) fileKey = parts[1]
           } else {
-            // Formato nuevo: key directo (sin #!)
             fileKey = afterHash.split('!')[0].split('/')[0]
           }
         }
@@ -119,7 +110,7 @@ module.exports = function (app) {
     fetch: async (url) => {
       const parsed = mega.parseUrl(url)
       if (!parsed) {
-        throw new Error('URL de Mega inválida (debe ser mega.nz o mega.io)')
+        throw new Error('URL de Mega inválida')
       }
 
       const { fileId, fileKey } = parsed
@@ -139,7 +130,7 @@ module.exports = function (app) {
         }
       )
 
-      // Mega devuelve array con códigos de error numéricos negativos
+      // Mega devuelve códigos de error numéricos negativos
       if (!data || !Array.isArray(data) || typeof data[0] === 'number') {
         const code = Array.isArray(data) ? data[0] : null
         const errors = {
