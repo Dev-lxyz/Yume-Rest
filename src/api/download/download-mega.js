@@ -4,89 +4,29 @@
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
- *
- * Do not remove the creator's watermark, please respect the creator.
+ * * Do not remove the creator's watermark, please respect the creator.
  */
 
 module.exports = function (app) {
   const axios = require('axios')
   const CryptoJS = require('crypto-js')
 
-  // ── MIME types ────────────────────────────────────────────────
-  const MIME_TYPES = {
-    // texto
-    txt: 'text/plain', html: 'text/html', htm: 'text/html', css: 'text/css',
-    js: 'application/javascript', mjs: 'application/javascript',
-    json: 'application/json', xml: 'application/xml', csv: 'text/csv',
-    md: 'text/markdown', yml: 'text/yaml', yaml: 'text/yaml',
-    // documentos
-    pdf: 'application/pdf',
-    doc: 'application/msword',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    xls: 'application/vnd.ms-excel',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    ppt: 'application/vnd.ms-powerpoint',
-    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    // comprimidos
-    zip: 'application/zip', rar: 'application/vnd.rar',
-    '7z': 'application/x-7z-compressed', tar: 'application/x-tar',
-    gz: 'application/gzip', bz2: 'application/x-bzip2',
-    // imágenes
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
-    webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp',
-    ico: 'image/x-icon', tiff: 'image/tiff', heic: 'image/heic',
-    // audio
-    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
-    m4a: 'audio/mp4', flac: 'audio/flac', aac: 'audio/aac',
-    // video
-    mp4: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm',
-    avi: 'video/x-msvideo', mov: 'video/quicktime', wmv: 'video/x-ms-wmv',
-    flv: 'video/x-flv', m4v: 'video/x-m4v',
-    // android / otros
-    apk: 'application/vnd.android.package-archive',
-    exe: 'application/x-msdownload',
-    iso: 'application/x-iso9660-image'
-  }
-
-  function getMimeType(filename) {
-    const ext = String(filename).split('.').pop().toLowerCase()
-    return MIME_TYPES[ext] || 'application/octet-stream'
-  }
-
-  // ── Decrypt attr ──────────────────────────────────────────────
   function decryptAttr(enc, fileKey) {
     try {
-      const b64 = s =>
-        Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64')
-
-      const keyBytes = b64(fileKey)
-      if (keyBytes.length < 32) return { n: 'Unknown File' }
-
-      // Copia exacta (evita el pool interno de Buffer)
-      const k = new Uint32Array(Uint8Array.from(keyBytes).buffer)
-      const aesKey = new Uint32Array([
-        k[0] ^ k[4],
-        k[1] ^ k[5],
-        k[2] ^ k[6],
-        k[3] ^ k[7]
-      ])
-
-      const ctBytes = Uint8Array.from(b64(enc))
+      const ab = s => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+      const k = new Uint32Array(ab(fileKey).buffer)
+      const key = new Uint32Array([k[0] ^ k[4], k[1] ^ k[5], k[2] ^ k[6], k[3] ^ k[7]])
 
       const decrypted = CryptoJS.AES.decrypt(
-        { ciphertext: CryptoJS.lib.WordArray.create(ctBytes) },
-        CryptoJS.lib.WordArray.create(new Uint8Array(aesKey.buffer)),
-        {
-          iv: CryptoJS.lib.WordArray.create(new Uint8Array(16)),
-          mode: CryptoJS.mode.CBC,
-          padding: CryptoJS.pad.NoPadding
-        }
+        { ciphertext: CryptoJS.lib.WordArray.create(ab(enc)) },
+        CryptoJS.lib.WordArray.create(new Uint8Array(key.buffer)),
+        { iv: CryptoJS.lib.WordArray.create(new Uint8Array(16)), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.NoPadding }
       )
 
       const str = CryptoJS.enc.Utf8.stringify(decrypted)
-      const start = str.indexOf('{')
+      const start = str.indexOf('{"n"')
       const end = str.lastIndexOf('}')
-      if (start === -1 || end === -1) return { n: 'Unknown File' }
+      if (start === -1) return { n: 'Unknown File' }
 
       return JSON.parse(str.substring(start, end + 1))
     } catch {
@@ -120,19 +60,14 @@ module.exports = function (app) {
     return { fileId, fileKey }
   }
 
-  // ── Route ─────────────────────────────────────────────────────
   app.get('/download/mega', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, raw } = req.query
       if (!url) return res.json({ status: false, message: '❀ Falta parametro ?url=' })
 
       const { fileId, fileKey } = parseMegaUrl(url)
 
-      if (!fileId) {
-        return res.json({ status: false, message: '❌ No se pudo extraer el file_id del enlace' })
-      }
-
-      const { data } = await axios.post(
+      const apiRes = await axios.post(
         'https://g.api.mega.co.nz/cs',
         [{ a: 'g', g: 1, p: fileId }],
         {
@@ -146,6 +81,16 @@ module.exports = function (app) {
           validateStatus: s => s < 600
         }
       )
+
+      const data = apiRes.data
+
+      // ?raw=1 → solo el JSON crudo de Mega
+      if (raw === '1') {
+        return res.json({
+          status: true,
+          raw: data
+        })
+      }
 
       if (!data || !Array.isArray(data) || typeof data[0] === 'number') {
         const code = Array.isArray(data) ? data[0] : null
@@ -163,28 +108,27 @@ module.exports = function (app) {
         }
         return res.json({
           status: false,
-          message: errors[String(code)] || `Error de Mega: ${code || 'desconocido'}`
+          message: errors[String(code)] || `Error de Mega: ${code || 'desconocido'}`,
+          raw: data
         })
       }
 
       const info = data[0]
       const attr = fileKey ? decryptAttr(info.at, fileKey) : { n: 'Unknown File' }
       const filename = attr.n || 'Unknown File'
-      const extension = filename.includes('.') ? filename.split('.').pop() : null
 
       res.json({
         status: true,
         data: {
           filename,
-          extension,
-          mimetype: getMimeType(filename),
+          extension: filename.includes('.') ? filename.split('.').pop() : null,
           size: info.s,
           size_formatted: formatSize(info.s),
-          url,                    // ← enlace original que mandaste
-          download_url: info.g,   // ← enlace directo de descarga
+          download_url: info.g,
           file_id: fileId,
           file_key: fileKey
-        }
+        },
+        raw: data
       })
 
     } catch (e) {
