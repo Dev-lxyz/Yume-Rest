@@ -11,8 +11,6 @@ module.exports = function (app) {
   const axios = require('axios')
   const CryptoJS = require('crypto-js')
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
-
   function decryptAttr(enc, fileKey) {
     try {
       const ab = s => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
@@ -65,17 +63,16 @@ module.exports = function (app) {
   app.get('/download/mega', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: '❀ Falta parametro ?url=' })
+      if (!url) return res.json({ status: false, message: '❀ Falta parametro ?url=' })
 
       const { fileId, fileKey } = parseMegaUrl(url)
 
-      // 1. Obtener info del archivo
       const { data } = await axios.post(
         'https://g.api.mega.co.nz/cs',
         [{ a: 'g', g: 1, p: fileId }],
         {
           headers: {
-            'User-Agent': UA,
+            'User-Agent': 'Mozilla/5.0',
             'Content-Type': 'application/json',
             'Origin': 'https://mega.nz',
             'Referer': 'https://mega.nz/'
@@ -109,62 +106,21 @@ module.exports = function (app) {
       const attr = fileKey ? decryptAttr(info.at, fileKey) : { n: 'Unknown File' }
       const filename = attr.n || 'Unknown File'
 
-      // 2. Descargar binario desde Mega (el link `g` ya está firmado)
-      const upstream = await axios.get(info.g, {
-        responseType: 'stream',
-        timeout: 0,
-        maxRedirects: 5,
-        validateStatus: () => true,
-        headers: {
-          'User-Agent': UA,
-          'Accept': '*/*',
-          'Referer': 'https://mega.nz/'
+      res.json({
+        status: true,
+        data: {
+          filename,
+          extension: filename.includes('.') ? filename.split('.').pop() : null,
+          size: info.s,
+          size_formatted: formatSize(info.s),
+          download_url: info.g,
+          file_id: fileId,
+          file_key: fileKey
         }
       })
 
-      if (upstream.status >= 400) {
-        return res.status(upstream.status).json({
-          status: false,
-          message: `Mega CDN devolvió ${upstream.status}`
-        })
-      }
-
-      // 3. Detectar MIME por extensión
-      const ext = (filename.split('.').pop() || '').toLowerCase()
-      const mimeMap = {
-        mp4: 'video/mp4',
-        webm: 'video/webm',
-        mkv: 'video/x-matroska',
-        mp3: 'audio/mpeg',
-        m4a: 'audio/mp4',
-        pdf: 'application/pdf',
-        zip: 'application/zip',
-        rar: 'application/x-rar-compressed',
-        '7z': 'application/x-7z-compressed',
-        jpg: 'image/jpeg',
-        jpeg: 'image/jpeg',
-        png: 'image/png',
-        gif: 'image/gif',
-        webp: 'image/webp'
-      }
-
-      // 4. Headers de respuesta
-      res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream')
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
-      if (info.s) res.setHeader('Content-Length', String(info.s))
-      res.setHeader('X-Filename', encodeURIComponent(filename))
-      res.setHeader('X-File-Size', String(info.s))
-      res.setHeader('X-File-Size-Formatted', formatSize(info.s))
-
-      // 5. Pipear
-      upstream.data.pipe(res)
-      upstream.data.on('error', () => { if (!res.writableEnded) res.end() })
-      res.on('close', () => { try { upstream.data.destroy() } catch (_) {} })
-
     } catch (e) {
-      if (!res.headersSent) {
-        res.status(500).json({ status: false, message: e.message })
-      }
+      res.json({ status: false, message: e.message })
     }
   })
 }
