@@ -1,8 +1,3 @@
-/*
- * Image Edit AI (photoeditorai.io)
- * Route : GET /ai/photoeditor
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const formData = require('form-data')
@@ -108,10 +103,6 @@ module.exports = function (app) {
 
     throw new Error('La edición falló o expiró el tiempo (timeout)')
   }
-
-  // ============================
-  //  GET /ai/photoeditor
-  // ============================
   app.get('/ai/nanobanana', async (req, res) => {
     try {
       const { url, prompt } = req.query
@@ -126,7 +117,6 @@ module.exports = function (app) {
       const started = Date.now()
       const result = await editImage(url, prompt)
 
-      // Extraer la URL de la imagen editada (viene en result.images/url/etc.)
       const r = result.raw?.result || {}
       const outputUrl =
         r.image_url ||

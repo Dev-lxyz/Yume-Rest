@@ -613,7 +613,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "image": "imagen url",
+            "url": "imagen url",
             "prompt": "іmᥲgᥱ ⍴r᥆m⍴𝗍"
           }
         },
