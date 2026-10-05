@@ -1,138 +1,73 @@
-/*
- * Mega.nz Downloader
- * Route : GET /download/mega
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
 
 module.exports = function (app) {
-  const axios = require('axios')
-  const CryptoJS = require('crypto-js')
+  const path = require('node:path')
+  const { File } = require('megajs')
 
-  function decryptAttr(enc, fileKey) {
-    try {
-      const ab = s => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
-      const k = new Uint32Array(ab(fileKey).buffer)
-      const key = new Uint32Array([k[0] ^ k[4], k[1] ^ k[5], k[2] ^ k[6], k[3] ^ k[7]])
-
-      const decrypted = CryptoJS.AES.decrypt(
-        { ciphertext: CryptoJS.lib.WordArray.create(ab(enc)) },
-        CryptoJS.lib.WordArray.create(new Uint8Array(key.buffer)),
-        { iv: CryptoJS.lib.WordArray.create(new Uint8Array(16)), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.NoPadding }
-      )
-
-      const str = CryptoJS.enc.Utf8.stringify(decrypted)
-      const start = str.indexOf('{"n"')
-      const end = str.lastIndexOf('}')
-      if (start === -1) return { n: 'Unknown File' }
-
-      return JSON.parse(str.substring(start, end + 1))
-    } catch {
-      return { n: 'Unknown File' }
-    }
+  function formatBytes(bytes) {
+    if (!bytes || bytes === 0) return '0 Bytes'
+    const k = 1024
+    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
   }
 
-  function formatSize(bytes) {
-    if (!bytes) return '0 B'
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-    const i = Math.floor(Math.log(bytes) / Math.log(1024))
-    return (bytes / Math.pow(1024, i)).toFixed(2) + ' ' + sizes[i]
-  }
-
-  function parseMegaUrl(url) {
-    const s = String(url).trim()
-
-    let fileId = null
-    const m1 = s.match(/\/(?:file|embed)\/([a-zA-Z0-9_-]+)/)
-    if (m1) fileId = m1[1]
-
-    let fileKey = null
-    const m2 = s.match(/#!([a-zA-Z0-9_-]+)!([a-zA-Z0-9_-]+)/)
-    if (m2) { fileId = fileId || m2[1]; fileKey = m2[2] }
-
-    if (!fileKey && s.includes('#')) {
-      const after = s.split('#')[1] || ''
-      fileKey = after.replace(/^!/, '').split('!').pop().split('/')[0]
-    }
-
-    return { fileId, fileKey }
+  const MIME_TYPES = {
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mkv': 'video/x-matroska',
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.pdf': 'application/pdf',
+    '.zip': 'application/zip',
+    '.rar': 'application/x-rar-compressed',
+    '.7z': 'application/x-7z-compressed',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp'
   }
 
   app.get('/download/mega', async (req, res) => {
     try {
-      const { url, raw } = req.query
-      if (!url) return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+      const { url } = req.query
 
-      const { fileId, fileKey } = parseMegaUrl(url)
-
-      const apiRes = await axios.post(
-        'https://g.api.mega.co.nz/cs',
-        [{ a: 'g', g: 1, p: fileId }],
-        {
-          headers: {
-            'User-Agent': 'Mozilla/5.0',
-            'Content-Type': 'application/json',
-            'Origin': 'https://mega.nz',
-            'Referer': 'https://mega.nz/'
-          },
-          timeout: 15000,
-          validateStatus: s => s < 600
-        }
-      )
-
-      const data = apiRes.data
-
-      // ?raw=1 → solo el JSON crudo de Mega
-      if (raw === '1') {
-        return res.json({
-          status: true,
-          raw: data
-        })
-      }
-
-      if (!data || !Array.isArray(data) || typeof data[0] === 'number') {
-        const code = Array.isArray(data) ? data[0] : null
-        const errors = {
-          '-1': 'Error interno de Mega',
-          '-2': 'Petición inválida',
-          '-3': 'Rate limit, intenta más tarde',
-          '-4': 'Cuota excedida',
-          '-6': 'Archivo no encontrado',
-          '-8': 'Enlace expirado',
-          '-9': 'Archivo no existe',
-          '-11': 'Acceso denegado',
-          '-16': 'Cuenta bloqueada temporalmente',
-          '-17': 'Archivo bloqueado por DMCA'
-        }
+      if (!url) {
         return res.json({
           status: false,
-          message: errors[String(code)] || `Error de Mega: ${code || 'desconocido'}`,
-          raw: data
+          message: '❀ Falta parametro ?url='
         })
       }
 
-      const info = data[0]
-      const attr = fileKey ? decryptAttr(info.at, fileKey) : { n: 'Unknown File' }
-      const filename = attr.n || 'Unknown File'
+      const started = Date.now()
+      const file = File.fromURL(url)
+      await file.loadAttributes()
+
+      const ext = path.extname(file.name).toLowerCase()
+      const mimetype = MIME_TYPES[ext] || 'application/octet-stream'
 
       res.json({
         status: true,
         data: {
-          filename,
-          extension: filename.includes('.') ? filename.split('.').pop() : null,
-          size: info.s,
-          size_formatted: formatSize(info.s),
-          download_url: info.g,
-          file_id: fileId,
-          file_key: fileKey
+          name: file.name,
+          size: formatBytes(file.size),
+          extension: ext || null,
+          mimetype,
+          url,
+          download_url: file.url || null,
+          nodeId: file.nodeId || null,
+          key: file.key ? Buffer.from(file.key).toString('base64') : null,
+          timestamp: file.timestamp || null
         },
-        raw: data
+        time_ms: Date.now() - started
       })
 
     } catch (e) {
-      res.json({ status: false, message: e.message })
+      res.json({
+        status: false,
+        message: e.message
+      })
     }
   })
+
 }
