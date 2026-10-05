@@ -213,7 +213,7 @@ module.exports = function (app) {
     const ampm = hours >= 12 ? 'PM' : 'AM'
     hours = hours % 12
     if (hours === 0) hours = 12
-    return `${month}-${day}-${year} ${hours}:${minutes}:${secs} ${ampm}`
+    return `${month}-${day}-${year} • ${hours}:${minutes}:${secs} ${ampm}`
   }
 
   function decodeHtml(s) {
