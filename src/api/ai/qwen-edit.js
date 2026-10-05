@@ -1,7 +1,18 @@
-
+/*
+ * Qwen Image Edit
+ * Base  : https://prithivmlmods-qwen-image-edit-object-manipulator.hf.space
+ * Route : GET /ai/qwenedit
+ *
+ * Creator: IzzXd
+ * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
+ * Note: JANGAN HAPUS WM, HARGAIN YANG SCRAPE
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
 
 module.exports = function (app) {
-  const fs = require('fs')
   const https = require('https')
   const FormData = require('form-data')
   const axios = require('axios')
@@ -31,6 +42,7 @@ module.exports = function (app) {
   }
 
   function mimeFromBuffer(buf) {
+    if (!buf || !buf.length) return 'image/png'
     if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png'
     if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg'
     if (buf.slice(8, 12).toString() === 'WEBP') return 'image/webp'
@@ -45,6 +57,7 @@ module.exports = function (app) {
   }
 
   async function fetchConfig() {
+    if (defaultLora) return
     const r = await axios.get(BASE + '/api/config', {
       headers: { 'User-Agent': UA },
       timeout: 15000
@@ -259,32 +272,92 @@ module.exports = function (app) {
     const r = await axios.get(url, {
       responseType: 'arraybuffer',
       timeout: 30000,
-      proxy: false
+      proxy: false,
+      maxRedirects: 5
     })
     return Buffer.from(r.data)
   }
 
-  async function uploadUguu(buffer, filename) {
-    const form = new FormData()
-    form.append('files[]', buffer, { filename: filename })
+  // ─── Uploader: prueba varios mirrors, devuelve URL pública ───
+  async function uploadToMirror(buffer, filename) {
+    if (!buffer || !buffer.length) {
+      throw new Error('Buffer vacío, no se puede subir')
+    }
 
-    const res = await axios.post('https://uguu.se/upload.php', form, {
-      headers: Object.assign({}, form.getHeaders(), { 'User-Agent': UA }),
-      timeout: 30000,
-      maxBodyLength: Infinity,
-      maxContentLength: Infinity,
-      validateStatus: function () { return true },
-      proxy: false
-    })
+    const errors = []
 
-    if (res.status !== 200) throw new Error('Uguu HTTP ' + res.status)
-    const url = res.data && res.data.files && res.data.files[0] && res.data.files[0].url
-    if (url) return url
-    throw new Error((res.data && (res.data.message || res.data.description)) || 'URL Uguu no encontrada')
+    // 1. Uguu
+    try {
+      const form = new FormData()
+      form.append('files[]', buffer, { filename })
+
+      const res = await axios.post('https://uguu.se/upload.php', form, {
+        headers: Object.assign({}, form.getHeaders(), { 'User-Agent': UA }),
+        timeout: 30000,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        validateStatus: () => true,
+        proxy: false
+      })
+
+      const url = res.data?.files?.[0]?.url
+      if (res.status === 200 && url) return { url, mirror: 'uguu' }
+
+      errors.push(`uguu: HTTP ${res.status} → ${JSON.stringify(res.data).slice(0, 150)}`)
+    } catch (e) {
+      errors.push('uguu: ' + e.message)
+    }
+
+    // 2. 0x0.st
+    try {
+      const form = new FormData()
+      form.append('file', buffer, { filename })
+
+      const res = await axios.post('https://0x0.st', form, {
+        headers: Object.assign({}, form.getHeaders(), { 'User-Agent': UA }),
+        timeout: 30000,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        validateStatus: () => true,
+        proxy: false
+      })
+
+      const url = typeof res.data === 'string' ? res.data.trim() : null
+      if (res.status === 200 && url && url.startsWith('http')) return { url, mirror: '0x0.st' }
+
+      errors.push(`0x0.st: HTTP ${res.status}`)
+    } catch (e) {
+      errors.push('0x0.st: ' + e.message)
+    }
+
+    // 3. Catbox
+    try {
+      const form = new FormData()
+      form.append('reqtype', 'fileupload')
+      form.append('fileToUpload', buffer, { filename })
+
+      const res = await axios.post('https://catbox.moe/user/api.php', form, {
+        headers: Object.assign({}, form.getHeaders(), { 'User-Agent': UA }),
+        timeout: 30000,
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        validateStatus: () => true,
+        proxy: false
+      })
+
+      const url = typeof res.data === 'string' ? res.data.trim() : null
+      if (res.status === 200 && url && url.startsWith('http')) return { url, mirror: 'catbox' }
+
+      errors.push(`catbox: HTTP ${res.status}`)
+    } catch (e) {
+      errors.push('catbox: ' + e.message)
+    }
+
+    throw new Error('Todos los mirrors fallaron → ' + errors.join(' | '))
   }
 
   // ============================
-  //  GET /tools/qwenedit
+  //  GET /ai/qwenedit
   // ============================
   app.get('/ai/qwenedit', async (req, res) => {
     try {
@@ -292,6 +365,7 @@ module.exports = function (app) {
 
       if (!url || !prompt) {
         return res.json({
+          ...WM,
           status: false,
           message: '❀ Faltan parametros ?url= y ?prompt='
         })
@@ -299,15 +373,19 @@ module.exports = function (app) {
 
       const started = Date.now()
 
-      // 1. Descargar la imagen desde la URL
+      // 1. Descargar la imagen
       const imageBuffer = await downloadBuffer(url)
+      if (!imageBuffer.length) {
+        throw new Error('La imagen descargada está vacía')
+      }
 
-      // 2. Config inicial
+      // 2. Config
       await fetchConfig()
 
-      // 3. Intentar (con reintentos y proxy si quota)
+      // 3. Editar con reintentos + proxies
       let result
       let usingProxy = false
+      let lastError = null
       const maxAttempts = 8
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -315,8 +393,9 @@ module.exports = function (app) {
           result = await qwenEdit(imageBuffer, prompt, usingProxy)
           break
         } catch (e) {
+          lastError = e
           if (e instanceof QuotaError) {
-            try { await fetchProxies() } catch (pe) {}
+            try { await fetchProxies() } catch (_) {}
             usingProxy = true
             if (attempt > 1) rotateProxy()
             continue
@@ -326,7 +405,10 @@ module.exports = function (app) {
         }
       }
 
-      // 4. Procesar el resultado
+      if (!result && lastError) throw lastError
+      if (!result) throw new Error('No se obtuvo resultado del modelo')
+
+      // 4. Convertir resultado a buffer
       let resultBuf
       let filename
 
@@ -344,14 +426,20 @@ module.exports = function (app) {
         throw new Error('Formato de output no reconocido: ' + JSON.stringify(result).slice(0, 150))
       }
 
-      // 5. Subir a Uguu
-      const link = await uploadUguu(resultBuf, filename)
+      if (!resultBuf || !resultBuf.length) {
+        throw new Error('El resultado no es un buffer válido')
+      }
+
+      // 5. Subir a mirror
+      const { url: link, mirror } = await uploadToMirror(resultBuf, filename)
 
       res.json({
+        ...WM,
         status: true,
         prompt,
         lora: defaultLora,
         result_url: link,
+        mirror,
         size: resultBuf.length,
         filename,
         time_ms: Date.now() - started
