@@ -90,20 +90,15 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Author: nombre, username, avatar, seguidores, siguiendo, pins ───
+  // ─── Author (solo name, username, followers, pins) ───
   function extractAuthor(html) {
     const out = {
       name: null,
       username: null,
-      avatar: null,
       followers: 0,
-      following: 0,
-      pins: 0,
-      verified: false,
-      about: null
+      pins: 0
     }
 
-    // fullName + username juntos
     let m = html.match(/"fullName"\s*:\s*"([^"]+)"[^}]*?"username"\s*:\s*"([^"]+)"/)
     if (m) {
       out.name = decodeHtml(m[1])
@@ -115,41 +110,15 @@ module.exports = function (app) {
       if (m) out.name = decodeHtml(m[1])
     }
 
-    // Avatar
-    const av = html.match(/"image_xlarge_url"\s*:\s*"([^"]+)"/) ||
-               html.match(/"image_medium_url"\s*:\s*"([^"]+)"/) ||
-               html.match(/"avatarUrl"\s*:\s*"([^"]+)"/) ||
-               html.match(/"image_small_url"\s*:\s*"([^"]+)"/)
-    if (av) out.avatar = av[1].replace(/\\u002F/g, '/').replace(/\\\//g, '/')
-
-    // Followers (varios formatos)
     const fw = html.match(/"followerCount"\s*:\s*(\d+)/) ||
                html.match(/"followers"\s*:\s*(\d+)/) ||
                html.match(/"follower_count"\s*:\s*(\d+)/) ||
                html.match(/"followersCount"\s*:\s*(\d+)/)
     if (fw) out.followers = parseInt(fw[1], 10)
 
-    // Following
-    const fg = html.match(/"followingCount"\s*:\s*(\d+)/) ||
-               html.match(/"following"\s*:\s*(\d+)/) ||
-               html.match(/"following_count"\s*:\s*(\d+)/)
-    if (fg) out.following = parseInt(fg[1], 10)
-
-    // Pins
     const pn = html.match(/"pinCount"\s*:\s*(\d+)/) ||
-               html.match(/"pins"\s*:\s*(\d+)/) ||
-               html.match(/"boardCount"\s*:\s*(\d+)/)
+               html.match(/"pins"\s*:\s*(\d+)/)
     if (pn) out.pins = parseInt(pn[1], 10)
-
-    // Verified
-    if (/"verified"\s*:\s*true/.test(html) || /"isVerified"\s*:\s*true/.test(html)) {
-      out.verified = true
-    }
-
-    // About / bio
-    const bio = html.match(/"about"\s*:\s*"((?:[^"\\]|\\.)+)"/) ||
-                html.match(/"bio"\s*:\s*"((?:[^"\\]|\\.)+)"/)
-    if (bio) out.about = decodeHtml(bio[1])
 
     return out
   }
@@ -185,7 +154,7 @@ module.exports = function (app) {
     return 0
   }
 
-  // ─── Comentarios (más patrones) ───
+  // ─── Comentarios ───
   function extractComments(html) {
     const patterns = [
       /"aggregatedPinData"\s*:\s*\{[^}]*?"commentCount"\s*:\s*(\d+)/,
@@ -305,7 +274,6 @@ module.exports = function (app) {
     const author = extractAuthor(html)
     const rawDate = extractDate(html)
 
-    // Si el título no existe, usar la descripción como fallback
     const title = extractTitle(html) || extractDescription(html) || '-'
     const description = extractDescription(html) || '-'
 
@@ -316,12 +284,8 @@ module.exports = function (app) {
       author: {
         name: author.name || '-',
         username: author.username || '-',
-        avatar: author.avatar || null,
         followers: author.followers,
-        following: author.following,
-        pins: author.pins,
-        verified: author.verified,
-        about: author.about || '-'
+        pins: author.pins
       },
       likes: extractLikes(html),
       comments: extractComments(html),
