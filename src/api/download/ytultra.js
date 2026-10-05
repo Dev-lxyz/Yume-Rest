@@ -334,7 +334,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/9xbuddy
   // ============================
-  app.get('/t', async (req, res) => {
+  app.get('/yt', async (req, res) => {
     try {
       const { url, filter } = req.query
 
