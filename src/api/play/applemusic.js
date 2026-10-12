@@ -23,21 +23,24 @@ module.exports = function (app) {
   function formatDuration(durationStr) {
     if (!durationStr) return 'Desconocida'
 
-    const parts = durationStr.split(':')
-    const minutes = parseInt(parts[0])
-    const seconds = parseInt(parts[1])
-
-    let result = ''
-
-    if (minutes > 0) {
-      result += `${minutes} minuto${minutes > 1 ? 's' : ''}`
+    // Si viene en formato "4:09" o "240" (segundos)
+    if (/^\d+$/.test(durationStr)) {
+      const total = parseInt(durationStr)
+      const minutes = Math.floor(total / 60)
+      const seconds = total % 60
+      return formatDuration(`${minutes}:${seconds}`)
     }
 
+    const parts = durationStr.split(':')
+    const minutes = parseInt(parts[0])
+    const seconds = parseInt(parts[1] || 0)
+
+    let result = ''
+    if (minutes > 0) result += `${minutes} minuto${minutes > 1 ? 's' : ''}`
     if (seconds > 0) {
       if (result) result += ', '
       result += `${seconds} segundo${seconds > 1 ? 's' : ''}`
     }
-
     return result || '0 segundos'
   }
 
@@ -45,11 +48,12 @@ module.exports = function (app) {
     try {
       const { q } = req.query
 
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      if (!q) return res.json({ status: false, message: '🍎 Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
 
+      // 1. Buscar en Apple Music
       const search = await axios.get(`${req.protocol}://${req.get("host")}/search/applemusic`, {
         params: { q, limit: 1 },
         headers: HEADERS
@@ -58,47 +62,48 @@ module.exports = function (app) {
       const track = search.data?.results?.[0]
       if (!track) return res.json({ status: false, message: 'No se encontraron resultados para esa busqueda' })
 
-      // Download
+      // 2. Pedir descarga a aplmate (nuevo formato)
       const download = await axios.get(`${req.protocol}://${req.get("host")}/download/aplmate`, {
         params: { url: track.link },
         headers: HEADERS
       })
 
-      const aplData = download.data?.data
-      if (!aplData) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
+      // El nuevo JSON viene en download.data.data
+      const data = download.data?.data
+      if (!data) return res.json({ status: false, message: 'No se pudo obtener la descarga' })
 
-      // Nuevo JSON: downloads es un array con label/url
-      const mp3Item = aplData.downloads?.find(d => /download mp3/i.test(d.label || ''))
-      const coverItem = aplData.downloads?.find(d => /cover/i.test(d.label || ''))
+      // Buscar el link del MP3 dentro de downloads[]
+      const mp3 = data.downloads?.find(d => /mp3/i.test(d.label))?.url
+                   || data.downloads?.[0]?.url
 
-      const downloadLink = mp3Item?.url
-      if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
+      if (!mp3) return res.json({ status: false, message: 'No se encontró link MP3' })
 
-      const coverLink = coverItem?.url || aplData.cover || track.cover
-
-      // Upload cover
-      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: coverLink },
-        headers: HEADERS
-      })
-
-      // Upload audio
+      // 3. Subir audio (y cover) a tu host de archivos
       const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: downloadLink },
+        params: { url: mp3 },
         headers: HEADERS
       })
+
+      // La cover ya viene directo en data.cover, pero por si acaso la subimos
+      let image = data.cover || track.cover
+      try {
+        const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
+          params: { url: image },
+          headers: HEADERS
+        })
+        image = uploadCover.data?.data?.dl || image
+      } catch (_) {}
 
       const result = {
-        title: aplData.title || track.title,
-        artist: aplData.artist || track.artist,
-        album: aplData.album || track.album,
-        duration: formatDuration(aplData.duration || track.duration),
-        genre: track.genre,
-        date: track.release_date,
-        apple_id: aplData.apple_id || null,
-        image: uploadCover.data?.data?.dl || coverLink,
-        link: aplData.source || track.link,
-        download: uploadAudio.data?.data?.dl || null,
+        title: data.title || track.title,
+        artist: data.artist || track.artist,
+        album: data.album || track.album,
+        duration: formatDuration(data.duration || track.duration),
+        genre: track.genre || null,
+        date: track.release_date || null,
+        image,
+        link: track.link,
+        download: uploadAudio.data?.data?.dl || mp3,
         size: uploadAudio.data?.data?.size || null
       }
 
