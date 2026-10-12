@@ -100,7 +100,7 @@ module.exports = function (app) {
       res.status(500).json({ status: false, message: e.message })
     }
   })
-}
+}/*
 
 mano acabo de actuliza el endpoint aplmate y el Json lo da diferente osea
 
@@ -150,4 +150,4 @@ ahora el Jon lo devuelva así
 }
 
 es lo mismo el uniod dl que sirve el
-el aplmate devuelve el Json así osea el endpoint de arriba queoro que actuliza esos domas ese emd
+el aplmate devuelve el Json así osea el endpoint de arriba queoro que actuliza esos domas ese emd*/
