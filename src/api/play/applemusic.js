@@ -58,20 +58,29 @@ module.exports = function (app) {
       const track = search.data?.results?.[0]
       if (!track) return res.json({ status: false, message: 'No se encontraron resultados para esa busqueda' })
 
-      // Upload cover
-      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: track.cover },
-        headers: HEADERS
-      })
-
       // Download
       const download = await axios.get(`${req.protocol}://${req.get("host")}/download/aplmate`, {
         params: { url: track.link },
         headers: HEADERS
       })
 
-      const downloadLink = download.data?.result?.download_link
+      const aplData = download.data?.data
+      if (!aplData) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
+
+      // Nuevo JSON: downloads es un array con label/url
+      const mp3Item = aplData.downloads?.find(d => /download mp3/i.test(d.label || ''))
+      const coverItem = aplData.downloads?.find(d => /cover/i.test(d.label || ''))
+
+      const downloadLink = mp3Item?.url
       if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
+
+      const coverLink = coverItem?.url || aplData.cover || track.cover
+
+      // Upload cover
+      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
+        params: { url: coverLink },
+        headers: HEADERS
+      })
 
       // Upload audio
       const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
@@ -80,14 +89,15 @@ module.exports = function (app) {
       })
 
       const result = {
-        title: track.title,
-        artist: track.artist,
-        album: track.album,
-        duration: formatDuration(track.duration),
+        title: aplData.title || track.title,
+        artist: aplData.artist || track.artist,
+        album: aplData.album || track.album,
+        duration: formatDuration(aplData.duration || track.duration),
         genre: track.genre,
         date: track.release_date,
-        image: uploadCover.data?.data?.dl || track.cover,
-        link: track.link,
+        apple_id: aplData.apple_id || null,
+        image: uploadCover.data?.data?.dl || coverLink,
+        link: aplData.source || track.link,
         download: uploadAudio.data?.data?.dl || null,
         size: uploadAudio.data?.data?.size || null
       }
