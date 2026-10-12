@@ -489,7 +489,7 @@ module.exports = function (app) {
   })
 
   // ==================== ENDPOINT: PLAYLIST / ALBUM ====================
-  app.get('/api/play/spotify/playlist', async (req, res) => {
+  app.get('/download/spotify/playlist', async (req, res) => {
     try {
       const { url, limit = 20 } = req.query
 

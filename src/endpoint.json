@@ -2646,7 +2646,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "url": "Enter url..."
+            "url": "Enter url...",
+            "quality": "Enter quality:"
           }
         },
         {
@@ -2656,7 +2657,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "url": "Enter url..."
+            "url": "Enter url...",
+            "quality": "Enter quality:"
           }
         },
         {
@@ -2676,8 +2678,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ",
-            "quality": "Enter quality: 144p, 240p, 360p, 480p, 720p, 1080p"
+            "url": "ᥡ᥆ᥙ𝗍ᥙᑲᥱ ᥙrᥣ"
           }
         },
         {
@@ -2698,6 +2699,17 @@
           "status": true,
           "params": {
             "url": "Enter url.."
+          }
+        },
+        {
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆𝗹𝗶𝘀𝘁",
+          "desc": "Downloader from Spotify album/playlist.",
+          "path": "/download/spotify/playlist",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter url",
+            "limit": "Enter limit"
           }
         }
       ]
