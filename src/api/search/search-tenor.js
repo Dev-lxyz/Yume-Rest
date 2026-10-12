@@ -1,53 +1,114 @@
-const axios = require('axios');
+/*
+ * Tenor Sticker Scraper
+ * Base  : https://tenor.com
+ * Route : GET /search/tenor
+ *
+ * Creator : Vellzyy
+ * Channel : https://whatsapp.com/channel/0029VbDl6c1KmCPJErq9ox3F
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
 
-const TENOR_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"; // Tu API Key
+module.exports = function (app) {
+  const API_KEY = 'AIzaSyCZt6SSh5VgVPzD9fhyzG1DprdPRhtoaR4'
+  const BASE = 'https://tenor.googleapis.com/v2'
 
-module.exports = function(app) {
+  // Cache 2 min
+  const cache = new Map()
+  const CACHE_TTL = 2 * 60 * 1000
 
-  // 🔹 Función para formatear timestamp → dd/mm/yyyy
-  function formatDate(timestamp) {
-    if (!timestamp) return "";
-    const d = new Date(timestamp);
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
   }
 
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
+  // ============================
+  //  GET /search/tenor
+  // ============================
   app.get('/search/tenor', async (req, res) => {
     try {
-      const { q, limit = 25 } = req.query;
-      if (!q) return res.status(400).json({ status: false, message: "🎋 Falta parámetro 'q'" });
+      const { q, query, limit = 50 } = req.query
+      const keyword = q || query
 
-      const { data } = await axios.get('https://tenor.googleapis.com/v2/search', {
-        params: {
-          q,
-          key: TENOR_API_KEY,
-          limit,
-          media_filter: "minimal",
-          content_filter: "high"
+      if (!keyword) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?q='
+        })
+      }
+
+      const lim = Math.min(Math.max(parseInt(limit) || 50, 1), 50)
+      const cacheKey = `${keyword}|${lim}`
+
+      const cached = getCache(cacheKey)
+      if (cached) {
+        return res.json({
+          status: true,
+          cached: true,
+          query: keyword,
+          total: cached.length,
+          result: cached
+        })
+      }
+
+      const started = Date.now()
+      const url = `${BASE}/search?q=${encodeURIComponent(keyword)}&key=${API_KEY}&client_key=tenor_web&searchfilter=sticker&limit=${lim}`
+
+      const apiRes = await fetch(url)
+      if (!apiRes.ok) {
+        throw new Error(`HTTP ${apiRes.status}`)
+      }
+
+      const data = await apiRes.json()
+      if (!data.results) {
+        throw new Error('Formato de API cambió o límite alcanzado')
+      }
+
+      const result = data.results.map(item => {
+        const mf = item.media_formats || {}
+        return {
+          id: item.id,
+          title: item.content_description || null,
+          media_url: mf.gif?.url || mf.tinygif?.url || null,
+          gif: mf.gif?.url || null,
+          tinygif: mf.tinygif?.url || null,
+          mp4: mf.mp4?.url || null,
+          webm: mf.webm?.url || null,
+          webp: mf.webp?.url || null,
+          width: mf.gif?.dims?.[0] || mf.tinygif?.dims?.[0] || null,
+          height: mf.gif?.dims?.[1] || mf.tinygif?.dims?.[1] || null,
+          duration: mf.gif?.duration || null,
+          size: mf.gif?.size || null,
+          created: item.created || null
         }
-      });
+      })
 
-      const results = data.results.map(gif => ({
-        id: gif.id,
-        title: gif.content_description || "",
-        created: formatDate(gif.created), // 🔥 Formateado
-        mp4: gif.media_formats?.mp4?.url || "",
-        gif: gif.media_formats?.gif?.url || ""
-      }));
+      setCache(cacheKey, result)
 
       res.json({
         status: true,
-        result: results
-      });
+        cached: false,
+        query: keyword,
+        limit: lim,
+        total: result.length,
+        result,
+        time_ms: Date.now() - started
+      })
 
     } catch (err) {
-      res.status(500).json({
+      res.json({
         status: false,
         message: err.message
-      });
+      })
     }
-  });
+  })
 
-};
+}
