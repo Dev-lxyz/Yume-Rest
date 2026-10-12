@@ -5,7 +5,22 @@ module.exports = function (app) {
 
   const BASE = 'https://aplmate.com'
   const UA = 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
-  const COOKIE = path.join(process.env.HOME || '/tmp', '.aplmate_cookies.txt')
+  const COOKIE = path.join(process.env.HOME || '/files', '.aplmate_cookies.txt')
+
+  // ─── Cache 5 min ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
 
   // ---------- Curl wrapper + header LENGKAP ----------
   function curl(url, { method = 'POST', form = null, saveCookie = false } = {}) {
@@ -201,11 +216,25 @@ module.exports = function (app) {
         })
       }
 */
+      // ─── Cache ───
+      const cacheKey = appleUrl
+      const cached = getCache(cacheKey)
+      if (cached) {
+        return res.json({
+          status: true,
+          cached: true,
+          data: cached
+        })
+      }
+
       const started = Date.now()
       const result = cmdDownload(appleUrl)
 
+      setCache(cacheKey, result)
+
       res.json({
         status: true,
+        cached: false,
         data: result,
         time_ms: Date.now() - started
       })
