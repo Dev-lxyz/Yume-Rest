@@ -41,11 +41,16 @@ module.exports = function (app) {
     return result || '0 segundos'
   }
 
+  function formatSize(bytes) {
+    if (!bytes || isNaN(bytes)) return null
+    return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+  }
+
   app.get('/api/play/applemusic', async (req, res) => {
     try {
       const { q } = req.query
 
-      if (!q) return res.json({ status: false, message: 'Falta el parametro ?q=' })
+      if (!q) return res.json({ status: false, message: '🍎 Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
@@ -58,27 +63,24 @@ module.exports = function (app) {
       const track = search.data?.results?.[0]
       if (!track) return res.json({ status: false, message: 'No se encontraron resultados para esa busqueda' })
 
-      // Upload cover
-      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: track.cover },
-        headers: HEADERS
-      })
-
       // Download
       const download = await axios.get(`${req.protocol}://${req.get("host")}/download/aplmate`, {
         params: { url: track.link },
         headers: HEADERS
       })
 
-      // ✅ CORREGIDO: el link está en data.downloads[0].url
       const downloadLink = download.data?.data?.downloads?.[0]?.url
       if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
 
-      // Upload audio
-      const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: downloadLink },
-        headers: HEADERS
-      })
+      // Obtener info del archivo (size)
+      let size = null
+      try {
+        const head = await axios.head(downloadLink, { headers: HEADERS })
+        const contentLength = head.headers['content-length']
+        if (contentLength) size = formatSize(parseInt(contentLength))
+      } catch (_) {
+        size = null
+      }
 
       const result = {
         title: track.title,
@@ -87,10 +89,10 @@ module.exports = function (app) {
         duration: formatDuration(track.duration),
         genre: track.genre,
         date: track.release_date,
-        image: uploadCover.data?.data?.dl || track.cover,
+        image: track.cover,
         link: track.link,
-        download: uploadAudio.data?.data?.dl || null,
-        size: uploadAudio.data?.data?.size || null
+        download: downloadLink,
+        size
       }
 
       setCache(q, result)
