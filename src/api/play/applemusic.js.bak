@@ -5,7 +5,7 @@ module.exports = function (app) {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
   }
 
-  // ─── Cache 5 minutos ───
+  // â”€â”€â”€ Cache 5 minutos â”€â”€â”€
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
 
@@ -45,7 +45,7 @@ module.exports = function (app) {
     try {
       const { q } = req.query
 
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      if (!q) return res.json({ status: false, message: 'ðŸ¡ Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
@@ -58,29 +58,20 @@ module.exports = function (app) {
       const track = search.data?.results?.[0]
       if (!track) return res.json({ status: false, message: 'No se encontraron resultados para esa busqueda' })
 
+      // Upload cover
+      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
+        params: { url: track.cover },
+        headers: HEADERS
+      })
+
       // Download
       const download = await axios.get(`${req.protocol}://${req.get("host")}/download/aplmate`, {
         params: { url: track.link },
         headers: HEADERS
       })
 
-      const aplData = download.data?.data
-      if (!aplData) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
-
-      // Nuevo JSON: downloads es un array con label/url
-      const mp3Item = aplData.downloads?.find(d => /download mp3/i.test(d.label || ''))
-      const coverItem = aplData.downloads?.find(d => /cover/i.test(d.label || ''))
-
-      const downloadLink = mp3Item?.url
+      const downloadLink = download.data?.result?.download_link
       if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
-
-      const coverLink = coverItem?.url || aplData.cover || track.cover
-
-      // Upload cover
-      const uploadCover = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
-        params: { url: coverLink },
-        headers: HEADERS
-      })
 
       // Upload audio
       const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
@@ -89,15 +80,14 @@ module.exports = function (app) {
       })
 
       const result = {
-        title: aplData.title || track.title,
-        artist: aplData.artist || track.artist,
-        album: aplData.album || track.album,
-        duration: formatDuration(aplData.duration || track.duration),
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: formatDuration(track.duration),
         genre: track.genre,
         date: track.release_date,
-        apple_id: aplData.apple_id || null,
-        image: uploadCover.data?.data?.dl || coverLink,
-        link: aplData.source || track.link,
+        image: uploadCover.data?.data?.dl || track.cover,
+        link: track.link,
         download: uploadAudio.data?.data?.dl || null,
         size: uploadAudio.data?.data?.size || null
       }
@@ -111,3 +101,37 @@ module.exports = function (app) {
     }
   })
 }
+
+mano acabo de actuliza el endpoint aplmate y el Json lo da diferente osea
+
+ahora el Jon lo devuelva así 
+[12/10, 5:24 p.m.] ᥒᥡ᥊: /fetch https://nexus-light-zhc4.onrender.com/download/aplmate?url=https://music.apple.com/us/album/hola-feat-juhn-d%C3%ADmelo-flow-remix/1484738139?i=1484738142&uo=4
+[12/10, 5:24 p.m.] Dev: code_1791843859569.txt
+{
+  "status": true,
+  "creator": "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
+  "cached": true,
+  "data": {
+    "source": "https://music.apple.com/us/album/hola-feat-juhn-dímelo-flow-remix/1484738139?i=1484738142",
+    "type": "download",
+    "scraped_at": "2026-10-12T22:24:19.480Z",
+    "title": "Hola (feat. Juhn & Dímelo Flow) [Remix]",
+    "artist": "Dalex, Lenny Tavárez, Chencho Corleone",
+    "album": "Hola (feat. Juhn & Dímelo Flow) [Remix] - Single",
+    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/1c/81/66/1c816653-4185-1997-b724-5c73ca054543/192641390142_Cover.jpg/1200x630bb.jpg",
+    "duration": "4:09",
+    "apple_id": "1484738142",
+    "total_downloads": 2,
+    "downloads": [
+      {
+        "label": "Download MP3",
+        "url": "https://cdndl.aplmate.com/mp3?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJmaWxlbmFtZSI6IkhvbGEgKGZlYXQuIEp1aG4gJiBEXHUwMGVkbWVsbyBGbG93KSBbUmVtaXhdIC0gRGFsZXgsIExlbm55IFRhdlx1MDBlMXJleiwgQ2hlbmNobyBDb3JsZW9uZSIsImlhdCI6MTc5MTg0Mzg1OSwiZXhwIjoxNzkxODQ3NDU5LCJ1cmwiOiJPR1ZJTDJ0R2FWVTFPRVYxZGtrM1lVWXhibVJSVFhCalUwcFFjV0oyTkc1RFVYRjFTVUpLU1RkdlNYWkxNVEl5UW5CYWQzRklPRloyUzNCMlZ6SkVadz09In0.b0bGaHBi4IGHf0T00QJYdFaUcgXbT1Lp_vb7XKqNmU0"
+      },
+      {
+        "label": "Download Cover [HD]",
+        "url": "https://cdndl.aplmate.com/mp3?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJmaWxlbmFtZSI6IkhvbGEgKGZlYXQuIEp1aG4gJiBEXHUwMGVkbWVsbyBGbG93KSBbUmVtaXhdIC0gRGFsZXgsIExlbm55IFRhdlx1MDBlMXJleiwgQ2hlbmNobyBDb3JsZW9uZSIsImlhdCI6MTc5MTg0Mzg1OSwiZXhwIjoxNzkxODQ3NDU5LCJjb3ZlciI6ImNtNW9iVUpPZGtGalEwbDJkMlYyV1ZreVZsUlZZVFpUTDB0eFQwVTFXVGRNYzBkNVVtWTJNbkJMWVVsUE1HVkpVMFI1ZEVoaVEwZEVSV3RUV1VwQ1ZUWnJXa1ZoVTJRd2FFWXdNWE1yVmsxek56Uk9UMmRNYjNsVFdGUklhbVpWYURNd1YycG5VbFpIWVZaUmNVZzBOVWxOUTA1UFZrUlZkME5aVFZkNlFqSTFNMFZvUld0TmVFNXJVREZLY2psVVVsTnhWSG8zVG14a1JUQm9ielZsYlhacVVqUnpTMU5oUXk4NVJXMUJiR1kzVkhSU2RrbGhiVlkxYmt4MU5GZDUifQ.gvEdr56mNXY-FkCIyf26OocWZg5Tvmb9cR5rMBqEJpY"
+      }
+    ]
+  }
+}
+el aplmate devuelve el Json así osea el endpoint de arriba queoro que actuliza esos domas ese emd
