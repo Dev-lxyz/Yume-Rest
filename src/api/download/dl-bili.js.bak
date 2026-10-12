@@ -1,0 +1,460 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/tidwall/gjson"
+)
+
+type ExtractionResult struct {
+	Success    bool         `json:"success"`
+	StatusCode int          `json:"status_code,omitempty"`
+	Data       any          `json:"data,omitempty"`
+	Error      *ErrorDetail `json:"error,omitempty"`
+	Timestamp  int64        `json:"timestamp"`
+}
+
+type ErrorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type AudioStream struct {
+	ID        string `json:"id,omitempty"`
+	Quality   int64  `json:"quality"`
+	Bandwidth int64  `json:"bandwidth"`
+	Codecs    string `json:"codecs"`
+	DirectURL string `json:"direct_url"`
+}
+
+type VideoStream struct {
+	Quality      int64  `json:"quality"`
+	QualityLabel string `json:"quality_label"`
+	Width        int64  `json:"width"`
+	Height       int64  `json:"height"`
+	Codecs       string `json:"codecs"`
+	FrameRate    string `json:"frame_rate,omitempty"`
+	Bandwidth    int64  `json:"bandwidth"`
+	DirectURL    string `json:"direct_url"`
+}
+
+type BilibiliPayload struct {
+	ID           string        `json:"id"`
+	Type         string        `json:"type"`
+	Title        string        `json:"title"`
+	SeasonTitle  string        `json:"season_title,omitempty"`
+	Episode      string        `json:"episode,omitempty"`
+	Author       string        `json:"author,omitempty"`
+	Thumbnail    string        `json:"thumbnail,omitempty"`
+	Duration     int64         `json:"duration_seconds"`
+	Description  string        `json:"description,omitempty"`
+	PublishDate  string        `json:"publish_date,omitempty"`
+	CanonicalURL string        `json:"canonical_url"`
+	AudioStreams []AudioStream `json:"audio_streams,omitempty"`
+	VideoStreams []VideoStream `json:"video_streams,omitempty"`
+	TotalStreams int           `json:"total_streams"`
+}
+
+type BilibiliExtractor struct {
+	client *http.Client
+}
+
+func NewBilibiliExtractor(timeout time.Duration) (*BilibiliExtractor, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, fmt.Errorf("cookiejar_init_failed: %w", err)
+	}
+
+	transport := &http.Transport{
+		MaxIdleConns:        100,
+		IdleConnTimeout:     90 * time.Second,
+		DisableCompression: false,
+		ForceAttemptHTTP2:   true,
+	}
+
+	client := &http.Client{
+		Jar:       jar,
+		Transport: transport,
+		Timeout:   timeout,
+	}
+
+	return &BilibiliExtractor{client: client}, nil
+}
+
+func (b *BilibiliExtractor) applyHeaders(req *http.Request, referer string) {
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7")
+	req.Header.Set("Sec-Ch-Ua", `"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"`)
+	req.Header.Set("Sec-Ch-Ua-Mobile", "?0")
+	req.Header.Set("Sec-Ch-Ua-Platform", `"Windows"`)
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+
+	if referer != "" {
+		req.Header.Set("Referer", referer)
+		req.Header.Set("Origin", "https://www.bilibili.tv")
+	}
+}
+
+func (b *BilibiliExtractor) ensureSession(ctx context.Context) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.bilibili.tv/id", nil)
+	if err != nil {
+		return
+	}
+	b.applyHeaders(req, "")
+	resp, err := b.client.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
+}
+
+func (b *BilibiliExtractor) qualityToLabel(q int64) string {
+	switch q {
+	case 120:
+		return "4K"
+	case 116:
+		return "1080p 60fps"
+	case 112:
+		return "1080p+ (High Bitrate)"
+	case 80:
+		return "1080p"
+	case 64:
+		return "720p"
+	case 32:
+		return "480p"
+	case 16:
+		return "360p"
+	case 6:
+		return "240p"
+	case 5:
+		return "144p"
+	default:
+		return fmt.Sprintf("%dp", q)
+	}
+}
+
+func (b *BilibiliExtractor) resolveTarget(rawInput string) (string, string) {
+	clean := strings.TrimSpace(rawInput)
+	if clean == "" {
+		return "ogv", "30652676"
+	}
+
+	reDigits := regexp.MustCompile(`^\d+$`)
+	if reDigits.MatchString(clean) {
+		if len(clean) >= 12 {
+			return "ugc", clean
+		}
+		return "ogv", clean
+	}
+
+	parsed, err := url.Parse(clean)
+	if err == nil {
+		path := parsed.Path
+		rePlay := regexp.MustCompile(`/play/\d+/(\d+)`)
+		playMatch := rePlay.FindStringSubmatch(path)
+		if len(playMatch) > 1 {
+			return "ogv", playMatch[1]
+		}
+
+		reVideo := regexp.MustCompile(`/video/(\d+)`)
+		videoMatch := reVideo.FindStringSubmatch(path)
+		if len(videoMatch) > 1 {
+			return "ugc", videoMatch[1]
+		}
+
+		reSeason := regexp.MustCompile(`/play/(\d+)`)
+		seasonMatch := reSeason.FindStringSubmatch(path)
+		if len(seasonMatch) > 1 {
+			return "season", seasonMatch[1]
+		}
+	}
+
+	return "ugc", clean
+}
+
+func (b *BilibiliExtractor) fetchHTML(ctx context.Context, targetURL string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return "", err
+	}
+	b.applyHeaders(req, targetURL)
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	bytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	return string(bytes), nil
+}
+
+func (b *BilibiliExtractor) parsePageMeta(html string) (string, string, string, string) {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		return "", "", "", ""
+	}
+
+	title := doc.Find(`meta[property="og:title"]`).AttrOr("content", doc.Find("title").Text())
+	title = strings.TrimSpace(strings.ReplaceAll(title, " - Bstation", ""))
+	title = strings.TrimSpace(strings.ReplaceAll(title, " HD | bilibili", ""))
+
+	thumbnail := doc.Find(`meta[property="og:image"]`).AttrOr("content", "")
+	desc := doc.Find(`meta[property="og:description"]`).AttrOr("content", "")
+
+	schemaRaw := doc.Find(`script[type="application/ld+json"]`).Text()
+	pubDate := ""
+	if schemaRaw != "" && gjson.Valid(schemaRaw) {
+		pubDate = gjson.Get(schemaRaw, "0.uploadDate").String()
+		if pubDate == "" {
+			pubDate = gjson.Get(schemaRaw, "uploadDate").String()
+		}
+		if desc == "" {
+			desc = gjson.Get(schemaRaw, "0.description").String()
+		}
+	}
+
+	return title, thumbnail, desc, pubDate
+}
+
+func (b *BilibiliExtractor) extractFirstEpFromSeason(html string) string {
+	idx := strings.Index(html, "window.__initialState=")
+	if idx == -1 {
+		return ""
+	}
+	endIdx := strings.Index(html[idx:], "</script>")
+	if endIdx == -1 {
+		return ""
+	}
+	scriptContent := html[idx : idx+endIdx]
+
+	reEp := regexp.MustCompile(`"episode_id"\s*:\s*"(\d+)"`)
+	match := reEp.FindStringSubmatch(scriptContent)
+	if len(match) > 1 {
+		return match[1]
+	}
+
+	reCall := regexp.MustCompile(`\}\)\((.*?)\)$`)
+	callMatch := reCall.FindStringSubmatch(strings.TrimSpace(scriptContent))
+	if len(callMatch) > 1 {
+		reDigitsList := regexp.MustCompile(`"(\d{7,8})"`)
+		digitMatches := reDigitsList.FindAllStringSubmatch(callMatch[1], -1)
+		if len(digitMatches) > 1 {
+			return digitMatches[1][1]
+		}
+	}
+
+	return ""
+}
+
+func (b *BilibiliExtractor) fetchPlayURL(ctx context.Context, mediaType string, targetID string) (gjson.Result, error) {
+	apiEndpoint := "https://api.biliintl.com/intl/gateway/web/playurl"
+	q := url.Values{}
+	q.Set("platform", "web")
+	q.Set("device", "wap")
+	q.Set("qn", "112")
+	q.Set("tf", "0")
+	q.Set("type", "0")
+	q.Set("s_locale", "id_ID")
+
+	referer := "https://www.bilibili.tv/"
+	if mediaType == "ogv" {
+		q.Set("ep_id", targetID)
+		referer = fmt.Sprintf("https://www.bilibili.tv/id/play/%s", targetID)
+	} else {
+		q.Set("aid", targetID)
+		referer = fmt.Sprintf("https://www.bilibili.tv/id/video/%s", targetID)
+	}
+
+	fullURL := fmt.Sprintf("%s?%s", apiEndpoint, q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
+	if err != nil {
+		return gjson.Result{}, err
+	}
+
+	b.applyHeaders(req, referer)
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return gjson.Result{}, err
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return gjson.Result{}, err
+	}
+
+	return gjson.ParseBytes(respBytes), nil
+}
+
+func (b *BilibiliExtractor) Extract(ctx context.Context, rawInput string) ExtractionResult {
+	startTime := time.Now().UnixMilli()
+
+	b.ensureSession(ctx)
+
+	targetType, targetID := b.resolveTarget(rawInput)
+
+	var title string
+	var thumbnail string
+	var description string
+	var pubDate string
+	var canonicalURL string
+	var seasonTitle string
+	var episodeName string
+
+	if targetType == "season" {
+		seasonPageURL := fmt.Sprintf("https://www.bilibili.tv/id/play/%s", targetID)
+		html, err := b.fetchHTML(ctx, seasonPageURL)
+		if err == nil {
+			title, thumbnail, description, pubDate = b.parsePageMeta(html)
+			seasonTitle = title
+			epID := b.extractFirstEpFromSeason(html)
+			if epID != "" {
+				targetID = epID
+				targetType = "ogv"
+			}
+		}
+	} else if targetType == "ogv" {
+		playPageURL := fmt.Sprintf("https://www.bilibili.tv/id/play/%s", targetID)
+		html, err := b.fetchHTML(ctx, playPageURL)
+		if err == nil {
+			title, thumbnail, description, pubDate = b.parsePageMeta(html)
+		}
+	} else {
+		videoPageURL := fmt.Sprintf("https://www.bilibili.tv/id/video/%s", targetID)
+		html, err := b.fetchHTML(ctx, videoPageURL)
+		if err == nil {
+			title, thumbnail, description, pubDate = b.parsePageMeta(html)
+		}
+	}
+
+	playData, err := b.fetchPlayURL(ctx, targetType, targetID)
+	if err != nil {
+		return ExtractionResult{
+			Success:   false,
+			Error:     &ErrorDetail{Code: "API_DISPATCH_FAILED", Message: err.Error()},
+			Timestamp: startTime,
+		}
+	}
+
+	code := playData.Get("code").Int()
+	if code != 0 {
+		return ExtractionResult{
+			Success:    false,
+			StatusCode: http.StatusForbidden,
+			Error: &ErrorDetail{
+				Code:    fmt.Sprintf("BILI_API_CODE_%d", code),
+				Message: playData.Get("message").String(),
+			},
+			Timestamp: startTime,
+		}
+	}
+
+	playurlObj := playData.Get("data.playurl")
+	durationMs := playurlObj.Get("duration").Int()
+	durationSec := durationMs / 1000
+
+	var audioStreams []AudioStream
+	for _, a := range playurlObj.Get("audio_resource").Array() {
+		rawURL := a.Get("url").String()
+		if rawURL == "" {
+			continue
+		}
+		audioStreams = append(audioStreams, AudioStream{
+			ID:        a.Get("id").String(),
+			Quality:   a.Get("quality").Int(),
+			Bandwidth: a.Get("bandwidth").Int(),
+			Codecs:    a.Get("codecs").String(),
+			DirectURL: rawURL,
+		})
+	}
+
+	var videoStreams []VideoStream
+	for _, v := range playurlObj.Get("video").Array() {
+		res := v.Get("video_resource")
+		rawURL := res.Get("url").String()
+		if rawURL == "" {
+			continue
+		}
+		q := res.Get("quality").Int()
+		videoStreams = append(videoStreams, VideoStream{
+			Quality:      q,
+			QualityLabel: b.qualityToLabel(q),
+			Width:        res.Get("width").Int(),
+			Height:       res.Get("height").Int(),
+			Codecs:       res.Get("codecs").String(),
+			FrameRate:    res.Get("frame_rate").String(),
+			Bandwidth:    res.Get("bandwidth").Int(),
+			DirectURL:    rawURL,
+		})
+	}
+
+	if targetType == "ogv" {
+		canonicalURL = fmt.Sprintf("https://www.bilibili.tv/id/play/%s", targetID)
+	} else {
+		canonicalURL = fmt.Sprintf("https://www.bilibili.tv/id/video/%s", targetID)
+	}
+
+	if title == "" {
+		title = fmt.Sprintf("Bilibili Media %s", targetID)
+	}
+
+	payload := BilibiliPayload{
+		ID:           targetID,
+		Type:         targetType,
+		Title:        title,
+		SeasonTitle:  seasonTitle,
+		Episode:      episodeName,
+		Thumbnail:    thumbnail,
+		Duration:     durationSec,
+		Description:  description,
+		PublishDate:  pubDate,
+		CanonicalURL: canonicalURL,
+		AudioStreams: audioStreams,
+		VideoStreams: videoStreams,
+		TotalStreams: len(audioStreams) + len(videoStreams),
+	}
+
+	return ExtractionResult{
+		Success:    true,
+		StatusCode: http.StatusOK,
+		Data:       payload,
+		Timestamp:  startTime,
+	}
+}
+
+func main() {
+	target := "https://www.bilibili.tv/id/video/2045910412"
+	if len(os.Args) > 1 {
+		target = os.Args[1]
+	}
+
+	extractor, err := NewBilibiliExtractor(25 * time.Second)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init_error: %v\n", err)
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+
+	result := extractor.Extract(ctx, target)
+
+	output, _ := json.MarshalIndent(result, "", "  ")
+	fmt.Println(string(output))
+}

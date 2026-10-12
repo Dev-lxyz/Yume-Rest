@@ -1,15 +1,3 @@
-/*
- * Ruvs YouTube Downloader
- * Base  : https://www.ruvs.in
- * Route : GET /download/ruvs
- *
- * Author : Vellzyy
- * Channel : https://whatsapp.com/channel/0029VbDl6c1KmCPJErq9ox3F
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
 
 module.exports = function (app) {
   const BASE = 'https://www.ruvs.in'
@@ -139,7 +127,7 @@ module.exports = function (app) {
   // ============================
   app.get('/download/yta', async (req, res) => {
     try {
-      const { url, type, format, quality } = req.query
+      const { url, type = 'mp3', quality } = req.query
 
       // 1. Validar URL
       if (!url) {
@@ -148,8 +136,7 @@ module.exports = function (app) {
           message: '❀ Falta parametro ?url=',
           usage: {
             url: 'Link de YouTube (youtube.com / youtu.be)',
-            type: 'mp3 o mp4',
-            quality: 'Ver lista en /download/ruvs/qualities'
+            quality: 'Ver lista en /download/yta/qualities'
           }
         })
       }
@@ -248,7 +235,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/ruvs/qualities
   // ============================
-  app.get('/download/ruvs/qualities', (req, res) => {
+  app.get('/download/yta/qualities', (req, res) => {
     res.json({
       status: true,
       qualities: {
@@ -264,7 +251,7 @@ module.exports = function (app) {
         }))
       },
       usage: {
-        example: '/download/ruvs?url=https://youtu.be/xxx&type=mp3&quality=320',
+        example: '/download/yta?url=https://youtu.be/xxx&quality=320',
         note: 'quality es obligatorio. Consulta esta ruta para ver todas las opciones.'
       }
     })
