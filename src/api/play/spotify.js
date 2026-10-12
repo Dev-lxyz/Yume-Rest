@@ -1,3 +1,13 @@
+/*
+ * Spotify Play/Download
+ * Routes: GET /api/play/spotify           (track individual)
+ *         GET /api/play/spotify/playlist  (playlist/album completa)
+ *
+ * Creators originales:
+ *   - IzzXd (spotidown)
+ *   - febry.is-a.dev
+ */
+
 module.exports = function (app) {
   const axios = require('axios')
   const cheerio = require('cheerio')
@@ -35,7 +45,7 @@ module.exports = function (app) {
     return data.tracks
   }
 
-  // ==================== LYRICS (mismo nexus) ====================
+  // ==================== LYRICS ====================
   async function getLyricsByUrl(spotifyUrl) {
     const { data } = await axios.get(`${NEXUS_BASE}/search/spotify-lyrics`, {
       params: { url: spotifyUrl },
@@ -45,66 +55,140 @@ module.exports = function (app) {
     return data.data
   }
 
-  // ==================== SERVIDOR 1: SPOTIDOWN ====================
+  // ==================== SPOTIDOWN v2: HELPER ====================
+  async function downloadTrackFromForm(item, cookie) {
+    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+    const form = new FormData()
+    form.append('data', item.data)
+    form.append('base', item.base)
+    form.append('token', item.token)
+
+    const res = await fetch(`${SPOTIDOWN_BASE}/action/track`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': UA,
+        'Referer': `${SPOTIDOWN_BASE}/en7`,
+        'Origin': SPOTIDOWN_BASE,
+        'Cookie': cookie || ''
+      },
+      body: form
+    })
+
+    if (!res.ok) throw new Error(`HTTP ${res.status} al descargar track`)
+
+    const json = await res.json()
+    if (json.error) throw new Error(json.message || 'Error al descargar track')
+
+    const $ = cheerio.load(json.data)
+    let mp3 = null, cover = null
+
+    $('a.abutton').each((_, el) => {
+      const text = $(el).text().toLowerCase()
+      const href = $(el).attr('href')
+      if (text.includes('mp3') && href?.startsWith('http')) mp3 = href
+      if (text.includes('cover') && href?.startsWith('http')) cover = href
+    })
+
+    return { download_mp3: mp3, download_cover: cover }
+  }
+
+  // ==================== SERVIDOR 1: SPOTIDOWN v2 ====================
   async function downloadSpotifyServer1(url) {
     if (!url.includes('spotify.com')) throw new Error('URL de Spotify invalida')
 
-    const res1 = await axios.get(`${SPOTIDOWN_BASE}/en3`, { headers: HEADERS })
-    const sessionCookie = (res1.headers['set-cookie'] || []).map(c => c.split(';')[0]).join('; ')
-    const $ = cheerio.load(res1.data)
-    const form = $('form[name="spotifyurl"]')
-    let dynamicName = '', dynamicValue = ''
-    form.find('input[type="hidden"]').each((i, elem) => {
-      const name = $(elem).attr('name')
-      const val = $(elem).attr('value')
-      if (name && name !== 'g-recaptcha-response') { dynamicName = name; dynamicValue = val }
+    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+    const form = new FormData()
+    form.append('url', url)
+    form.append('g-recaptcha-response', '')
+
+    const res = await fetch(`${SPOTIDOWN_BASE}/action`, {
+      method: 'POST',
+      headers: {
+        'User-Agent': UA,
+        'Referer': `${SPOTIDOWN_BASE}/en7`,
+        'Origin': SPOTIDOWN_BASE
+      },
+      body: form
     })
 
-    const payload = { url, 'g-recaptcha-response': '' }
-    if (dynamicName) payload[dynamicName] = dynamicValue
+    if (!res.ok) throw new Error(`HTTP ${res.status} en SpotiDown`)
 
-    const res2 = await axios.post(`${SPOTIDOWN_BASE}/action`, qs.stringify(payload), {
-      headers: {
-        ...HEADERS,
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'Origin': SPOTIDOWN_BASE,
-        'Referer': `${SPOTIDOWN_BASE}/en3`,
-        'X-Requested-With': 'XMLHttpRequest',
-        'Cookie': sessionCookie
+    const cookies = []
+    res.headers.forEach((v, k) => {
+      if (k.toLowerCase() === 'set-cookie') cookies.push(v.split(';')[0])
+    })
+    const cookieHeader = cookies.join('; ')
+
+    const json = await res.json()
+    if (json.error) throw new Error(json.message || 'Error en SpotiDown')
+
+    const $ = cheerio.load(json.data)
+    const rawForms = []
+    const tracks = []
+
+    $('form[name="submitspurl"]').each((_, el) => {
+      const rawData = $(el).find('input[name="data"]').val()
+      const base = $(el).find('input[name="base"]').val()
+      const token = $(el).find('input[name="token"]').val()
+
+      if (rawData) {
+        let parsed = {}
+        try { parsed = JSON.parse(Buffer.from(rawData, 'base64').toString('utf8')) } catch {}
+
+        rawForms.push({ data: rawData, base, token })
+        tracks.push({
+          name: parsed.name || '',
+          artist: parsed.artist || '',
+          album: parsed.album || '',
+          duration: parsed.duration || '',
+          cover: parsed.cover || '',
+          date: parsed.date || null,
+          tid: parsed.tid || ''
+        })
       }
     })
 
-    const $$ = cheerio.load(res2.data.data)
-    const formTrack = $$('form[name="submitspurl"]').first()
-    const data = formTrack.find('input[name="data"]').val()
-    const base = formTrack.find('input[name="base"]').val()
-    const token = formTrack.find('input[name="token"]').val()
-    if (!data) throw new Error('No se pudo obtener la metadata del track')
-    const metadata = JSON.parse(Buffer.from(data, 'base64').toString('utf8'))
+    if (tracks.length === 0) throw new Error('Cancion o album no encontrado en SpotiDown')
 
-    const res3 = await axios.post(`${SPOTIDOWN_BASE}/action/track`, qs.stringify({ data, base, token }), {
-      headers: {
-        ...HEADERS,
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'Origin': SPOTIDOWN_BASE,
-        'Referer': `${SPOTIDOWN_BASE}/en3`,
-        'X-Requested-With': 'XMLHttpRequest',
-        'Cookie': sessionCookie
+    const mainTitle = $('h3[itemprop="name"] .hover-underline').first().attr('title') ||
+                      $('h3[itemprop="name"]').first().text().trim() ||
+                      tracks[0].name
+
+    const isSingle = tracks.length === 1
+
+    let downloadData = null
+    try {
+      downloadData = await downloadTrackFromForm(rawForms[0], cookieHeader)
+    } catch {}
+
+    if (isSingle) {
+      const single = tracks[0]
+      return {
+        type: 'track',
+        metadata: {
+          name: single.name,
+          artist: single.artist,
+          album: single.album,
+          duration: single.duration,
+          cover: single.cover,
+          date: single.date
+        },
+        mp3: downloadData?.download_mp3 || null,
+        cover: downloadData?.download_cover || single.cover || null
       }
-    })
+    }
 
-    const $$$ = cheerio.load(res3.data.data)
-    let mp3 = null, cover = null
-    $$$('a').each((i, elem) => {
-      const href = $$$(elem).attr('href')
-      const text = $$$(elem).text().trim().toLowerCase()
-      if (text.includes('download mp3')) mp3 = href
-      if (text.includes('download cover')) cover = href
-    })
-
-    if (!mp3) throw new Error('No se pudo obtener el link de descarga MP3')
-
-    return { metadata, mp3, cover }
+    return {
+      type: 'album_or_playlist',
+      title: mainTitle,
+      total_tracks: tracks.length,
+      tracks,
+      rawForms,
+      cookie: cookieHeader,
+      first_track: downloadData
+        ? { mp3: downloadData.download_mp3, cover: downloadData.download_cover }
+        : null
+    }
   }
 
   // ==================== SERVIDOR 2: SPOTSAVER (by query) ====================
@@ -297,7 +381,7 @@ module.exports = function (app) {
     return String(artistField)
   }
 
-  // ==================== ENDPOINT ÚNICO ====================
+  // ==================== ENDPOINT: TRACK INDIVIDUAL ====================
   app.get('/api/play/spotify', async (req, res) => {
     try {
       const { q, url, lyrics } = req.query
@@ -309,7 +393,6 @@ module.exports = function (app) {
       const cacheKey = url || q
       const cached = getCache(cacheKey)
 
-      // Solo usar caché si no piden lyrics (o si ya las tiene guardadas)
       if (cached && (lyrics !== 'true' || cached.lyrics)) {
         return res.json({ status: true, cached: true, result: cached })
       }
@@ -327,7 +410,18 @@ module.exports = function (app) {
       let metadata, mp3, cover, serverUsed = 1
       try {
         const r = await downloadSpotifyServer1(trackUrl)
-        metadata = r.metadata; mp3 = r.mp3; cover = r.cover
+
+        if (r.type === 'album_or_playlist') {
+          metadata = r.tracks[0]
+          mp3 = r.first_track?.mp3 || null
+          cover = r.first_track?.cover || metadata.cover || null
+        } else {
+          metadata = r.metadata
+          mp3 = r.mp3
+          cover = r.cover
+        }
+
+        if (!mp3) throw new Error('Servidor 1 no devolvió MP3')
       } catch (e1) {
         console.log(`⚠️ Servidor 1 falló: ${e1.message}, intentando Servidor 2...`)
         serverUsed = 2
@@ -353,12 +447,10 @@ module.exports = function (app) {
         }).catch(() => ({ data: { data: {} } }))
       ])
 
-      // ============ FIX ARTISTAS ============
       const finalArtist = (trackInfo?.artists && trackInfo.artists.length)
         ? formatArtists(trackInfo.artists)
         : formatArtists(metadata.artist || trackInfo?.artist || 'Desconocido')
 
-      // ============ RESULT ============
       const result = {
         title: trackInfo?.title || metadata.name || null,
         artist: finalArtist,
@@ -382,7 +474,7 @@ module.exports = function (app) {
             instrumental: lyr.instrumental || false,
             hasWordSync: lyr.hasWordSync || false
           }
-        } catch (lyErr) {
+        } catch {
           result.lyrics = null
         }
       }
@@ -395,4 +487,93 @@ module.exports = function (app) {
       res.status(500).json({ status: false, message: e.message })
     }
   })
+
+  // ==================== ENDPOINT: PLAYLIST / ALBUM ====================
+  app.get('/api/play/spotify/playlist', async (req, res) => {
+    try {
+      const { url, limit = 20 } = req.query
+
+      if (!url) {
+        return res.json({ status: false, message: '❀ Falta parametro ?url= (URL de playlist/album de Spotify)' })
+      }
+
+      if (!url.includes('spotify.com')) {
+        return res.json({ status: false, message: '❀ URL inválida. Debe ser de Spotify' })
+      }
+
+      const started = Date.now()
+      const maxTracks = Math.min(Math.max(parseInt(limit) || 20, 1), 100)
+
+      // 1. Metadata + lista de tracks desde SpotiDown v2
+      const info = await downloadSpotifyServer1(url)
+
+      if (info.type !== 'album_or_playlist') {
+        return res.json({
+          status: false,
+          message: '❀ La URL no es una playlist ni un album (parece un solo track)'
+        })
+      }
+
+      const { title, total_tracks, tracks, rawForms, cookie } = info
+
+      // 2. Descargar cada track (en paralelo, con límite)
+      const toDownload = rawForms.slice(0, maxTracks)
+
+      const results = await Promise.all(
+        toDownload.map(async (form, idx) => {
+          const track = tracks[idx]
+          try {
+            const dl = await downloadTrackFromForm(form, cookie)
+            return {
+              index: idx + 1,
+              name: track.name,
+              artist: track.artist,
+              album: track.album,
+              duration: track.duration,
+              date: track.date,
+              cover: dl.download_cover || track.cover,
+              download_mp3: dl.download_mp3,
+              success: !!dl.download_mp3
+            }
+          } catch (e) {
+            return {
+              index: idx + 1,
+              name: track.name,
+              artist: track.artist,
+              album: track.album,
+              duration: track.duration,
+              date: track.date,
+              cover: track.cover,
+              download_mp3: null,
+              success: false,
+              error: e.message
+            }
+          }
+        })
+      )
+
+      const successCount = results.filter(r => r.success).length
+
+      res.json({
+        status: true,
+        type: 'album_or_playlist',
+        playlist: {
+          title,
+          total_tracks,
+          downloaded: successCount,
+          failed: results.length - successCount,
+          limited_to: maxTracks
+        },
+        tracks: results,
+        time_ms: Date.now() - started
+      })
+
+    } catch (err) {
+      res.json({
+        status: false,
+        message: err.message
+      })
+    }
+  })
+
 }
