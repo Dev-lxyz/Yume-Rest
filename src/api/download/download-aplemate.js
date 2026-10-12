@@ -179,6 +179,16 @@ module.exports = function (app) {
 
     const downloads = parseDownloads(trackJson.data || '')
 
+    // 🔥 Extraer SOLO el link del MP3 (el que dice "Download MP3")
+    const mp3 = downloads.find(d =>
+      (d.label || '').toLowerCase().includes('mp3')
+    ) || downloads.find(d =>
+      (d.label || '').toLowerCase().includes('download') &&
+      !(d.label || '').toLowerCase().includes('cover')
+    ) || downloads[0]
+
+    const downloadLink = mp3?.url || null
+
     return {
       source: appleUrl,
       type: 'download',
@@ -189,6 +199,9 @@ module.exports = function (app) {
       cover: match.cover,
       duration: match.duration,
       apple_id: match.apple_id,
+      // 🔥 El link directo del MP3
+      download_link: downloadLink,
+      // (opcional) dejamos la lista completa por si algo la necesita
       total_downloads: downloads.length,
       downloads
     }
@@ -208,14 +221,7 @@ module.exports = function (app) {
           message: '❀ Falta parametro ?url='
         })
       }
-/*
-      if (!/music\.apple\.com|song\/\d+/.test(appleUrl)) {
-        return res.json({
-          status: false,
-          message: '❀ URL de Apple Music inválida'
-        })
-      }
-*/
+
       // ─── Cache ───
       const cacheKey = appleUrl
       const cached = getCache(cacheKey)
@@ -229,6 +235,13 @@ module.exports = function (app) {
 
       const started = Date.now()
       const result = cmdDownload(appleUrl)
+
+      if (!result.download_link) {
+        return res.json({
+          status: false,
+          message: 'No se pudo obtener el link de descarga del MP3'
+        })
+      }
 
       setCache(cacheKey, result)
 

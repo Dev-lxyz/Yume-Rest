@@ -5,7 +5,7 @@ module.exports = function (app) {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
   }
 
-  // â”€â”€â”€ Cache 5 minutos â”€â”€â”€
+  // ─── Cache 5 minutos ───
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
 
@@ -41,11 +41,31 @@ module.exports = function (app) {
     return result || '0 segundos'
   }
 
+  // Extrae el link de descarga del nuevo formato de aplmate
+  function extractDownloadLink(data) {
+    // Formato nuevo: data.downloads[] con label "Download MP3"
+    if (data?.downloads && Array.isArray(data.downloads)) {
+      const mp3 = data.downloads.find(d => 
+        d.label && d.label.toLowerCase().includes('mp3')
+      )
+      if (mp3?.url) return mp3.url
+      // fallback: primer item
+      if (data.downloads[0]?.url) return data.downloads[0].url
+    }
+
+    // Formato viejo (compatibilidad)
+    if (data?.download_link) return data.download_link
+    if (data?.result?.download_link) return data.result.download_link
+    if (data?.url) return data.url
+
+    return null
+  }
+
   app.get('/api/play/applemusic', async (req, res) => {
     try {
       const { q } = req.query
 
-      if (!q) return res.json({ status: false, message: 'ðŸ¡ Falta el parametro ?q=' })
+      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
@@ -70,7 +90,10 @@ module.exports = function (app) {
         headers: HEADERS
       })
 
-      const downloadLink = download.data?.result?.download_link
+      // 🔥 FIX: el nuevo JSON viene en download.data.data.downloads[]
+      const downloadData = download.data?.data || download.data?.result || download.data
+      const downloadLink = extractDownloadLink(downloadData)
+
       if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
 
       // Upload audio
@@ -79,6 +102,10 @@ module.exports = function (app) {
         headers: HEADERS
       })
 
+      // 🔥 FIX: el nuevo /api/files devuelve data.data.dl y data.data.size
+      const audioData = uploadAudio.data?.data || {}
+      const finalAudioUrl = audioData.dl || audioData.url || downloadLink
+
       const result = {
         title: track.title,
         artist: track.artist,
@@ -86,10 +113,10 @@ module.exports = function (app) {
         duration: formatDuration(track.duration),
         genre: track.genre,
         date: track.release_date,
-        image: uploadCover.data?.data?.dl || track.cover,
+        image: uploadCover.data?.data?.dl || uploadCover.data?.data?.url || track.cover,
         link: track.link,
-        download: uploadAudio.data?.data?.dl || null,
-        size: uploadAudio.data?.data?.size || null
+        download: finalAudioUrl,
+        size: audioData.size || null
       }
 
       setCache(q, result)
@@ -101,37 +128,3 @@ module.exports = function (app) {
     }
   })
 }
-
-mano acabo de actuliza el endpoint aplmate y el Json lo da diferente osea
-
-ahora el Jon lo devuelva así 
-[12/10, 5:24 p.m.] ᥒᥡ᥊: /fetch https://nexus-light-zhc4.onrender.com/download/aplmate?url=https://music.apple.com/us/album/hola-feat-juhn-d%C3%ADmelo-flow-remix/1484738139?i=1484738142&uo=4
-[12/10, 5:24 p.m.] Dev: code_1791843859569.txt
-{
-  "status": true,
-  "creator": "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-  "cached": true,
-  "data": {
-    "source": "https://music.apple.com/us/album/hola-feat-juhn-dímelo-flow-remix/1484738139?i=1484738142",
-    "type": "download",
-    "scraped_at": "2026-10-12T22:24:19.480Z",
-    "title": "Hola (feat. Juhn & Dímelo Flow) [Remix]",
-    "artist": "Dalex, Lenny Tavárez, Chencho Corleone",
-    "album": "Hola (feat. Juhn & Dímelo Flow) [Remix] - Single",
-    "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/1c/81/66/1c816653-4185-1997-b724-5c73ca054543/192641390142_Cover.jpg/1200x630bb.jpg",
-    "duration": "4:09",
-    "apple_id": "1484738142",
-    "total_downloads": 2,
-    "downloads": [
-      {
-        "label": "Download MP3",
-        "url": "https://cdndl.aplmate.com/mp3?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJmaWxlbmFtZSI6IkhvbGEgKGZlYXQuIEp1aG4gJiBEXHUwMGVkbWVsbyBGbG93KSBbUmVtaXhdIC0gRGFsZXgsIExlbm55IFRhdlx1MDBlMXJleiwgQ2hlbmNobyBDb3JsZW9uZSIsImlhdCI6MTc5MTg0Mzg1OSwiZXhwIjoxNzkxODQ3NDU5LCJ1cmwiOiJPR1ZJTDJ0R2FWVTFPRVYxZGtrM1lVWXhibVJSVFhCalUwcFFjV0oyTkc1RFVYRjFTVUpLU1RkdlNYWkxNVEl5UW5CYWQzRklPRloyUzNCMlZ6SkVadz09In0.b0bGaHBi4IGHf0T00QJYdFaUcgXbT1Lp_vb7XKqNmU0"
-      },
-      {
-        "label": "Download Cover [HD]",
-        "url": "https://cdndl.aplmate.com/mp3?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJmaWxlbmFtZSI6IkhvbGEgKGZlYXQuIEp1aG4gJiBEXHUwMGVkbWVsbyBGbG93KSBbUmVtaXhdIC0gRGFsZXgsIExlbm55IFRhdlx1MDBlMXJleiwgQ2hlbmNobyBDb3JsZW9uZSIsImlhdCI6MTc5MTg0Mzg1OSwiZXhwIjoxNzkxODQ3NDU5LCJjb3ZlciI6ImNtNW9iVUpPZGtGalEwbDJkMlYyV1ZreVZsUlZZVFpUTDB0eFQwVTFXVGRNYzBkNVVtWTJNbkJMWVVsUE1HVkpVMFI1ZEVoaVEwZEVSV3RUV1VwQ1ZUWnJXa1ZoVTJRd2FFWXdNWE1yVmsxek56Uk9UMmRNYjNsVFdGUklhbVpWYURNd1YycG5VbFpIWVZaUmNVZzBOVWxOUTA1UFZrUlZkME5aVFZkNlFqSTFNMFZvUld0TmVFNXJVREZLY2psVVVsTnhWSG8zVG14a1JUQm9ielZsYlhacVVqUnpTMU5oUXk4NVJXMUJiR1kzVkhSU2RrbGhiVlkxYmt4MU5GZDUifQ.gvEdr56mNXY-FkCIyf26OocWZg5Tvmb9cR5rMBqEJpY"
-      }
-    ]
-  }
-}
-el aplmate devuelve el Json así osea el endpoint de arriba queoro que actuliza esos domas ese emd
