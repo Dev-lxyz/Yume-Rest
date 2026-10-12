@@ -165,7 +165,6 @@ module.exports = function (app) {
     const downloads = parseDownloads(trackJson.data || '')
 
     return {
-      creator: crx,
       source: appleUrl,
       type: 'download',
       scraped_at: new Date().toISOString(),

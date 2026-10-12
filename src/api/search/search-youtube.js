@@ -45,16 +45,16 @@ module.exports = function (app) {
           const r = v.videoRenderer
 
           let views = r.viewCountText?.simpleText || ''
-          views = views.replace(/ views?/i, '').trim()
+          views = views.replace(/ vistas?/i, '').trim()
 
           return {
+            Id: r.videoId,
             title: r.title?.runs?.[0]?.text || '',
-            videoId: r.videoId,
             author: r.ownerText?.runs?.[0]?.text || '',
             url: 'https://youtu.be/' + r.videoId,
             duration: r.lengthText?.simpleText || '0:00',
             views: views,
-            uploaded: r.publishedTimeText?.simpleText || '',
+            date: r.publishedTimeText?.simpleText || '',
             thumbnail:
               r.thumbnail?.thumbnails?.slice(-1)[0]?.url || ''
           }
@@ -73,3 +73,26 @@ module.exports = function (app) {
     }
   })
 }
+ano agrega ahi dale update sea más rápido endpoint con limit paramtero funciona rápido depende del limit sea rapidicimo 
+
+agrega el el Json 
+
+const descMatch =
+      watchHtml.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/) ||
+      watchHtml.match(/"attributedDescription":\{"content":"((?:[^"\\]|\\.)*)"/)
+    if (descMatch) {
+      description = descMatch[1]
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\"/g, '"')
+        .replace(/\\\//g, '/')
+        .replace(/\\\\/g, '\\')
+    }
+  } catch {}
+  
+  descripción 
+  
+  el date también arregla el tokenAT id at nose xd el date lo quiero algo así k lo muestre si muestra xd 
+  
+  
+  27/10/2026 • la hora pM o AM

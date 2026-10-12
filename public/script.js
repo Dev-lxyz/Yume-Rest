@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" stroke="currentColor" stroke-width="1.5"/><path d="M7 12h10M12 7v10" stroke="currentColor" stroke-width="1.5"/></svg>
       </div>
       <div class="brand-text">
-        <span class="brand-name">MIKU SAKURA</span>
+        <span class="brand-name">NEXUS LIGHT</span>
         <span class="brand-sub">REST · API</span>
       </div>
     </div>
@@ -257,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <span class="foot-sep">◆</span>
       <span class="foot-item" id="footer-time">--:--:--</span>
       <span class="foot-sep">◆</span>
-      <span class="foot-item">© 2025 MIKU SAKURA</span>
+      <span class="foot-item">© 2025 - 2026 I'AM SHADOW / NIGHT LIGHT</span>
     </div>
   </footer>
 </div>
