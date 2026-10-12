@@ -5,7 +5,7 @@ module.exports = function (app) {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
   }
 
-  // ─── Cache 5 minutos ───
+  // â”€â”€â”€ Cache 5 minutos â”€â”€â”€
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
 
@@ -45,7 +45,7 @@ module.exports = function (app) {
     try {
       const { q } = req.query
 
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      if (!q) return res.json({ status: false, message: 'ðŸ¡ Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
@@ -70,17 +70,8 @@ module.exports = function (app) {
         headers: HEADERS
       })
 
-      // 🔥 FIX: leer el nuevo formato data.data.downloads[0].url
-      const dlData = download.data?.data || {}
-      let downloadLink = dlData.download_link || null
-
-      if (!downloadLink && Array.isArray(dlData.downloads) && dlData.downloads.length > 0) {
-        downloadLink = dlData.downloads[0].url || null
-      }
-
-      if (!downloadLink) {
-        return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
-      }
+      const downloadLink = download.data?.result?.download_link
+      if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
 
       // Upload audio
       const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {

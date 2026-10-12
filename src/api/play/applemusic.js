@@ -5,6 +5,7 @@ module.exports = function (app) {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
   }
 
+  // ─── Cache 5 minutos ───
   const cache = new Map()
   const CACHE_TTL = 1 * 60 * 1000
 
@@ -21,22 +22,30 @@ module.exports = function (app) {
 
   function formatDuration(durationStr) {
     if (!durationStr) return 'Desconocida'
+
     const parts = durationStr.split(':')
     const minutes = parseInt(parts[0])
     const seconds = parseInt(parts[1])
+
     let result = ''
-    if (minutes > 0) result += `${minutes} minuto${minutes > 1 ? 's' : ''}`
+
+    if (minutes > 0) {
+      result += `${minutes} minuto${minutes > 1 ? 's' : ''}`
+    }
+
     if (seconds > 0) {
       if (result) result += ', '
       result += `${seconds} segundo${seconds > 1 ? 's' : ''}`
     }
+
     return result || '0 segundos'
   }
 
   app.get('/api/play/applemusic', async (req, res) => {
     try {
       const { q } = req.query
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+
+      if (!q) return res.json({ status: false, message: '🍎 Falta el parametro ?q=' })
 
       const cached = getCache(q)
       if (cached) return res.json({ status: true, cached: true, result: cached })
@@ -61,12 +70,9 @@ module.exports = function (app) {
         headers: HEADERS
       })
 
-      // 🔥 RUTA EXACTA: data.data.downloads[0].url
+      // ✅ CORREGIDO: el link está en data.downloads[0].url
       const downloadLink = download.data?.data?.downloads?.[0]?.url
-
-      if (!downloadLink) {
-        return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
-      }
+      if (!downloadLink) return res.json({ status: false, message: 'No se pudo obtener el link de descarga' })
 
       // Upload audio
       const uploadAudio = await axios.get(`${req.protocol}://${req.get("host")}/api/files`, {
