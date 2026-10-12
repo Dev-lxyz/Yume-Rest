@@ -1,21 +1,7 @@
-/*
- * Tenor Sticker Scraper
- * Base  : https://tenor.com
- * Route : GET /search/tenor
- *
- * Creator : Vellzyy
- * Channel : https://whatsapp.com/channel/0029VbDl6c1KmCPJErq9ox3F
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const API_KEY = 'AIzaSyCZt6SSh5VgVPzD9fhyzG1DprdPRhtoaR4'
   const BASE = 'https://tenor.googleapis.com/v2'
 
-  // Cache 2 min
   const cache = new Map()
   const CACHE_TTL = 2 * 60 * 1000
 
@@ -30,9 +16,6 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // ============================
-  //  GET /search/tenor
-  // ============================
   app.get('/search/tenor', async (req, res) => {
     try {
       const { q, query, limit = 50 } = req.query
