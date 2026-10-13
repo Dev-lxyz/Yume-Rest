@@ -7,9 +7,36 @@
 document.addEventListener('DOMContentLoaded', () => {
 
   /* ══════════════════════════════════════════════════════
+     BACKGROUND SLIDES · cambia cada 5s
+  ══════════════════════════════════════════════════════ */
+  const BG_SLIDES = [
+    'https://cdn.takahasii.my.id/file/29b8bff0-d23c-444a-8b2f-5e5d51fe383a?mode=attachment&exp=0&sig=7870d211921a71f13c0b94b2ad6e909e89c797cdfd3c9ab2279d39c3b0304d89',
+    'https://cdn.takahasii.my.id/file/7a8f32b8-690e-4c61-bc2b-387120a060af?mode=attachment&exp=0&sig=8e2dc6a6e721ed4fafc934b55619595151e6f73014c3367dccdd132577a4f7b4',
+    'https://cdn.takahasii.my.id/file/0b1c849a-089e-4898-b6d1-67b4fcada436?mode=attachment&exp=0&sig=2de7c6139a064db9299d88c5e0d666512be0a0f18712846bc39230d61810800d',
+    'https://cdn.takahasii.my.id/file/fd99119c-c6c7-4c9b-845a-8bfae41e43b5?mode=attachment&exp=0&sig=3b590c60ef24ba593efa764596e38bfdfb769845a72541664eb1c6a4831fa229'
+  ]
+
+  // Capa de fondo (fuera del #app para que quede detrás de todo)
+  const bgLayer = document.createElement('div')
+  bgLayer.id = 'bg-layer'
+  document.body.appendChild(bgLayer)
+
+  let bgIndex = 0
+  bgLayer.style.backgroundImage = `url('${BG_SLIDES[0]}')`
+
+  setInterval(() => {
+    bgIndex = (bgIndex + 1) % BG_SLIDES.length
+    bgLayer.style.opacity = '0'
+    setTimeout(() => {
+      bgLayer.style.backgroundImage = `url('${BG_SLIDES[bgIndex]}')`
+      bgLayer.style.opacity = '1'
+    }, 700)
+  }, 5000)
+
+  /* ══════════════════════════════════════════════════════
      SHELL
   ══════════════════════════════════════════════════════ */
-  document.body.innerHTML = `
+  document.body.insertAdjacentHTML('beforeend', `
 <div id="app">
   <header class="topbar">
     <div class="brand">
@@ -21,7 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
     </div>
     <nav class="topnav">
       <span class="status-chip" id="nav-status"><i></i>CONNECTING</span>
-      <a href="/docs" class="btn-brut">DOCS ↗</a>
+      <a href="/docs" class="btn-brut">DOCS <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M17 7H8M17 7V16"/></svg></a>
     </nav>
   </header>
 
@@ -34,8 +61,8 @@ document.addEventListener('DOMContentLoaded', () => {
       </h1>
       <div class="hero-meta">
         <span class="status-chip" id="hero-status"><i></i>CONNECTING…</span>
-        <span class="meta-item">◆ LIVE METRICS</span>
-        <span class="meta-item">◆ REFRESH 1S</span>
+        <span class="meta-item"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 12l10 10 10-10z"/></svg> LIVE METRICS</span>
+        <span class="meta-item"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 12l10 10 10-10z"/></svg> REFRESH 1S</span>
         <span class="meta-item" id="live-clock">--:--:--</span>
       </div>
     </div>
@@ -54,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <article class="card span2">
           <div class="card-head">
             <span class="card-tag">UPTIME</span>
-            <span class="card-ico">◷</span>
+            <span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
           </div>
           <div class="uptime">
             <div class="uptime-cell"><span class="uptime-num" id="up-d">0</span><span class="uptime-lbl">DAYS</span></div>
@@ -70,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <article class="card">
           <div class="card-head">
             <span class="card-tag">LATENCY</span>
-            <span class="card-ico">⚡</span>
+            <span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg></span>
           </div>
           <div class="value-line">
             <span class="value-big" id="v-latency">—</span>
@@ -82,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <article class="card">
           <div class="card-head">
             <span class="card-tag">CREATOR</span>
-            <span class="card-ico">★</span>
+            <span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.9L22 10l-5.5 5 1.7 7L12 18.3 5.8 22l1.7-7L2 10l7.1-1.1z"/></svg></span>
           </div>
           <span class="value-md" id="v-creator">—</span>
         </article>
@@ -100,16 +127,16 @@ document.addEventListener('DOMContentLoaded', () => {
         <article class="card span2">
           <div class="card-head">
             <span class="card-tag">TOTAL REQUESTS</span>
-            <span class="card-ico">↻</span>
+            <span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></span>
           </div>
           <span class="value-xl" id="v-requests">—</span>
         </article>
         <article class="card">
-          <div class="card-head"><span class="card-tag">ENDPOINTS</span><span class="card-ico">◆</span></div>
+          <div class="card-head"><span class="card-tag">ENDPOINTS</span><span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 12l10 10 10-10z"/></svg></span></div>
           <span class="value-md" id="v-endpoints">—</span>
         </article>
         <article class="card">
-          <div class="card-head"><span class="card-tag">RATE LIMIT</span><span class="card-ico">◉</span></div>
+          <div class="card-head"><span class="card-tag">RATE LIMIT</span><span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span></div>
           <span class="value-md" id="v-limit">—</span>
         </article>
       </div>
@@ -202,7 +229,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
       <div class="grid g-3">
         <article class="card span2 card-link" onclick="location.href='/docs'">
-          <div class="card-head"><span class="card-tag">DOCUMENTATION</span><span class="card-ico">↗</span></div>
+          <div class="card-head"><span class="card-tag">DOCUMENTATION</span><span class="card-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M17 7H8M17 7V16"/></svg></span></div>
           <span class="value-link">VIEW DOCS →</span>
           <span class="value-note">/DOCS</span>
         </article>
@@ -211,7 +238,6 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
     </section>
 
-    <div id="api-stats-container"></div>
     <div id="user-info-container"></div>
 
   </main>
@@ -224,7 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <span>© 2025 — 2026 I'AM SHADOW / NIGHT LIGHT</span>
   </footer>
 </div>
-`
+`)
 
   /* ══════════════════════════════════════════════════════
      STYLES · NEO-BRUTALISM
@@ -236,10 +262,10 @@ document.addEventListener('DOMContentLoaded', () => {
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 
 :root{
-  --bg:#f4f1e8;
-  --bg-1:#fffdf5;
-  --bg-2:#ffe9a8;
-  --bg-3:#ffd166;
+  --bg:#eef4ff;
+  --bg-1:#ffffff;
+  --bg-2:#dbe7ff;
+  --bg-3:#b8ccff;
   --fg:#0a0a0a;
   --fg-2:#2b2b2b;
   --acc:#ff5a1f;
@@ -263,20 +289,31 @@ html,body{
   color:var(--fg);
   font-family:var(--ui);
   -webkit-font-smoothing:antialiased;
-  background-image:
-    linear-gradient(0deg,transparent 23px,var(--bdr) 24px),
-    linear-gradient(90deg,transparent 23px,var(--bdr) 24px);
-  background-size:24px 24px;
-  background-position:-1px -1px;
+  overflow-x:hidden;
 }
-body::before{
+
+/* ═════════ BACKGROUND LAYER ═════════ */
+#bg-layer{
+  position:fixed;
+  inset:0;
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+  z-index:0;
+  transition:opacity .7s ease;
+  opacity:1;
+  filter:brightness(.55) saturate(1.1);
+  will-change:opacity,background-image;
+}
+body::after{
   content:'';
-  position:fixed;inset:0;
-  background:var(--bg);
-  opacity:.9;
+  position:fixed;
+  inset:0;
+  background:linear-gradient(180deg, rgba(10,10,30,.35), rgba(10,10,30,.55));
   z-index:0;
   pointer-events:none;
 }
+
 #app{
   position:relative;
   z-index:1;
@@ -291,7 +328,9 @@ body::before{
   align-items:center;
   justify-content:space-between;
   padding:20px 40px;
-  background:var(--bg-1);
+  background:rgba(255,255,255,.92);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
   border-bottom:var(--bdr-w) solid var(--bdr);
   position:sticky;
   top:0;
@@ -309,7 +348,7 @@ body::before{
   font-size:1.9rem;
   line-height:1;
   box-shadow:var(--shadow-sm);
-  transition:transform .15s var(--ease);
+  transition:transform .15s ease;
 }
 .brand-mark:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--bdr);}
 .brand-name{
@@ -364,7 +403,7 @@ body::before{
   letter-spacing:.16em;
   text-decoration:none;
   box-shadow:var(--shadow-sm);
-  transition:transform .15s var(--ease),box-shadow .15s var(--ease);
+  transition:transform .15s ease,box-shadow .15s ease;
   cursor:pointer;
 }
 .btn-brut:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--bdr);}
@@ -374,7 +413,9 @@ body::before{
 .hero{
   padding:60px 40px 40px;
   border-bottom:var(--bdr-w) solid var(--bdr);
-  background:var(--bg-2);
+  background:rgba(219,231,255,.88);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
   position:relative;
   overflow:hidden;
 }
@@ -438,6 +479,9 @@ body::before{
   background:var(--bg-1);
   border:2px solid var(--bdr);
   box-shadow:3px 3px 0 var(--bdr);
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
 }
 
 /* ═════════ MAIN ═════════ */
@@ -450,7 +494,7 @@ main{
 }
 
 /* ═════════ BLOCK ═════════ */
-.block{margin-bottom:44px;animation:fadeUp .5s var(--ease) both;}
+.block{margin-bottom:44px;animation:fadeUp .5s ease both;}
 .block:nth-child(1){animation-delay:.02s}
 .block:nth-child(2){animation-delay:.06s}
 .block:nth-child(3){animation-delay:.10s}
@@ -491,24 +535,23 @@ main{
 }
 
 /* ═════════ GRID ═════════ */
-.grid{
-  display:grid;
-  gap:14px;
-}
+.grid{display:grid;gap:14px;}
 .g-3{grid-template-columns:repeat(3,1fr);}
 .g-4{grid-template-columns:repeat(4,1fr);}
 .span2{grid-column:span 2;}
 
 /* ═════════ CARD ═════════ */
 .card{
-  background:var(--bg-1);
+  background:rgba(255,255,255,.94);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
   border:var(--bdr-w) solid var(--bdr);
   padding:18px 20px;
   box-shadow:var(--shadow);
   display:flex;
   flex-direction:column;
   gap:12px;
-  transition:transform .15s var(--ease),box-shadow .15s var(--ease);
+  transition:transform .15s ease,box-shadow .15s ease;
   min-height:120px;
   position:relative;
 }
@@ -534,9 +577,6 @@ main{
   background:var(--bg-3);
   border:2px solid var(--bdr);
   display:grid;place-items:center;
-  font-family:var(--mono);
-  font-size:.8rem;
-  font-weight:700;
   color:var(--fg);
   flex-shrink:0;
 }
@@ -600,7 +640,7 @@ main{
   border:var(--bdr-w) solid var(--bdr);
   align-self:flex-start;
   box-shadow:3px 3px 0 var(--bdr);
-  transition:transform .15s var(--ease);
+  transition:transform .15s ease;
 }
 .card-link{cursor:pointer;}
 .card-link:hover .value-link{transform:translate(-2px,-2px);box-shadow:5px 5px 0 var(--bdr);}
@@ -648,19 +688,24 @@ main{
   height:100%;
   width:0%;
   background:var(--acc);
-  transition:width .4s var(--ease);
+  transition:width .4s ease;
 }
 
-/* ═════════ STATS ═════════ */
-#api-stats-container, #user-info-container{
-  margin-bottom:44px;
+/* ═════════ USER CARDS ═════════ */
+#user-info-container{margin-bottom:44px;}
+.users-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
+  gap:14px;
 }
 .stats-section{
-  background:var(--bg-1);
+  background:rgba(255,255,255,.94);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
   border:var(--bdr-w) solid var(--bdr);
   padding:22px 24px;
   box-shadow:var(--shadow-lg);
-  animation:fadeUp .4s var(--ease) both;
+  animation:fadeUp .4s ease both;
 }
 .section-head{
   display:flex;align-items:center;gap:14px;
@@ -673,9 +718,6 @@ main{
   background:var(--bg-3);
   border:2px solid var(--bdr);
   display:grid;place-items:center;
-  font-family:var(--mono);
-  font-size:1rem;
-  font-weight:700;
   color:var(--fg);
   box-shadow:3px 3px 0 var(--bdr);
   flex-shrink:0;
@@ -697,134 +739,12 @@ main{
   text-transform:uppercase;
   font-weight:700;
 }
-
-/* ═════════ STAT BOXES ═════════ */
-.stats-grid{
-  display:grid;
-  grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
-  gap:12px;
-}
-.stat-box{
-  background:var(--bg-1);
-  border:var(--bdr-w) solid var(--bdr);
-  padding:14px 16px;
-  box-shadow:var(--shadow-sm);
-  transition:transform .15s var(--ease),box-shadow .15s var(--ease);
-}
-.stat-box:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--bdr);}
-.stat-box-icon{
-  width:30px;height:30px;
-  background:var(--bg-3);
-  border:2px solid var(--bdr);
-  display:grid;place-items:center;
-  font-family:var(--mono);
-  font-size:.9rem;
-  font-weight:700;
-  color:var(--fg);
-  margin-bottom:12px;
-}
-.stat-lbl{
-  font-family:var(--mono);
-  font-size:.58rem;
-  letter-spacing:.18em;
-  color:var(--fg-2);
-  text-transform:uppercase;
-  margin-bottom:8px;
-  font-weight:700;
-}
-.stat-num{
-  font-family:var(--disp);
-  font-size:2.2rem;
-  line-height:1;
-  color:var(--fg);
-  letter-spacing:.02em;
-}
-
-/* ═════════ ENDPOINTS ═════════ */
-.ep-scroll{
-  max-height:560px;
-  overflow-y:auto;
-  display:flex;
-  flex-direction:column;
-  gap:12px;
-  padding-right:8px;
-}
-.ep-scroll::-webkit-scrollbar{width:10px;}
-.ep-scroll::-webkit-scrollbar-track{background:var(--bg-2);border:2px solid var(--bdr);}
-.ep-scroll::-webkit-scrollbar-thumb{background:var(--fg);border:2px solid var(--bdr);}
-
-.ep-card{
-  background:var(--bg-1);
-  border:var(--bdr-w) solid var(--bdr);
-  padding:14px 16px;
-  display:grid;
-  grid-template-columns:auto 1fr;
-  gap:14px;
-  align-items:start;
-  box-shadow:var(--shadow-sm);
-  transition:transform .15s var(--ease),box-shadow .15s var(--ease);
-}
-.ep-card:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--bdr);}
-.ep-rank{
-  width:44px;height:44px;
-  background:var(--bg-3);
-  border:var(--bdr-w) solid var(--bdr);
-  display:grid;place-items:center;
-  font-family:var(--disp);
-  font-size:1.5rem;
-  color:var(--fg);
-  flex-shrink:0;
-  box-shadow:3px 3px 0 var(--bdr);
-}
-.ep-rank.gold{background:var(--acc-3);}
-.ep-rank.silver{background:var(--bg-2);}
-.ep-rank.bronze{background:var(--acc);color:var(--bg-1);}
-
-.ep-path{
-  font-family:var(--mono);
-  font-size:.78rem;
-  color:var(--fg);
-  margin-bottom:10px;
-  word-break:break-all;
-  line-height:1.5;
-  font-weight:700;
-  padding:6px 10px;
-  background:var(--bg-2);
-  border:2px solid var(--bdr);
-  display:inline-block;
-}
-.ep-meta{display:flex;flex-wrap:wrap;gap:6px;}
-.ep-pill{
-  display:inline-flex;align-items:center;gap:5px;
-  font-family:var(--mono);
-  font-size:.6rem;
-  padding:4px 9px;
-  border:2px solid var(--bdr);
-  background:var(--bg-1);
-  color:var(--fg);
-  letter-spacing:.04em;
-  font-weight:700;
-  box-shadow:2px 2px 0 var(--bdr);
-}
-.ep-pill.p-req{background:var(--acc-2);color:var(--bg-1);}
-.ep-pill.p-err{background:var(--err);color:var(--bg-1);}
-.ep-pill.p-ms{background:var(--acc-3);}
-.ep-pill.p-st{background:var(--ok);color:var(--bg-1);}
-.ep-pill.p-method{background:var(--fg);color:var(--bg-1);}
-.ep-pill.p-cat{background:var(--bg-3);}
-
-/* ═════════ USER CARDS ═════════ */
-.users-grid{
-  display:grid;
-  grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
-  gap:14px;
-}
 .user-card{
-  background:var(--bg-1);
+  background:rgba(255,255,255,.96);
   border:var(--bdr-w) solid var(--bdr);
   padding:16px;
   box-shadow:var(--shadow-sm);
-  transition:transform .15s var(--ease),box-shadow .15s var(--ease);
+  transition:transform .15s ease,box-shadow .15s ease;
   display:flex;
   flex-direction:column;
   gap:12px;
@@ -841,8 +761,6 @@ main{
   color:var(--bg-1);
   border:2px solid var(--bdr);
   display:grid;place-items:center;
-  font-family:var(--disp);
-  font-size:1.1rem;
   flex-shrink:0;
 }
 .user-ip{
@@ -916,7 +834,7 @@ main{
 .batt-fill{
   height:100%;
   background:var(--ok);
-  transition:width .4s var(--ease);
+  transition:width .4s ease;
 }
 .batt-fill.warn{background:var(--acc-3);}
 .batt-fill.err{background:var(--err);}
@@ -944,7 +862,6 @@ main{
   .hero{padding:40px 20px 28px;}
   main{padding:24px 20px;}
   .g-3,.g-4{grid-template-columns:repeat(2,1fr);}
-  .stats-grid{grid-template-columns:1fr 1fr;}
   .brand-name{font-size:1.5rem;}
   .hero-title{font-size:clamp(3rem,16vw,5rem);}
 }
@@ -955,7 +872,6 @@ main{
   main{padding:18px 14px;}
   .g-3,.g-4{grid-template-columns:1fr;}
   .span2{grid-column:span 1;}
-  .stats-grid{grid-template-columns:1fr;}
   .users-grid{grid-template-columns:1fr;}
   .value-xl{font-size:3rem;}
   .value-big{font-size:2.2rem;}
@@ -974,7 +890,6 @@ main{
   ══════════════════════════════════════════════════════ */
   const $id = id => document.getElementById(id)
   const set = (id,val) => { const e=$id(id); if(e) e.textContent=val }
-  const setHTML = (id,html) => { const e=$id(id); if(e) e.innerHTML=html }
   const parseNum = s => {
     if(typeof s==='number')return s
     const m=String(s||'').match(/(\d+\.?\d*)/)
@@ -1026,7 +941,6 @@ main{
   let USER_BATTERY = { level:'—', charging:'—', supported:false }
   let USER_CONN    = '—'
   let USER_SCREEN  = `${window.innerWidth}x${window.innerHeight}`
-  let USER_AGENT   = navigator.userAgent
   let USER_LANG    = navigator.language || '—'
   let USER_PLATFORM= navigator.platform || '—'
   let USER_CORES   = navigator.hardwareConcurrency || '—'
@@ -1076,14 +990,14 @@ main{
     el.innerHTML = `
 <div class="stats-section" style="animation-delay:.05s">
   <div class="section-head">
-    <div class="section-icon">◉</div>
+    <div class="section-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></div>
     <span class="section-title">YOUR INFO</span>
     <span class="section-sub">CLIENT SIDE</span>
   </div>
   <div class="users-grid">
     <div class="user-card">
       <div class="user-head">
-        <div class="user-avatar">U</div>
+        <div class="user-avatar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></div>
         <div>
           <div class="user-ip">YOU</div>
           <div class="user-ip-sub">THIS DEVICE</div>
@@ -1115,7 +1029,7 @@ main{
 
     <div class="user-card">
       <div class="user-head">
-        <div class="user-avatar">🔋</div>
+        <div class="user-avatar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg></div>
         <div>
           <div class="user-ip">BATTERY</div>
           <div class="user-ip-sub">${USER_BATTERY.supported?'SUPPORTED':'NOT AVAILABLE'}</div>
@@ -1130,7 +1044,7 @@ main{
 
     <div class="user-card">
       <div class="user-head">
-        <div class="user-avatar">⌛</div>
+        <div class="user-avatar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
         <div>
           <div class="user-ip">LOAD TIME</div>
           <div class="user-ip-sub">SINCE PAGE LOAD</div>
@@ -1165,7 +1079,7 @@ main{
       set('v-version',    d.version || '—')
       set('v-limit',      d.limit !== undefined ? d.limit.toLocaleString()+' / DÍA' : '—')
       set('v-endpoints',  d.endpoints || '—')
-      set('v-leak',       d.status?.memoryLeak ? 'DETECTED ⚠' : 'NONE ✓')
+      set('v-leak',       d.status?.memoryLeak ? 'DETECTED' : 'NONE')
 
       if(d.uptime) renderUptime(d.uptime)
 
@@ -1209,162 +1123,10 @@ main{
       set('v-load-5',    sys.load?.['5m']  || '—')
       set('v-load-15',   sys.load?.['15m'] || '—')
 
-      // Total requests (fallback al DB)
-      if(!$id('v-requests')?.dataset.filled){
-        // se llena desde fetchDB
-      }
-
     }catch(e){
       setStatus(false)
       renderLatency(999)
     }
-  }
-
-  /* ══════════════════════════════════════════════════════
-     FETCH DATABASE · /src/database.json (cada 1s)
-  ══════════════════════════════════════════════════════ */
-  async function fetchDB(){
-    try{
-      const r = await fetch('/src/database.json',{cache:'no-store'})
-      if(!r.ok) return
-      renderStats(await r.json())
-    }catch{}
-  }
-
-  function renderStats(data){
-    const container = $id('api-stats-container')
-    if(!container || !data) return
-
-    const eps   = data.endpoints || {}
-    const users = data.users || {}
-    const epKeys = Object.keys(eps)
-
-    let totalReq = 0, totalErr = 0, totalMs = 0
-    Object.values(eps).forEach(e=>{
-      totalReq += e.count || 0
-      totalErr += e.errors || 0
-      totalMs  += e.ms     || 0
-    })
-    const epCount = epKeys.length
-    const avgMs   = epCount > 0 ? (totalMs/epCount).toFixed(1) : 0
-    const errRate = totalReq > 0 ? ((totalErr/totalReq)*100).toFixed(1) : 0
-    const succRate= (100 - +errRate).toFixed(1)
-
-    // Update TOTAL REQUESTS card
-    const vr = $id('v-requests')
-    if(vr){ vr.textContent = totalReq.toLocaleString(); vr.dataset.filled='1' }
-
-    // Sort endpoints by count
-    const sorted = Object.entries(eps)
-      .sort((a,b)=> (b[1].count||0) - (a[1].count||0))
-
-    // Sort users by count
-    const sortedUsers = Object.entries(users)
-      .sort((a,b)=> (b[1].count||0) - (a[1].count||0))
-
-    const rankClass = i => i===0?'gold':i===1?'silver':i===2?'bronze':'';
-
-    // Detect method/category from pathname if available in DB
-    const detectMethod = (entry) => {
-      const v = entry?.[1] || {}
-      return v.method || (v.status === 'ok' ? 'GET' : 'GET')
-    }
-
-    container.innerHTML = `
-<div class="stats-section" style="animation-delay:.02s;margin-bottom:20px">
-  <div class="section-head">
-    <div class="section-icon">◉</div>
-    <span class="section-title">OVERVIEW</span>
-    <span class="section-sub">${new Date().toLocaleTimeString()}</span>
-  </div>
-  <div class="stats-grid">
-    <div class="stat-box"><div class="stat-box-icon">↻</div><div class="stat-lbl">TOTAL REQUESTS</div><div class="stat-num">${totalReq.toLocaleString()}</div></div>
-    <div class="stat-box"><div class="stat-box-icon">✕</div><div class="stat-lbl">TOTAL ERRORS</div><div class="stat-num">${totalErr.toLocaleString()}</div></div>
-    <div class="stat-box"><div class="stat-box-icon">✓</div><div class="stat-lbl">SUCCESS RATE</div><div class="stat-num">${succRate}%</div></div>
-    <div class="stat-box"><div class="stat-box-icon">⚠</div><div class="stat-lbl">ERROR RATE</div><div class="stat-num">${errRate}%</div></div>
-    <div class="stat-box"><div class="stat-box-icon">⚡</div><div class="stat-lbl">AVG RESPONSE</div><div class="stat-num">${avgMs}MS</div></div>
-    <div class="stat-box"><div class="stat-box-icon">◆</div><div class="stat-lbl">ENDPOINTS</div><div class="stat-num">${epCount}</div></div>
-  </div>
-</div>
-
-<div class="stats-section" style="animation-delay:.06s">
-  <div class="section-head">
-    <div class="section-icon">▲</div>
-    <span class="section-title">TOP ENDPOINTS</span>
-    <span class="section-sub">${sorted.length} ROUTES</span>
-  </div>
-  <div class="ep-scroll">
-    ${sorted.map((entry,i)=>{
-      const path = entry[0], st = entry[1] || {}
-      const errPct = st.count > 0 ? ((st.errors/st.count)*100).toFixed(1) : 0
-      const statusOk = String(st.status||'').toLowerCase().includes('200') || st.status === 'ok' || st.status === 200
-      const method = (st.method || 'GET').toUpperCase()
-      return `<div class="ep-card">
-        <div class="ep-rank ${rankClass(i)}">${String(i+1).padStart(2,'0')}</div>
-        <div>
-          <div class="ep-path">${path}</div>
-          <div class="ep-meta">
-            <span class="ep-pill p-method">${method}</span>
-            <span class="ep-pill p-req">↻ ${(st.count||0).toLocaleString()} REQ</span>
-            <span class="ep-pill p-err">✕ ${st.errors||0} ERR · ${errPct}%</span>
-            <span class="ep-pill p-ms">⚡ ${st.ms??'—'}MS</span>
-            <span class="ep-pill p-st">${statusOk?'✓':'⚠'} ${st.status??'—'}</span>
-            ${st.category?`<span class="ep-pill p-cat">◆ ${st.category}</span>`:''}
-          </div>
-        </div>
-      </div>`
-    }).join('')}
-  </div>
-</div>
-
-<div class="stats-section" style="animation-delay:.10s">
-  <div class="section-head">
-    <div class="section-icon">◉</div>
-    <span class="section-title">ACTIVE USERS</span>
-    <span class="section-sub">${sortedUsers.length} IPS</span>
-  </div>
-  <div class="users-grid">
-    ${sortedUsers.map(([ip,info])=>{
-      const count = (info.count||0).toLocaleString()
-      const date  = info.date || '—'
-      const flag  = info.country ? info.country : '◉'
-      const conn  = info.connection || '—'
-      const batt  = info.battery || '—'
-      const sc    = info.screen || '—'
-      return `<div class="user-card">
-        <div class="user-head">
-          <div class="user-avatar">${flag}</div>
-          <div>
-            <div class="user-ip">${ip}</div>
-            <div class="user-ip-sub">LAST · ${date}</div>
-          </div>
-        </div>
-        <div class="user-count-block">
-          <span class="user-count">${count}</span>
-          <span class="user-count-lbl">REQUESTS</span>
-        </div>
-        <div class="user-meta-grid">
-          <div class="user-meta-item">
-            <span class="user-meta-key">CONN</span>
-            <span class="user-meta-val">${conn}</span>
-          </div>
-          <div class="user-meta-item">
-            <span class="user-meta-key">BATT</span>
-            <span class="user-meta-val">${batt}</span>
-          </div>
-          <div class="user-meta-item" style="grid-column:span 2">
-            <span class="user-meta-key">SCREEN</span>
-            <span class="user-meta-val">${sc}</span>
-          </div>
-        </div>
-      </div>`
-    }).join('')}
-  </div>
-</div>
-
-<p style="text-align:center;font-family:var(--mono);font-size:.6rem;color:var(--fg-2);margin-top:14px;letter-spacing:.2em;text-transform:uppercase;font-weight:700;padding-bottom:6px">
-  AUTO-REFRESH · 1S · LAST UPDATE ${new Date().toLocaleTimeString()}
-</p>`
   }
 
   /* ══════════════════════════════════════════════════════
@@ -1374,7 +1136,5 @@ main{
   renderClock()
 
   fetchStatus()
-  fetchDB()
   setInterval(fetchStatus, 1000)
-  setInterval(fetchDB,     1000)
 })
