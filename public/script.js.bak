@@ -1236,3 +1236,15 @@ main{
   setInterval(fetchStatus, 3000)
   setInterval(fetchDB,     3000)
 })
+
+
+mano dale fix 
+
+.
+
+
+
+diseño 
+Neo-Brutalism / Brutalist Web Design* pap
+
+aslo también tiene mucha mmd 
