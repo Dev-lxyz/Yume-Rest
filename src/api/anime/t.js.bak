@@ -1,7 +1,9 @@
 /*
- * Ephoto360 Text Effect Generator
+ * Ephoto360 Text Effects
  * Base  : https://en.ephoto360.com
- * Route : GET /tools/ephoto
+ * Routes: GET /ephoto                     (con ?effect= o ?url=)
+ *         GET /ephoto/list                (lista completa)
+ *         GET /ephoto/{efecto}            (uno por cada efecto)
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
@@ -11,12 +13,24 @@
 module.exports = function (app) {
   const axios = require('axios')
   const cheerio = require('cheerio')
+  const fs = require('fs')
+  const path = require('path')
+  const crypto = require('crypto')
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  const FILES_DIR = path.join(process.cwd(), 'files')
 
-  // ─── Lista de efectos populares (URLs de ephoto360) ───
+  // Crear carpeta files si no existe
+  if (!fs.existsSync(FILES_DIR)) {
+    try { fs.mkdirSync(FILES_DIR, { recursive: true }) } catch {}
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  LISTA DE EFECTOS
+  //  Cada uno se convierte en un endpoint /ephoto/{id}
+  // ═══════════════════════════════════════════════════════
   const EFFECTS = {
-    // ─── Anime / Manga ───
+    // ─── Anime ───
     naruto: {
       name: 'Naruto Shippuden Logo',
       url: 'https://en.ephoto360.com/naruto-shippuden-logo-style-text-effect-online-1001.html',
@@ -35,24 +49,37 @@ module.exports = function (app) {
       inputs: 1,
       category: 'anime'
     },
-    // ─── K-Pop ───
+    // ─── K-Pop / Música ───
     blackpink: {
       name: 'BLACKPINK Style Logo',
       url: 'https://en.ephoto360.com/online-blackpink-style-logo-maker-effect-711.html',
       inputs: 1,
       category: 'kpop'
     },
-    // ─── Efectos de vidrio / niebla ───
+    // ─── Efectos de pantalla / vidrio ───
     foggy: {
-      name: 'Handwritten Text on Foggy Glass',
+      name: 'Handwritten on Foggy Glass',
       url: 'https://en.ephoto360.com/handwritten-text-on-foggy-glass-online-680.html',
       inputs: 1,
       category: 'glass'
     },
-    // ─── Neón / Brillos ───
+    // ─── Matrix ───
+    matrix: {
+      name: 'Matrix Text Effect',
+      url: 'https://en.ephoto360.com/matrix-text-effect-online-871.html',
+      inputs: 1,
+      category: 'digital'
+    },
+    // ─── Neón y luces ───
     neon: {
       name: 'Neon Light Text Effect',
       url: 'https://en.ephoto360.com/neon-light-text-effect-online-883.html',
+      inputs: 1,
+      category: 'neon'
+    },
+    neonblue: {
+      name: 'Neon Blue Text Effect',
+      url: 'https://en.ephoto360.com/neon-blue-text-effect-online-885.html',
       inputs: 1,
       category: 'neon'
     },
@@ -63,40 +90,96 @@ module.exports = function (app) {
       inputs: 1,
       category: 'metal'
     },
-    // ─── Naturaleza / Acuarela ───
+    silver: {
+      name: 'Silver Metal 3D Text',
+      url: 'https://en.ephoto360.com/silver-metal-3d-text-effect-online-803.html',
+      inputs: 1,
+      category: 'metal'
+    },
+    // ─── Fuego / Hielo ───
+    fire: {
+      name: 'Fire Text Effect',
+      url: 'https://en.ephoto360.com/fire-text-effect-online-624.html',
+      inputs: 1,
+      category: 'fire'
+    },
+    ice: {
+      name: 'Ice Text Effect',
+      url: 'https://en.ephoto360.com/ice-text-effect-online-650.html',
+      inputs: 1,
+      category: 'ice'
+    },
+    // ─── Naturaleza ───
     watercolor: {
       name: 'Watercolor Text Effect',
       url: 'https://en.ephoto360.com/watercolor-text-effect-online-727.html',
       inputs: 1,
       category: 'nature'
     },
-    // ─── Graffiti ───
+    leaf: {
+      name: 'Green Leaf Text Effect',
+      url: 'https://en.ephoto360.com/green-leaf-text-effect-online-681.html',
+      inputs: 1,
+      category: 'nature'
+    },
+    // ─── Arte urbano ───
     graffiti: {
       name: 'Graffiti Text Effect',
       url: 'https://en.ephoto360.com/graffiti-text-effect-online-664.html',
       inputs: 1,
       category: 'graffiti'
     },
-    // ─── Glitter ───
+    // ─── Brillos ───
     glitter: {
       name: 'Glitter Text Effect',
       url: 'https://en.ephoto360.com/glitter-text-effect-online-670.html',
       inputs: 1,
       category: 'glitter'
     },
-    // ─── Deadpool ───
+    // ─── Marvel / Superhéroes ───
     deadpool: {
       name: 'Deadpool Logo Style',
       url: 'https://en.ephoto360.com/create-deadpool-logo-style-text-effect-online-892.html',
       inputs: 1,
       category: 'marvel'
     },
-    // ─── Cage Letters ───
+    spiderman: {
+      name: 'Spider-Man Logo Style',
+      url: 'https://en.ephoto360.com/create-spider-man-logo-style-text-effect-online-890.html',
+      inputs: 1,
+      category: 'marvel'
+    },
+    // ─── 3D ───
     cage: {
       name: 'Cage Letters Effect',
       url: 'https://en.ephoto360.com/photo-effects-cage-letters-217.html',
       inputs: 1,
       category: '3d'
+    },
+    // ─── Otros populares ───
+    clouds: {
+      name: 'Clouds Text Effect',
+      url: 'https://en.ephoto360.com/clouds-text-effect-online-641.html',
+      inputs: 1,
+      category: 'sky'
+    },
+    luxury: {
+      name: 'Luxury Gold Style',
+      url: 'https://en.ephoto360.com/luxury-gold-text-effect-online-897.html',
+      inputs: 1,
+      category: 'luxury'
+    },
+    wood: {
+      name: 'Wood Text Effect',
+      url: 'https://en.ephoto360.com/wood-text-effect-online-660.html',
+      inputs: 1,
+      category: 'nature'
+    },
+    space: {
+      name: 'Galaxy Space Text',
+      url: 'https://en.ephoto360.com/galaxy-space-text-effect-online-750.html',
+      inputs: 1,
+      category: 'space'
     }
   }
 
@@ -115,9 +198,9 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // ═══════════════════════════════════════════
-  //  Función principal de Ephoto360
-  // ═══════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════
+  //  SCRAPER BASE
+  // ═══════════════════════════════════════════════════════
   async function ephoto(url, textInputs, maxRetries = 3) {
     const textArr = Array.isArray(textInputs) ? textInputs : [textInputs]
     let lastError
@@ -140,13 +223,11 @@ module.exports = function (app) {
         const buildServerId = $('input[name=build_server_id]').val()
 
         if (!token || !buildServer) {
-          throw new Error('Form token / build server tidak ditemukan pada halaman website Ephoto360')
+          throw new Error('Form token / build server tidak ditemukan')
         }
 
         const formParams = new URLSearchParams()
-        for (const t of textArr) {
-          formParams.append('text[]', t)
-        }
+        for (const t of textArr) formParams.append('text[]', t)
         formParams.append('token', token)
         formParams.append('build_server', buildServer)
         formParams.append('build_server_id', buildServerId)
@@ -168,9 +249,7 @@ module.exports = function (app) {
 
         const $$ = cheerio.load(String(postResponse.data))
         const formValueRaw = $$('input[name=form_value_input]').val()
-        if (!formValueRaw) {
-          throw new Error('Respon POST form_value_input tidak valid dari Ephoto360')
-        }
+        if (!formValueRaw) throw new Error('form_value_input no válido')
 
         const formValueInput = JSON.parse(formValueRaw)
         formValueInput['text[]'] = formValueInput.text
@@ -192,7 +271,7 @@ module.exports = function (app) {
         )
 
         if (!finalResponseData || !finalResponseData.image) {
-          throw new Error('API Ephoto360 tidak mengembalikan path gambar yang valid')
+          throw new Error('API no devolvió imagen')
         }
 
         const buildUrl = buildServer.endsWith('/') ? buildServer.slice(0, -1) : buildServer
@@ -206,13 +285,10 @@ module.exports = function (app) {
 
         const buffer = Buffer.from(imgRes.data)
         if (!buffer || buffer.length < 100) {
-          throw new Error('Buffer gambar dari Ephoto360 kosong atau bermasalah')
+          throw new Error('Buffer de imagen vacío')
         }
 
-        return {
-          url: fullImgUrl,
-          buffer
-        }
+        return { url: fullImgUrl, buffer }
       } catch (err) {
         lastError = err
         if (attempt < maxRetries) {
@@ -221,96 +297,166 @@ module.exports = function (app) {
       }
     }
 
-    throw new Error(`Gagal memproses Ephoto360 (${lastError?.message || 'Network / Scraper error'})`)
+    throw new Error(`Ephoto360 falló: ${lastError?.message || 'Error'}`)
   }
 
-  // ============================
-  //  GET /tools/ephoto
-  // ============================
-  app.get('/tools/ephoto', async (req, res) => {
-    try {
-      const { effect, text, text2, url, list } = req.query
+  // ═══════════════════════════════════════════════════════
+  //  GUARDAR IMAGEN EN /files/
+  // ═══════════════════════════════════════════════════════
+  async function saveImage(req, buffer, ext = '.png') {
+    const name = crypto.randomBytes(5).toString('hex') + ext
+    const filePath = path.join(FILES_DIR, name)
+    fs.writeFileSync(filePath, buffer)
 
-      // ─── Listar efectos disponibles ───
-      if (list === '1' || (!effect && !url)) {
-        const grouped = {}
-        for (const [key, val] of Object.entries(EFFECTS)) {
-          if (!grouped[val.category]) grouped[val.category] = []
-          grouped[val.category].push({
-            id: key,
-            name: val.name,
-            inputs: val.inputs,
-            url: val.url
+    const host = `${req.protocol}://${req.get('host')}`
+    return {
+      name,
+      path: filePath,
+      url: `${host}/files/${name}`
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  HANDLER REUTILIZABLE
+  // ═══════════════════════════════════════════════════════
+  function createHandler(effectId) {
+    return async (req, res) => {
+      try {
+        const meta = EFFECTS[effectId]
+        const { text, text2 } = req.query
+
+        if (!text) {
+          return res.json({
+            status: false,
+            message: `❀ Falta parametro ?text= para el efecto "${effectId}"`
           })
         }
 
-        return res.json({
-          status: true,
-          total: Object.keys(EFFECTS).length,
-          effects: EFFECTS,
-          categories: grouped
-        })
-      }
+        const texts = text2 ? [text, text2] : [text]
+        const cacheKey = `${effectId}::${texts.join('|')}`
 
-      // ─── Validar texto ───
+        const cached = getCache(cacheKey)
+        if (cached) {
+          return res.json({ status: true, cached: true, data: cached })
+        }
+
+        const started = Date.now()
+        const result = await ephoto(meta.url, texts)
+        const saved = await saveImage(req, result.buffer)
+
+        const data = {
+          effect: effectId,
+          name: meta.name,
+          category: meta.category,
+          text: texts,
+          url: saved.url,
+          size: result.buffer.length,
+          size_kb: +(result.buffer.length / 1024).toFixed(2)
+        }
+
+        setCache(cacheKey, data)
+
+        res.json({
+          status: true,
+          cached: false,
+          data,
+          time_ms: Date.now() - started
+        })
+
+      } catch (err) {
+        res.json({ status: false, message: err.message })
+      }
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  REGISTRAR UN ENDPOINT POR CADA EFECTO
+  //  Ej: /ephoto/naruto, /ephoto/matrix, /ephoto/blackpink...
+  // ═══════════════════════════════════════════════════════
+  for (const effectId of Object.keys(EFFECTS)) {
+    app.get(`/ephoto/${effectId}`, createHandler(effectId))
+  }
+
+  // ═══════════════════════════════════════════════════════
+  //  ENDPOINT LISTA
+  // ═══════════════════════════════════════════════════════
+  app.get('/ephoto/list', (req, res) => {
+    const grouped = {}
+    for (const [id, meta] of Object.entries(EFFECTS)) {
+      if (!grouped[meta.category]) grouped[meta.category] = []
+      grouped[meta.category].push({
+        id,
+        name: meta.name,
+        endpoint: `/ephoto/${id}`,
+        inputs: meta.inputs
+      })
+    }
+
+    res.json({
+      status: true,
+      total: Object.keys(EFFECTS).length,
+      categories: grouped,
+      endpoints: Object.keys(EFFECTS).map(id => `/ephoto/${id}`)
+    })
+  })
+
+  // ═══════════════════════════════════════════════════════
+  //  ENDPOINT GENÉRICO (por ?effect= o ?url=)
+  // ═══════════════════════════════════════════════════════
+  app.get('/ephoto', async (req, res) => {
+    try {
+      const { effect, text, text2, url } = req.query
+
       if (!text) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?text= (texto para el efecto)'
+          message: '❀ Falta parametro ?text='
         })
       }
 
-      // ─── Resolver URL del efecto ───
       let effectUrl = url
-      let effectMeta = null
+      let meta = null
 
       if (effect) {
         const key = String(effect).toLowerCase().trim()
         if (!EFFECTS[key]) {
           return res.json({
             status: false,
-            message: `❀ Efecto "${effect}" no encontrado. Usa ?list=1 para ver los disponibles.`,
+            message: `❀ Efecto "${effect}" no existe`,
             available: Object.keys(EFFECTS)
           })
         }
         effectUrl = EFFECTS[key].url
-        effectMeta = { id: key, ...EFFECTS[key] }
+        meta = { id: key, ...EFFECTS[key] }
       }
 
       if (!effectUrl) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?effect= o ?url='
+          message: '❀ Falta ?effect= o ?url='
         })
       }
 
-      // ─── Armar array de textos ───
       const texts = text2 ? [text, text2] : [text]
+      const cacheKey = `custom::${effectUrl}::${texts.join('|')}`
 
-      // ─── Cache ───
-      const cacheKey = `${effectUrl}::${texts.join('|')}`
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
       const result = await ephoto(effectUrl, texts)
+      const saved = await saveImage(req, result.buffer)
 
       const data = {
-        effect: effectMeta ? effectMeta.name : null,
-        effect_id: effectMeta ? effectMeta.id : null,
-        effect_url: effectUrl,
+        effect: meta ? meta.id : null,
+        name: meta ? meta.name : 'Custom',
+        category: meta ? meta.category : 'custom',
         text: texts,
-        image_url: result.url,
+        url: saved.url,
         size: result.buffer.length,
-        size_kb: +(result.buffer.length / 1024).toFixed(2),
-        base64: result.buffer.toString('base64'),
-        mime: 'image/png'
+        size_kb: +(result.buffer.length / 1024).toFixed(2)
       }
 
       setCache(cacheKey, data)
@@ -323,10 +469,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
   })
 
