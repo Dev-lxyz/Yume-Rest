@@ -23,6 +23,7 @@ const CAT_COLORS = {
   anime:'#ec4899',nsfw:'#f43f5e',stalking:'#a855f7',download:'#10b981',
   reaction:'#ec4899',play:'#f97316',api:'#06b6d4',ai:'#7c3aed',
   sticker:'#ec4899','api status':'#06b6d4',all:'#6366f1',
+  maker:'#f59e0b',manga:'#8b5cf6',
 };
 const CAT_ICONS = {
   search:'fa-magnifying-glass',random:'fa-shuffle',canvas:'fa-palette',
@@ -30,6 +31,7 @@ const CAT_ICONS = {
   stalking:'fa-user-secret',download:'fa-download',reaction:'fa-face-smile',
   play:'fa-play',api:'fa-code',ai:'fa-brain',sticker:'fa-image',
   'api status':'fa-server',all:'fa-layer-group',
+  maker:'fa-wand-magic-sparkles',manga:'fa-book-open',
 };
 const catColor = n => CAT_COLORS[n?.toLowerCase()] || '#7c3aed';
 const catIcon  = n => CAT_ICONS[n?.toLowerCase()]  || 'fa-folder';
@@ -297,16 +299,47 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 /* Response */
 .resp-panel{display:none;margin-top:10px;background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);overflow:hidden;}
 .resp-panel.open{display:block;}
-.resp-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--bdr);}
+.resp-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--bdr);flex-wrap:wrap;gap:6px;}
 .resp-status{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:var(--t2);font-family:'JetBrains Mono',monospace;}
 .resp-dot{width:6px;height:6px;border-radius:50%;background:var(--ok);}
 .resp-dot.err{background:var(--acc3);}
 .resp-actions{display:flex;gap:4px;}
 .btn-sm{padding:4px 8px;border-radius:var(--r4);border:1px solid var(--bdr);background:none;color:var(--t2);font-size:10px;cursor:pointer;transition:all .2s;}
 .btn-sm:hover{background:var(--acc);color:#fff;border-color:var(--acc);}
-.resp-content{padding:12px;font-family:'JetBrains Mono',monospace;font-size:11px;color:#7dd3fc;max-height:420px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.7;contain:content;}
-.resp-content img,.resp-content video,.resp-content audio{max-width:100%;margin-top:8px;border-radius:var(--r8);}
-.jk{color:#f472b6}.js{color:#86efac}.jn{color:#fbbf24}.jb{color:#60a5fa}.jnull{color:#a78bfa}
+/* Response tabs */
+.resp-tabs{display:flex;gap:2px;padding:6px 8px 0;background:var(--bg2);border-bottom:1px solid var(--bdr);}
+.resp-tab{padding:5px 10px;border-radius:var(--r4) var(--r4) 0 0;border:1px solid transparent;border-bottom:none;background:none;color:var(--t3);font-size:10px;font-weight:700;cursor:pointer;transition:all .15s;font-family:'Outfit',sans-serif;display:inline-flex;align-items:center;gap:4px;}
+.resp-tab:hover{color:var(--t1);}
+.resp-tab.active{background:var(--bg);color:var(--acc);border-color:var(--bdr);border-bottom-color:var(--bg);}
+.resp-body{padding:12px;max-height:460px;overflow-y:auto;contain:content;}
+.resp-body.tab-json,.resp-body.tab-raw{font-family:'JetBrains Mono',monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;line-height:1.7;}
+.resp-body.tab-json{color:#fef3c7;}
+.resp-body.tab-raw{color:#93c5fd;}
+.resp-body.tab-preview{padding:14px;}
+/* JSON colors (amarilloso) */
+.jk{color:#fbbf24}.js{color:#d9f99d}.jn{color:#fdba74}.jb{color:#a5b4fc}.jnull{color:#c4b5fd}
+/* Preview styles */
+.pv-wrap{display:flex;flex-direction:column;gap:10px;}
+.pv-img{max-width:100%;border-radius:var(--r8);box-shadow:0 8px 24px rgba(0,0,0,.4);display:block;margin:0 auto;}
+.pv-video{max-width:100%;border-radius:var(--r8);display:block;margin:0 auto;}
+.pv-audio{width:100%;border-radius:var(--r8);}
+.pv-iframe{width:100%;min-height:300px;border:none;border-radius:var(--r8);background:#fff;}
+.pv-text{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);padding:12px;font-size:12px;color:var(--t2);line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:400px;overflow-y:auto;}
+.pv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}
+.pv-card{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);padding:10px 12px;}
+.pv-card-key{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--t3);margin-bottom:4px;}
+.pv-card-val{font-size:12px;color:var(--t1);word-break:break-word;}
+.pv-card-val.num{color:#fdba74;font-family:'JetBrains Mono',monospace;}
+.pv-card-val.bool{color:#a5b4fc;font-family:'JetBrains Mono',monospace;}
+.pv-card-val.null{color:#c4b5fd;font-family:'JetBrains Mono',monospace;}
+.pv-card-val.url{color:#67e8f9;word-break:break-all;}
+.pv-list{display:flex;flex-direction:column;gap:6px;}
+.pv-list-item{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);padding:10px 12px;font-size:11px;color:var(--t1);}
+.pv-list-item-num{font-size:9px;font-weight:800;color:var(--t3);margin-right:6px;font-family:'JetBrains Mono',monospace;}
+.pv-empty{text-align:center;padding:30px 16px;color:var(--t3);font-size:12px;}
+.pv-badge{display:inline-block;padding:2px 7px;border-radius:99px;font-size:9px;font-weight:700;margin-bottom:8px;}
+.pv-badge.ok{background:rgba(16,185,129,.1);color:var(--ok);}
+.pv-badge.err{background:rgba(244,63,94,.1);color:var(--acc3);}
 /* Admin overlay */
 .admin-overlay{position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.65);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;}
 .admin-overlay.open{display:flex;}
@@ -416,7 +449,7 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .resp-content audio{display:block;width:100%;margin-top:8px;border-radius:var(--r8);}
 
 @media(max-width:1024px){.sidebar{transform:translateX(-100%);}.sidebar.open{transform:none;}.main,.footer{margin-left:0;}}
-@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}}
+@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}.resp-tabs{overflow-x:auto;}}
 `;
   document.head.appendChild(s);
   const lk=document.createElement('link');lk.rel='stylesheet';
@@ -542,6 +575,10 @@ function hl(json){
     }
   );
 }
+function isUrl(s){return typeof s==='string'&&/^https?:\/\/\S+$/i.test(s);}
+function isImgUrl(s){return isUrl(s)&&/\.(png|jpe?g|gif|webp|svg|bmp|avif)(\?.*)?$/i.test(s);}
+function isVidUrl(s){return isUrl(s)&&/\.(mp4|webm|ogg|mov|mkv)(\?.*)?$/i.test(s);}
+function isAudUrl(s){return isUrl(s)&&/\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(s);}
 
 /* 
    SPA
@@ -686,7 +723,7 @@ function renderAdminContent(){
 
 <div class="admin-section" id="atab-raw">
   <div class="admin-sec-title">settings.json</div>
-  <div style="background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);padding:12px;font-family:'JetBrains Mono',monospace;font-size:10px;color:#7dd3fc;max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.65">${hl(JSON.stringify(SETTINGS,null,2))}</div>
+  <div style="background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);padding:12px;font-family:'JetBrains Mono',monospace;font-size:10px;color:#fef3c7;max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.65">${hl(JSON.stringify(SETTINGS,null,2))}</div>
 </div>`;
 }
 
@@ -1098,7 +1135,14 @@ function buildEpBase(ep,ci,ei,isAll,catName){
         <button type="button" class="btn-sm" onclick="clearResp('${key}')"><i class="fas fa-xmark"></i></button>
       </div>
     </div>
-    <div class="resp-content" id="rc-${key}"></div>
+    <div class="resp-tabs" id="rtabs-${key}">
+      <button type="button" class="resp-tab active" data-tab="preview" onclick="switchRespTab('${key}','preview')"><i class="fas fa-eye"></i> Preview</button>
+      <button type="button" class="resp-tab" data-tab="json" onclick="switchRespTab('${key}','json')"><i class="fas fa-code"></i> JSON</button>
+      <button type="button" class="resp-tab" data-tab="raw" onclick="switchRespTab('${key}','raw')"><i class="fas fa-file-lines"></i> Raw</button>
+    </div>
+    <div class="resp-body tab-preview" id="rc-${key}" data-active-tab="preview"></div>
+    <div class="resp-body tab-json" id="rj-${key}" style="display:none"></div>
+    <div class="resp-body tab-raw" id="rr-${key}" style="display:none"></div>
   </div>
 </div>`;
   }
@@ -1181,17 +1225,110 @@ window.copyUrlByKey=function(rawKey,isAll){
   navigator.clipboard.writeText(buildUrl(c,e,isAll==='true'));toast('URL copiada ✓');
 };
 
+/* ── Response tab switcher ──── */
+window.switchRespTab=function(key,tab){
+  const tabs=$('rtabs-'+key);if(!tabs)return;
+  tabs.querySelectorAll('.resp-tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
+  const pv=$('rc-'+key),js=$('rj-'+key),rw=$('rr-'+key);
+  if(pv){pv.style.display=tab==='preview'?'':'none';pv.dataset.activeTab=tab;}
+  if(js)js.style.display=tab==='json'?'':'none';
+  if(rw)rw.style.display=tab==='raw'?'':'none';
+};
+
+/* ── Preview builder ──── */
+function buildPreview(data,rawText,ct,ok){
+  // Si es texto plano / html que no es JSON
+  const ctLower=(ct||'').toLowerCase();
+
+  // HTML
+  if(ctLower.includes('text/html') && rawText){
+    return `<div class="pv-wrap">
+      <span class="pv-badge ${ok?'ok':'err'}">${ok?'HTML':'HTTP Error'}</span>
+      <iframe class="pv-iframe" sandbox="allow-same-origin" srcdoc="${rawText.replace(/"/g,'&quot;')}"></iframe>
+    </div>`;
+  }
+
+  // Data no-JSON (texto plano)
+  if(typeof data!=='object'||data===null){
+    if(typeof rawText==='string' && rawText.trim()){
+      // ¿Es URL de media?
+      if(isImgUrl(rawText.trim())){
+        return `<div class="pv-wrap"><span class="pv-badge ok">Imagen</span><img class="pv-img" src="${esc(rawText.trim())}" alt="preview"></div>`;
+      }
+      if(isVidUrl(rawText.trim())){
+        return `<div class="pv-wrap"><span class="pv-badge ok">Video</span><video class="pv-video" controls src="${esc(rawText.trim())}"></video></div>`;
+      }
+      if(isAudUrl(rawText.trim())){
+        return `<div class="pv-wrap"><span class="pv-badge ok">Audio</span><audio class="pv-audio" controls src="${esc(rawText.trim())}"></audio></div>`;
+      }
+      if(isUrl(rawText.trim())){
+        return `<div class="pv-wrap"><span class="pv-badge ok">URL</span><a href="${esc(rawText.trim())}" target="_blank" rel="noopener" style="color:var(--acc2);word-break:break-all;font-size:12px">${esc(rawText.trim())}</a></div>`;
+      }
+      return `<div class="pv-wrap"><span class="pv-badge ${ok?'ok':'err'}">Texto</span><div class="pv-text">${esc(rawText)}</div></div>`;
+    }
+    return `<div class="pv-empty"><i class="fas fa-inbox" style="font-size:24px;opacity:.4;display:block;margin-bottom:8px"></i>Sin contenido</div>`;
+  }
+
+  // Objeto / Array JSON
+  if(Array.isArray(data)){
+    return `<div class="pv-wrap">
+      <span class="pv-badge ok">Array · ${data.length} items</span>
+      <div class="pv-list">
+        ${data.slice(0,50).map((item,i)=>`<div class="pv-list-item"><span class="pv-list-item-num">#${i+1}</span>${pvValue(item)}</div>`).join('')}
+        ${data.length>50?`<div class="pv-empty" style="padding:10px">... +${data.length-50} items más</div>`:''}
+      </div>
+    </div>`;
+  }
+
+  // Objeto plano
+  const keys=Object.keys(data);
+  // Caso especial: objeto con una sola URL (común en APIs)
+  const singleUrl=keys.length<=3?Object.values(data).find(v=>isUrl(v)):null;
+  let mediaBlock='';
+  if(singleUrl){
+    if(isImgUrl(singleUrl))mediaBlock=`<img class="pv-img" src="${esc(singleUrl)}" alt="preview">`;
+    else if(isVidUrl(singleUrl))mediaBlock=`<video class="pv-video" controls src="${esc(singleUrl)}"></video>`;
+    else if(isAudUrl(singleUrl))mediaBlock=`<audio class="pv-audio" controls src="${esc(singleUrl)}"></audio>`;
+  }
+
+  return `<div class="pv-wrap">
+    <span class="pv-badge ok">Objeto · ${keys.length} keys</span>
+    ${mediaBlock}
+    <div class="pv-cards">
+      ${keys.map(k=>`<div class="pv-card"><div class="pv-card-key">${esc(k)}</div><div class="pv-card-val">${pvValue(data[k])}</div></div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function pvValue(v){
+  if(v===null)return'<span class="pv-card-val null">null</span>';
+  if(typeof v==='boolean')return`<span class="pv-card-val bool">${v}</span>`;
+  if(typeof v==='number')return`<span class="pv-card-val num">${v}</span>`;
+  if(typeof v==='string'){
+    if(isImgUrl(v))return`<img src="${esc(v)}" style="max-width:100%;border-radius:6px;margin-top:4px" alt="">`;
+    if(isVidUrl(v))return`<video controls style="max-width:100%;border-radius:6px;margin-top:4px" src="${esc(v)}"></video>`;
+    if(isAudUrl(v))return`<audio controls style="width:100%;margin-top:4px" src="${esc(v)}"></audio>`;
+    if(isUrl(v))return`<span class="pv-card-val url"><a href="${esc(v)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">${esc(v)}</a></span>`;
+    return`<span class="pv-card-val">${esc(v)}</span>`;
+  }
+  if(Array.isArray(v))return`<span class="pv-card-val">[${v.length} items]</span>`;
+  if(typeof v==='object')return`<span class="pv-card-val">{${Object.keys(v).length} keys}</span>`;
+  return`<span class="pv-card-val">${esc(String(v))}</span>`;
+}
+
 /* ── Execute ──────────── */
 async function execute(ev,ci,ei,isAll){
   ev.preventDefault();
   const prefix=isAll?'a':'';
   const key=prefix+ci+'-'+ei;
   const btn=ev.target.querySelector('.btn-run');
-  const resp=$('resp-'+key),rc=$('rc-'+key),rdot=$('rdot-'+key),rtxt=$('rtxt-'+key);
+  const resp=$('resp-'+key),rc=$('rc-'+key),rj=$('rj-'+key),rr=$('rr-'+key),
+        rdot=$('rdot-'+key),rtxt=$('rtxt-'+key);
   const ep=DATA.categories[ci].items[ei],method=(ep.method||'GET').toUpperCase();
 
   btn.classList.add('loading');btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Ejecutando…';
-  resp.classList.add('open');rc.textContent='';
+  resp.classList.add('open');
+  if(rc)rc.innerHTML='';if(rj)rj.innerHTML='';if(rr)rr.innerHTML='';
 
   const url=buildUrl(ci,ei,isAll);
   const urlText=$('url-'+key)?.querySelector('.url-text');
@@ -1207,30 +1344,67 @@ async function execute(ev,ci,ei,isAll){
     REQ_LOG.push({url,status:res.status,ms,method,ip:getIp(),
       ts:pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds()),err:!ok});
 
+    let rawText='',jsonData=null;
 
-    let rawText='';
     if(ct.includes('application/json')){
       const raw=await res.text();rawText=raw;
-      try{const p=JSON.parse(raw);lastResp[key]=p;rc.innerHTML=hl(JSON.stringify(p,null,2));}
-      catch{rc.textContent=raw;}
+      try{jsonData=JSON.parse(raw);lastResp[key]=jsonData;}
+      catch{jsonData=null;}
     }else if(ct.includes('text/html')){
-      const raw=await res.text();rawText=raw;
-      rc.innerHTML=(!ok?`<div style="font-size:10px;color:var(--acc3);margin-bottom:7px">⚠ HTTP ${res.status}</div>`:'')+
-        `<iframe sandbox="allow-same-origin" srcdoc="${raw.replace(/"/g,'&quot;')}" style="width:100%;min-height:260px;border:none;border-radius:6px;background:#fff"></iframe>`;
+      rawText=await res.text();
     }else if(ct.includes('image/')){
-      const blob=await res.blob();rc.innerHTML=`<img src="${URL.createObjectURL(blob)}" alt="img">`;
+      const blob=await res.blob();
+      const objUrl=URL.createObjectURL(blob);
+      if(rc)rc.innerHTML=`<div class="pv-wrap"><span class="pv-badge ok">Imagen · ${ct.split('/')[1]}</span><img class="pv-img" src="${objUrl}" alt="img"></div>`;
+      if(rj)rj.textContent='(respuesta binaria — ver pestaña Preview)';
+      if(rr)rr.textContent='(respuesta binaria — ver pestaña Preview)';
     }else if(ct.includes('video/')){
-      const blob=await res.blob();rc.innerHTML=`<video controls style="width:100%"><source src="${URL.createObjectURL(blob)}"></video>`;
+      const blob=await res.blob();
+      const objUrl=URL.createObjectURL(blob);
+      if(rc)rc.innerHTML=`<div class="pv-wrap"><span class="pv-badge ok">Video</span><video class="pv-video" controls src="${objUrl}"></video></div>`;
+      if(rj)rj.textContent='(respuesta binaria — ver pestaña Preview)';
+      if(rr)rr.textContent='(respuesta binaria — ver pestaña Preview)';
     }else if(ct.includes('audio/')){
-      const blob=await res.blob();rc.innerHTML=`<audio controls><source src="${URL.createObjectURL(blob)}"></audio>`;
-    }else{const raw=await res.text();rawText=raw;rc.textContent=raw||'(vacío)';}
+      const blob=await res.blob();
+      const objUrl=URL.createObjectURL(blob);
+      if(rc)rc.innerHTML=`<div class="pv-wrap"><span class="pv-badge ok">Audio</span><audio class="pv-audio" controls src="${objUrl}"></audio></div>`;
+      if(rj)rj.textContent='(respuesta binaria — ver pestaña Preview)';
+      if(rr)rr.textContent='(respuesta binaria — ver pestaña Preview)';
+    }else{
+      rawText=await res.text();
+    }
+
+    // Preview
+    if(rc && !rc.innerHTML.trim()){
+      rc.innerHTML=buildPreview(jsonData,rawText,ct,ok);
+    }
+
+    // JSON tab
+    if(rj){
+      if(jsonData!==null)rj.innerHTML=hl(JSON.stringify(jsonData,null,2));
+      else if(ct.includes('application/json')&&rawText)rj.textContent=rawText;
+      else rj.innerHTML='<span style="color:var(--t3)">(no es JSON)</span>';
+    }
+
+    // Raw tab
+    if(rr){
+      rr.textContent=rawText||'(vacío)';
+    }
+
+    // Auto-switch a JSON si es JSON, si no Preview
+    if(ct.includes('application/json'))switchRespTab(key,'json');
+    else if(ct.includes('image/')||ct.includes('video/')||ct.includes('audio/'))switchRespTab(key,'preview');
+    else switchRespTab(key,'preview');
 
     const lineCount=rawText?rawText.split('\n').length:0;
     rtxt.textContent='HTTP '+res.status+' · '+ms+'ms'+(lineCount?' · '+lineCount+' líneas':'');
 
     toast((ok?'✓':'✗')+' HTTP '+res.status+' · '+ms+'ms');
   }catch(err){
-    rdot.className='resp-dot err';rtxt.textContent='Network Error';rc.textContent='Network Error: '+err.message;
+    rdot.className='resp-dot err';rtxt.textContent='Network Error';
+    if(rc)rc.innerHTML=`<div class="pv-empty"><i class="fas fa-triangle-exclamation" style="font-size:24px;color:var(--acc3);display:block;margin-bottom:8px"></i><span style="color:var(--acc3)">Network Error: ${esc(err.message)}</span></div>`;
+    if(rj)rj.textContent='Network Error: '+err.message;
+    if(rr)rr.textContent='Network Error: '+err.message;
     REQ_LOG.push({url,status:'ERR',ms:0,method,ip:getIp(),ts:'--:--:--',err:true});
     toast('⚠ Error de red');
   }finally{
@@ -1238,14 +1412,19 @@ async function execute(ev,ci,ei,isAll){
   }
 }
 
-
 /* ── Response actions ─── */
-window.copyResp=function(key){navigator.clipboard.writeText($('rc-'+key)?.textContent||'');toast('Copiado ✓');};
+window.copyResp=function(key){
+  const txt=$('rr-'+key)?.textContent||$('rc-'+key)?.textContent||'';
+  navigator.clipboard.writeText(txt);toast('Copiado ✓');
+};
 window.dlResp=function(key){
   const d=lastResp[key];if(!d){toast('Sin datos JSON');return;}
   const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'})),download:'resp-'+key+'.json'});
   a.click();toast('Descargado ✓');
 };
 window.clearResp=function(key){
-  $('resp-'+key)?.classList.remove('open');const rc=$('rc-'+key);if(rc)rc.innerHTML='';delete lastResp[key];
+  $('resp-'+key)?.classList.remove('open');
+  const rc=$('rc-'+key),rj=$('rj-'+key),rr=$('rr-'+key);
+  if(rc)rc.innerHTML='';if(rj)rj.innerHTML='';if(rr)rr.innerHTML='';
+  delete lastResp[key];
 };
