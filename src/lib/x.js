@@ -1,4 +1,4 @@
-import { gotScraping } from 'got-scraping'
+/*import { gotScraping } from 'got-scraping'
 
 const BEARER_TOKEN = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA'
 const QUERY_ID = 'tmhPpO5sDermwYmq3h034A'
@@ -273,4 +273,4 @@ export async function twitterVideoUrl(urlOId) {
   const videos = extraerVideos(result)
   if (!videos.length) return null
   return videos[0].url
-}
+}*/

@@ -4,7 +4,6 @@
  * Route : GET /download/twitter
  *
  * Author : I'am shadow
- * Author : febry.is-a.dev
  * GitHub : vandebry10-star
  * * Do not remove the creator's watermark, please respect the creator.
  */

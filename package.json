@@ -28,7 +28,7 @@
     "tough-cookie": "^4.1.3",
     "fast-xml-parser": "latest",
     "os": "latest",
-    "got-scraping": "latest",
+    "https-proxy-agent": "latest",
     "qrcode": "^1.5.4",
     "jsdom": "latest",
     "uuid": "^9.0.1"
