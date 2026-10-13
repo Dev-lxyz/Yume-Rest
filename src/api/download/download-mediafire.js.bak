@@ -1,10 +1,13 @@
 module.exports = function (app) {
   const axios = require('axios')
   const cheerio = require('cheerio')
+  const path = require('path')
+  const { lookup } = require('mime-types')
 
   const UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+  // ─── Cache 5 min ───
   const cache = new Map()
   const CACHE_TTL = 5 * 60 * 1000
 
@@ -96,9 +99,15 @@ module.exports = function (app) {
     const { size, uploaded, owner } = pickDetails($)
     const type = pickTypeFromFilename(filename) || (filetype ? cleanText(filetype).toLowerCase() : null)
 
-    return { downloadLink, filename, filetype, size, uploaded, owner, type }
+    const ext = path.extname(filename || '') || (type ? `.${type}` : '')
+    const mimetype = lookup(ext.toLowerCase()) || 'application/octet-stream'
+
+    return { downloadLink, filename, filetype, mimetype, size, uploaded, owner, type }
   }
 
+  // ============================
+  //  GET /download/mediafire2
+  // ============================
   app.get('/download/mediafire', async (req, res) => {
     try {
       const { url } = req.query
@@ -124,6 +133,7 @@ module.exports = function (app) {
       const data = {
         filename: scraped.filename,
         filetype: scraped.filetype,
+        mimetype: scraped.mimetype,
         size: scraped.size,
         uploaded: scraped.uploaded,
         owner: scraped.owner,

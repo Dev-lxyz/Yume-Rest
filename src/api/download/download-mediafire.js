@@ -56,16 +56,14 @@ module.exports = function (app) {
   function pickDetails($) {
     let size = null
     let uploaded = null
-    let owner = null
 
     $('ul.details li').each((_, el) => {
       const text = cleanText($(el).text())
       if (!size && /File size:/i.test(text)) size = cleanText($(el).find('span').text()) || null
       if (!uploaded && /Uploaded:/i.test(text)) uploaded = cleanText($(el).find('span').text()) || null
-      if (!owner && /Uploaded By:/i.test(text)) owner = cleanText($(el).find('span').text()) || null
     })
 
-    return { size, uploaded, owner }
+    return { size, uploaded }
   }
 
   async function mediafireDl(url, timeout = 45000) {
@@ -96,13 +94,41 @@ module.exports = function (app) {
 
     const filename = pickFilename($)
     const filetype = pickFiletypeText($)
-    const { size, uploaded, owner } = pickDetails($)
+    const { size, uploaded } = pickDetails($)
     const type = pickTypeFromFilename(filename) || (filetype ? cleanText(filetype).toLowerCase() : null)
 
     const ext = path.extname(filename || '') || (type ? `.${type}` : '')
     const mimetype = lookup(ext.toLowerCase()) || 'application/octet-stream'
 
-    return { downloadLink, filename, filetype, mimetype, size, uploaded, owner, type }
+    // ─── Owner desde la API de MediaFire ───
+    let owner = null
+    let privacy = null
+
+    try {
+      const quickKeyMatch = mediafireUrl.match(/\/file\/([^/]+)/i)
+
+      if (quickKeyMatch) {
+        const quickKey = quickKeyMatch[1]
+
+        const api = await axios.get('https://www.mediafire.com/api/1.5/file/get_info.php', {
+          params: {
+            response_format: 'json',
+            quick_key: quickKey
+          },
+          timeout: 10000,
+          validateStatus: () => true
+        })
+
+        const info = api.data?.response?.file_info
+
+        if (info) {
+          privacy = info.privacy || null
+          owner = info.owner_name || null
+        }
+      }
+    } catch {}
+
+    return { downloadLink, filename, filetype, mimetype, size, uploaded, owner, privacy, type }
   }
 
   // ============================
@@ -137,6 +163,7 @@ module.exports = function (app) {
         size: scraped.size,
         uploaded: scraped.uploaded,
         owner: scraped.owner,
+        privacy: scraped.privacy,
         type: scraped.type,
         download_url: scraped.downloadLink,
         original_url: url
