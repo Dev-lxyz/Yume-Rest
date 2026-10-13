@@ -99,7 +99,7 @@ module.exports = function (app) {
     return { downloadLink, filename, filetype, size, uploaded, owner, type }
   }
 
-  app.get('/download/mediafire2', async (req, res) => {
+  app.get('/download/mediafire', async (req, res) => {
     try {
       const { url } = req.query
 
