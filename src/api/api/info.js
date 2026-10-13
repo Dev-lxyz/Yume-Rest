@@ -12,7 +12,7 @@ module.exports = function (app) {
   const fs = require('fs')
   const os = require('os')
 
-  // ─── Settings (tolerante a errores) ───
+  // ─── Settings (tolerante) ───
   let settings = {
     version: 'unknown',
     apiSettings: { creator: 'unknown', limit: 0 }
@@ -27,41 +27,55 @@ module.exports = function (app) {
 
   const apiStartTime = Date.now()
 
-  // ─── Conteo real de endpoints desde src/endpoint.json ───
+  // ─── Contar routers desde el filesystem (src/api/*/*.js) ───
+  function countRoutersFromFs() {
+    let count = 0
+    try {
+      const apiFolder = path.join(__dirname, './src/api')
+      if (!fs.existsSync(apiFolder)) return 0
+
+      fs.readdirSync(apiFolder).forEach(folder => {
+        const folderPath = path.join(apiFolder, folder)
+        if (fs.statSync(folderPath).isDirectory()) {
+          fs.readdirSync(folderPath).forEach(file => {
+            if (path.extname(file) === '.js') count++
+          })
+        }
+      })
+    } catch {}
+    return count
+  }
+
+  // ─── Contar endpoints desde src/endpoint.json ───
   function countEndpointsFromJson() {
     try {
       const jsonPath = path.resolve(__dirname, '../../src/endpoint.json')
-      if (!fs.existsSync(jsonPath)) return { routers: 0, endpoints: 0 }
+      if (!fs.existsSync(jsonPath)) return 0
 
       const raw = fs.readFileSync(jsonPath, 'utf8')
       const data = JSON.parse(raw)
 
-      // Estructura: { categories: [ { items: [ { path, method } ] } ] }
-      let routers = 0
-      let endpoints = 0
+      let total = 0
 
+      // Estructura: { categories: [ { items: [ { path, method } ] } ] }
       if (Array.isArray(data.categories)) {
         for (const cat of data.categories) {
-          if (Array.isArray(cat.items)) {
-            routers += cat.items.length
-            endpoints += cat.items.length
-          }
+          if (Array.isArray(cat.items)) total += cat.items.length
         }
       }
 
-      // Fallback: contar desde cualquier array raíz
-      if (routers === 0 && Array.isArray(data.items)) {
-        routers = data.items.length
-        endpoints = data.items.length
+      // Fallback: data.items raíz
+      if (total === 0 && Array.isArray(data.items)) {
+        total = data.items.length
       }
 
-      return { routers, endpoints }
+      return total
     } catch {
-      return { routers: 0, endpoints: 0 }
+      return 0
     }
   }
 
-  // ─── Cache del conteo (30s) ───
+  // ─── Cache de conteos (30s) ───
   let countCache = null
   let countCacheAt = 0
   const COUNT_TTL = 30 * 1000
@@ -70,7 +84,10 @@ module.exports = function (app) {
     const now = Date.now()
     if (countCache && now - countCacheAt < COUNT_TTL) return countCache
 
-    countCache = countEndpointsFromJson()
+    countCache = {
+      routers: countRoutersFromFs(),
+      endpoints: countEndpointsFromJson()
+    }
     countCacheAt = now
     return countCache
   }
@@ -90,8 +107,8 @@ module.exports = function (app) {
     return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'
   }
 
-  // ─── Info (sin latencia falsa ni delays) ───
-  function getApiInfo() {
+  // ─── Info (sin delay, con latency real) ───
+  function getApiInfo(startTime) {
     const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
     const counts = getCounts()
 
@@ -99,19 +116,20 @@ module.exports = function (app) {
     const cpus = os.cpus()
     const load = os.loadavg()
 
-    // ─── RAM del proceso (sin bug de 93%) ───
-    // "usage" real basado en RSS vs total del sistema, o heap vs heapTotal
-    // Usamos heapUsed / heapTotal pero corregido
+    // Latencia real de ejecución del handler
+    const latencyMs = Number(process.hrtime.bigint() - startTime) / 1e6
+
+    // Heap usage real
     const heapUsagePercent = mem.heapTotal > 0
       ? ((mem.heapUsed / mem.heapTotal) * 100).toFixed(2)
       : '0.00'
 
-    // Sistema operativo (más preciso que el propio proceso)
+    // Sistema
     const totalMem = os.totalmem()
     const freeMem = os.freemem()
     const usedMem = totalMem - freeMem
 
-    // ─── Disco (usa statfsSync, con fallback) ───
+    // Disco
     let disk = {
       total: 'unknown',
       used: 'unknown',
@@ -138,7 +156,7 @@ module.exports = function (app) {
       creator: settings?.apiSettings?.creator || 'unknown',
       version: settings?.version || 'unknown',
       uptime: formatUptime(uptimeSeconds),
-      latency: '0ms', // eliminado el delay artificial — si quieres medirlo, hazlo fuera
+      latency: latencyMs.toFixed(2) + 'ms',
       routers: counts.routers,
       endpoints: counts.endpoints,
       limit: settings?.apiSettings?.limit || 0,
@@ -176,7 +194,7 @@ module.exports = function (app) {
         heapUsed: gb(mem.heapUsed),
         external: gb(mem.external),
         arrayBuffers: gb(mem.arrayBuffers || 0),
-        usage: heapUsagePercent + '%' // ahora es heapUsed / heapTotal real
+        usage: heapUsagePercent + '%'
       },
 
       disk,
@@ -189,10 +207,11 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Handler sin async para máxima velocidad ───
+  // ─── Handler ───
   app.get('/api/info', (req, res) => {
     try {
-      const info = getApiInfo()
+      const start = process.hrtime.bigint()
+      const info = getApiInfo(start)
       res.json({
         status: true,
         data: info
