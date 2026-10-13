@@ -24,7 +24,6 @@ module.exports = function (app) {
     'Sec-Fetch-Site': 'same-origin'
   }
 
-  // Cliente axios reutilizable (NO se crea uno por request)
   const client = axios.create({
     maxRedirects: 6,
     timeout: 15000,
@@ -32,76 +31,43 @@ module.exports = function (app) {
     validateStatus: () => true
   })
 
-  // ─── Cache de mime types por extensión ───
+  // ─── Cache 5 min ───
+  const cache = new Map()
+  const CACHE_TTL = 5 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
   const MIME_MAP = {
-    // Archive
-    zip: 'application/zip',
-    rar: 'application/vnd.rar',
-    '7z': 'application/x-7z-compressed',
-    tar: 'application/x-tar',
-    gz: 'application/gzip',
-    bz2: 'application/x-bzip2',
-    xz: 'application/x-xz',
-    // Document
-    pdf: 'application/pdf',
-    doc: 'application/msword',
+    zip: 'application/zip', rar: 'application/vnd.rar', '7z': 'application/x-7z-compressed',
+    tar: 'application/x-tar', gz: 'application/gzip', bz2: 'application/x-bzip2', xz: 'application/x-xz',
+    pdf: 'application/pdf', doc: 'application/msword',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     xls: 'application/vnd.ms-excel',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ppt: 'application/vnd.ms-powerpoint',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    txt: 'text/plain',
-    json: 'application/json',
-    xml: 'application/xml',
-    csv: 'text/csv',
-    // Image
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    png: 'image/png',
-    gif: 'image/gif',
-    webp: 'image/webp',
-    bmp: 'image/bmp',
-    svg: 'image/svg+xml',
-    ico: 'image/x-icon',
-    // Video
-    mp4: 'video/mp4',
-    mkv: 'video/x-matroska',
-    avi: 'video/x-msvideo',
-    mov: 'video/quicktime',
-    webm: 'video/webm',
-    flv: 'video/x-flv',
-    wmv: 'video/x-ms-wmv',
-    // Audio
-    mp3: 'audio/mpeg',
-    wav: 'audio/wav',
-    flac: 'audio/flac',
-    m4a: 'audio/mp4',
-    aac: 'audio/aac',
-    ogg: 'audio/ogg',
-    opus: 'audio/opus',
-    wma: 'audio/x-ms-wma',
-    // APK / Executable
-    apk: 'application/vnd.android.package-archive',
-    xapk: 'application/xapk',
-    exe: 'application/x-msdownload',
-    msi: 'application/x-msi',
-    deb: 'application/x-debian-package',
-    rpm: 'application/x-rpm',
-    dmg: 'application/x-apple-diskimage',
-    app: 'application/x-apple-bundle',
-    // Text / Code
-    js: 'text/javascript',
-    css: 'text/css',
-    html: 'text/html',
-    py: 'text/x-python',
-    java: 'text/x-java',
-    c: 'text/x-c',
-    cpp: 'text/x-c++',
-    // Font
-    ttf: 'font/ttf',
-    otf: 'font/otf',
-    woff: 'font/woff',
-    woff2: 'font/woff2'
+    txt: 'text/plain', json: 'application/json', xml: 'application/xml', csv: 'text/csv',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+    webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', ico: 'image/x-icon',
+    mp4: 'video/mp4', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+    mov: 'video/quicktime', webm: 'video/webm', flv: 'video/x-flv', wmv: 'video/x-ms-wmv',
+    mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4',
+    aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/opus', wma: 'audio/x-ms-wma',
+    apk: 'application/vnd.android.package-archive', xapk: 'application/xapk',
+    exe: 'application/x-msdownload', msi: 'application/x-msi',
+    deb: 'application/x-debian-package', rpm: 'application/x-rpm',
+    dmg: 'application/x-apple-diskimage', app: 'application/x-apple-bundle',
+    js: 'text/javascript', css: 'text/css', html: 'text/html',
+    ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2'
   }
 
   function getMimeType(filename) {
@@ -114,7 +80,7 @@ module.exports = function (app) {
     if (!filename) return 'Unknown'
     const ext = filename.split('.').pop()?.toLowerCase() || ''
 
-    const categories = {
+    const cats = {
       archive: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'],
       document: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'json', 'xml', 'csv'],
       image: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'],
@@ -126,7 +92,7 @@ module.exports = function (app) {
       code: ['js', 'css', 'html', 'py', 'java', 'c', 'cpp']
     }
 
-    for (const [type, exts] of Object.entries(categories)) {
+    for (const [type, exts] of Object.entries(cats)) {
       if (exts.includes(ext)) return type.charAt(0).toUpperCase() + type.slice(1)
     }
 
@@ -136,7 +102,12 @@ module.exports = function (app) {
   function formatDate(date) {
     if (!date) return ''
     try {
-      return new Date(date).toLocaleString('en-US', {
+      if (typeof date === 'string' && /^[A-Z][a-z]+day,/i.test(date)) return date
+
+      const d = new Date(date)
+      if (isNaN(d.getTime())) return String(date)
+
+      return d.toLocaleString('en-US', {
         weekday: 'long',
         year: 'numeric',
         month: 'long',
@@ -147,34 +118,22 @@ module.exports = function (app) {
         hour12: true
       })
     } catch {
-      return ''
+      return String(date)
     }
   }
 
-  // ─── Limpiar filename duplicado ───
   function cleanFilename(raw) {
     if (!raw) return ''
-
     let name = String(raw).trim()
 
-    // Si el nombre se repite 2+ veces seguidas, quedarnos solo con una
-    // Ej: "file.apkfile.apk" → "file.apk"
-    const halfLen = Math.floor(name.length / 2)
     if (name.length % 2 === 0) {
-      const first = name.slice(0, halfLen)
-      const second = name.slice(halfLen)
-      if (first === second) {
-        name = first
-      }
+      const half = name.length / 2
+      if (name.slice(0, half) === name.slice(half)) return name.slice(0, half).trim()
     }
 
-    // Si el nombre completo se repite en cualquier parte
-    for (let size = Math.min(100, Math.floor(name.length / 2)); size >= 4; size--) {
+    for (let size = Math.min(120, Math.floor(name.length / 2)); size >= 4; size--) {
       const sub = name.slice(0, size)
-      if (name === sub + sub) {
-        name = sub
-        break
-      }
+      if (name === sub + sub) return sub.trim()
     }
 
     return name.trim()
@@ -191,10 +150,9 @@ module.exports = function (app) {
     const bodyText = $('body').text().toLowerCase()
 
     if (bodyText.includes('captcha') || bodyText.includes('verify you are not a robot')) {
-      throw new Error('Captcha detected — cannot bypass')
+      throw new Error('Captcha detected')
     }
 
-    // ─── Download link ───
     const download =
       $('#downloadButton').attr('href') ||
       $('a#download_link').attr('href') ||
@@ -205,7 +163,6 @@ module.exports = function (app) {
 
     if (!download) throw new Error('Download link not found')
 
-    // ─── Filename ───
     let filename =
       $('.filename').first().text().trim() ||
       $('.file-name').first().text().trim() ||
@@ -215,55 +172,35 @@ module.exports = function (app) {
 
     if (filename) filename = cleanFilename(filename)
 
-    // ─── Filesize ───
     let filesize = null
     const sizeText = $('.dl-btn-label, .file-size, #download_link a').text()
     const sizeMatch = sizeText.match(/\(([^)]+)\)|\s*(\d+(?:\.\d+)?\s*(?:MB|GB|KB|bytes?))/i)
     if (sizeMatch) filesize = sizeMatch[1] || sizeMatch[2] || null
 
-    // ─── File type (por extensión, NO por CSS) ───
     const filetype = getFileType(filename)
     const mimetype = getMimeType(filename)
 
-    // ─── Uploaded ───
     let uploaded =
       $('.details li:contains("Uploaded") span').text().trim() ||
+      $('.details li:contains("Uploaded")').text().replace(/Uploaded/i, '').trim() ||
       $('.upload-date').text().trim() ||
+      $('time').attr('datetime') ||
       $('time').text().trim() ||
       null
 
-    // ─── Description ───
+    if (!uploaded) {
+      const rawHtml = typeof data === 'string' ? data : String(data)
+      const dateMatch =
+        rawHtml.match(/"created"\s*:\s*"([^"]+)"/) ||
+        rawHtml.match(/title="([^"]*(?:AM|PM)[^"]*)"/) ||
+        rawHtml.match(/<li[^>]*>Uploaded\s*<span[^>]*>([^<]+)<\/span>/i)
+      if (dateMatch) uploaded = dateMatch[1]
+    }
+
     const description =
       $('meta[property="og:description"]').attr('content') ||
       $('meta[name="description"]').attr('content') ||
       'not found description.'
-
-    // ─── Metadata extra desde API (paralelo, sin bloquear) ───
-    let privacy = null
-    let owner_name = null
-
-    const quickKeyMatch = url.match(/\/file\/([^/]+)/i)
-
-    if (quickKeyMatch) {
-      try {
-        const api = await client.get('https://www.mediafire.com/api/1.5/file/get_info.php', {
-          params: {
-            response_format: 'json',
-            quick_key: quickKeyMatch[1]
-          },
-          timeout: 5000
-        })
-
-        const info = api.data?.response?.file_info
-
-        if (info) {
-          privacy = info.privacy || null
-          owner_name = info.owner_name || null
-          if (info.created) uploaded = formatDate(info.created)
-          if (!filename && info.filename) filename = cleanFilename(info.filename)
-        }
-      } catch {}
-    }
 
     return {
       filename: filename || '',
@@ -271,8 +208,6 @@ module.exports = function (app) {
       mimetype: mimetype || '',
       filesize: filesize || '',
       uploaded: uploaded ? formatDate(uploaded) : '',
-      privacy: privacy || '',
-      owner_name: owner_name || '',
       description: description || undefined,
       download_url: download,
       original_url: url,
@@ -301,10 +236,23 @@ module.exports = function (app) {
         })
       }
 
+      // ─── Cache ───
+      const cached = getCache(url)
+      if (cached) {
+        return res.json({
+          status: true,
+          cached: true,
+          data: cached
+        })
+      }
+
       const result = await scrapeMediaFire(url)
+
+      setCache(url, result)
 
       res.json({
         status: true,
+        cached: false,
         data: result
       })
 
