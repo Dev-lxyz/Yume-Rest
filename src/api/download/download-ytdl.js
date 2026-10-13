@@ -1,8 +1,7 @@
 /*
- * azk.com.pl YouTube Downloader
- * Base: https://azk.com.pl
- * API : https://api.azk.com.pl
- * Route : GET /download/ytdl
+ * ytmp3
+ * Base  : https://id.ytmp3.mobi/mp3
+ * Route : GET /download/ytmp3-mobi
  *
  * Creator: IzzXd
  * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
@@ -14,205 +13,219 @@
 
 module.exports = function (app) {
   const axios = require('axios')
+  const { HttpsProxyAgent } = require('https-proxy-agent')
 
-  const BASE = 'https://azk.com.pl'
-  const API_BASE = 'https://api.azk.com.pl'
+  const BASE_URL = 'https://id.ytmp3.mobi/mp3/'
+  const PROXY_API = 'https://api.ikyyxd.my.id/v2l/proxy-free/ikyy-xsample'
+  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36'
 
-  const defaultHeaders = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-    'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-    'Origin': BASE,
-    'Referer': `${BASE}/`
+  let proxies = []
+  let proxyIndex = 0
+  let proxyReady = false
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms))
   }
 
-  function extractVideoId(input) {
-    if (!input || typeof input !== 'string') return null
-    const trimmed = input.trim()
-    if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed
-    const match = trimmed.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/|live\/))([a-zA-Z0-9_-]{11})/)
-    return match ? match[1] : null
+  function extractVideoId(urlOrId) {
+    if (!urlOrId) return null
+    const str = String(urlOrId).trim()
+    if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str
+
+    const match = str.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/|watch\?.+&v=))([\w-]{11})/)
+    if (match && match[1]) return match[1]
+    return null
   }
 
-  async function requestWithRetry(config, maxRetries = 3, retryDelay = 1200) {
-    let lastErr
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
+  async function fetchProxies() {
+    if (proxyReady && proxies.length) return
+    const res = await axios.get(PROXY_API, { timeout: 10000 })
+    if (Array.isArray(res.data)) {
+      proxies = res.data.filter(p => typeof p === 'string' && p.split(':').length === 4)
+      proxyReady = true
+    }
+  }
+
+  function rotateProxy() {
+    if (proxies.length) proxyIndex = (proxyIndex + 1) % proxies.length
+  }
+
+  function getProxyAgent() {
+    if (!proxies.length) return null
+    const p = proxies[proxyIndex]
+    const parts = p.split(':')
+    if (parts.length !== 4) return null
+    const agentUrl = `http://${parts[2]}:${parts[3]}@${parts[0]}:${parts[1]}`
+    try {
+      return new HttpsProxyAgent(agentUrl)
+    } catch {
+      return null
+    }
+  }
+
+  async function makeRequest(url, useProxy = false) {
+    const config = {
+      method: 'get',
+      url,
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Referer': BASE_URL,
+        'Origin': 'https://id.ytmp3.mobi'
+      },
+      timeout: 30000,
+      validateStatus: s => s < 600,
+      transformResponse: [v => v]
+    }
+
+    if (useProxy && proxies.length) {
+      const agent = getProxyAgent()
+      if (agent) {
+        config.httpsAgent = agent
+        config.httpAgent = agent
+      }
+    }
+
+    return axios(config)
+  }
+
+  function safeJson(d) {
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
+    }
+    return d
+  }
+
+  async function initSession(useProxy = false) {
+    const initUrl = `https://a.ymcdn.org/api/v1/init?p=y&23=1llum1n471&_=${Math.random()}`
+    const res = await makeRequest(initUrl, useProxy)
+    const data = safeJson(res.data)
+    if (!data || data.error !== 0 || !data.convertURL) {
+      throw new Error((data && data.message) || 'Inisialisasi API ytmp3 gagal')
+    }
+    return data.convertURL
+  }
+
+  async function convertVideo(convertUrl, videoId, format = 'mp3', useProxy = false) {
+    const targetUrl = `${convertUrl}&v=${encodeURIComponent(videoId)}&f=${encodeURIComponent(format)}&_=${Math.random()}`
+    const res = await makeRequest(targetUrl, useProxy)
+    const data = safeJson(res.data)
+    if (!data) throw new Error('Respon konversi kosong')
+    if (data.error && data.error !== 0) {
+      throw new Error(data.message || `Error konversi code: ${data.error}`)
+    }
+
+    if (data.redirect === 1 && data.redirectURL) {
+      return convertVideo(data.redirectURL, videoId, format, useProxy)
+    }
+
+    return data
+  }
+
+  async function pollProgress(progressUrl, useProxy = false) {
+    const maxAttempts = 40
+    let lastData = null
+
+    for (let i = 0; i < maxAttempts; i++) {
+      await sleep(1500)
       try {
-        return await axios(config)
+        const res = await makeRequest(progressUrl, useProxy)
+        const data = safeJson(res.data)
+        lastData = data
+
+        if (data && data.error && data.error !== 0) {
+          throw new Error(data.message || `Error progress code: ${data.error}`)
+        }
+
+        if (data && typeof data.progress === 'number' && data.progress >= 3) {
+          return data
+        }
       } catch (err) {
-        lastErr = err
-        if (attempt < maxRetries - 1) {
-          await new Promise(resolve => setTimeout(resolve, retryDelay * (attempt + 1)))
+        if (i >= maxAttempts - 1) throw err
+      }
+    }
+
+    return lastData
+  }
+
+  async function ytmp3(videoInput, format = 'mp3', retries = 3) {
+    const videoId = extractVideoId(videoInput)
+    if (!videoId) throw new Error('URL atau Video ID YouTube tidak valid')
+
+    const selectedFormat = String(format).toLowerCase() === 'mp4' ? 'mp4' : 'mp3'
+    let usingProxy = false
+
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const convertUrl = await initSession(usingProxy)
+        const convertRes = await convertVideo(convertUrl, videoId, selectedFormat, usingProxy)
+
+        let title = convertRes.title || ''
+        let finalProgress = 3
+
+        if (convertRes.progressURL) {
+          const progRes = await pollProgress(convertRes.progressURL, usingProxy)
+          if (progRes && progRes.title) title = progRes.title
+          if (progRes && typeof progRes.progress === 'number') finalProgress = progRes.progress
         }
-      }
-    }
-    throw lastErr
-  }
 
-  async function convertFormat(videoId, fmt, authKey, options = {}) {
-    const initRes = await requestWithRetry({
-      method: 'GET',
-      url: `${API_BASE}/api/v1/init?_=${Date.now()}`,
-      headers: { ...defaultHeaders, 'Authorization': `Bearer ${authKey}` },
-      timeout: options.timeout || 15000
-    })
+        const downloadUrl = convertRes.downloadURL || `https://ydl.ymcdn.org/api/v1/download/${convertRes.hash}/${videoId}`
 
-    const convertURL = initRes.data && initRes.data.convertURL
-    if (!convertURL) throw new Error(`Failed to obtain convert endpoint for ${fmt}`)
-
-    let fetchUrl = `${convertURL}&v=${videoId}&f=${fmt}&_=${Date.now()}`
-    let step = 0
-    let convertData = null
-
-    while (step < 10) {
-      const fetchRes = await requestWithRetry({
-        method: 'GET',
-        url: `${API_BASE}/fetch?url=${encodeURIComponent(fetchUrl)}`,
-        headers: defaultHeaders,
-        timeout: options.timeout || 20000
-      })
-
-      convertData = fetchRes.data
-      if (convertData && convertData.redirect === 1 && convertData.redirectURL) {
-        fetchUrl = `${convertData.redirectURL}&_=${Date.now()}`
-        step++
-      } else {
-        break
-      }
-    }
-
-    if (!convertData || convertData.error) {
-      throw new Error((convertData && convertData.error) || `Conversion initialization failed for ${fmt}`)
-    }
-
-    let title = convertData.title || ''
-    const progressURL = convertData.progressURL
-    const downloadURL = convertData.downloadURL
-
-    if (!downloadURL) throw new Error(`Download URL not found for ${fmt}`)
-
-    if (progressURL) {
-      let attempts = 0
-      const maxAttempts = options.maxPollingAttempts || 30
-      const pollInterval = options.pollInterval || 2000
-
-      while (attempts < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, pollInterval))
-        const progressRes = await requestWithRetry({
-          method: 'GET',
-          url: `${API_BASE}/fetch?url=${encodeURIComponent(progressURL + '&_=' + Date.now())}`,
-          headers: defaultHeaders,
-          timeout: options.timeout || 15000
-        })
-
-        const pData = progressRes.data
-        if (pData && pData.error && pData.error !== 0) {
-          throw new Error(`Conversion error for ${fmt}: ${pData.error}`)
+        return {
+          videoId,
+          title,
+          format: selectedFormat,
+          download: downloadUrl,
+          progress: finalProgress
         }
-        if (pData && pData.title) title = pData.title
-        if (pData && pData.progress >= 3) break
-        attempts++
+      } catch (err) {
+        if (attempt >= retries) throw err
+        try {
+          await fetchProxies()
+          usingProxy = true
+          rotateProxy()
+        } catch {}
+        await sleep(1000)
       }
     }
-
-    const finalDownloadUrl = `${downloadURL}&v=${videoId}&f=${fmt}&r=y2mate.gs`
-
-    return { format: fmt, title, downloadUrl: finalDownloadUrl }
   }
 
-  async function azkDownload(inputUrl, format = 'all', options = {}) {
-    const videoId = extractVideoId(inputUrl)
-    if (!videoId) throw new Error('Invalid YouTube URL or Video ID')
-
-    const authRes = await requestWithRetry({
-      method: 'GET',
-      url: `${API_BASE}/api/v1/auth?_=${Date.now()}`,
-      headers: defaultHeaders,
-      timeout: options.timeout || 15000
-    })
-
-    const key = authRes.data && authRes.data.key
-    if (!key) throw new Error('Failed to obtain authorization token')
-
-    const requested = String(format).toLowerCase()
-    const formatsToConvert = requested === 'mp3' ? ['mp3'] : (requested === 'mp4' ? ['mp4'] : ['mp3', 'mp4'])
-
-    const conversionResults = await Promise.all(
-      formatsToConvert.map(fmt => convertFormat(videoId, fmt, key, options))
-    )
-
-    let resolvedTitle = ''
-    const downloads = []
-    const downloadMap = {}
-
-    for (const item of conversionResults) {
-      if (!resolvedTitle && item.title) resolvedTitle = item.title
-      downloads.push({ format: item.format, downloadUrl: item.downloadUrl })
-      downloadMap[item.format] = item.downloadUrl
-    }
-
-    if (formatsToConvert.length === 1) {
-      return {
-        videoId,
-        title: resolvedTitle,
-        format: formatsToConvert[0],
-        downloadUrl: downloadMap[formatsToConvert[0]]
-      }
-    }
-
-    return {
-      videoId,
-      title: resolvedTitle,
-      downloads,
-      mp3: downloadMap.mp3 || null,
-      mp4: downloadMap.mp4 || null
-    }
-  }
-
-  // ─── Cache 5 minutos ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
-  }
-
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
-
+  // ============================
+  //  GET /download/ytmp3-mobi
+  // ============================
   app.get('/download/ytdl', async (req, res) => {
     try {
-      const { url, format = 'all' } = req.query
+      const { url, q, format = 'mp3' } = req.query
+      const input = url || q
 
-      if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+      if (!input) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url= o ?q='
+        })
       }
 
       const fmt = String(format).toLowerCase()
-      if (!['mp3', 'mp4', 'all'].includes(fmt)) {
-        return res.json({ status: false, message: '❀ format debe ser mp3, mp4 o all' })
-      }
-
-      const cacheKey = `${url}|${fmt}`
-      const cached = getCache(cacheKey)
-      if (cached) {
-        return res.json({ status: true, cached: true, data: cached })
+      if (!['mp3', 'mp4'].includes(fmt)) {
+        return res.json({
+          status: false,
+          message: '❀ format debe ser mp3 o mp4'
+        })
       }
 
       const started = Date.now()
-      const data = await azkDownload(url, fmt)
-      data.time = `${((Date.now() - started) / 1000).toFixed(2)}s`
+      const result = await ytmp3(input, fmt)
 
-      setCache(cacheKey, data)
-
-      res.json({ status: true, cached: false, data })
+      res.json({
+        status: true,
+        data: result,
+        time_ms: Date.now() - started
+      })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
 
