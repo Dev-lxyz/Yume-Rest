@@ -32,6 +32,18 @@ module.exports = function (app) {
     return `${m}:${String(s).padStart(2, '0')}`
   }
 
+  // Extrae el ID y tipo desde un link de Deezer
+  function parseDeezerUrl(input) {
+    if (!input) return null
+    const str = String(input).trim()
+    if (!/deezer\.com|deezer\.page\.link/i.test(str)) return null
+
+    const m = str.match(/\/(track|album|artist|playlist)\/(\d+)/)
+    if (m) return { type: m[1], id: m[2] }
+
+    return null
+  }
+
   // Pide el detalle de un track solo para sacar release_date
   async function getReleaseDate(trackId) {
     try {
@@ -42,9 +54,92 @@ module.exports = function (app) {
     }
   }
 
+  // Formatea un track individual desde la API de Deezer
+  function formatTrack(t, date = null) {
+    return {
+      id: t.id,
+      title: t.title,
+      artist: t.artist?.name || null,
+      album: t.album?.title || null,
+      duration: `${t.duration}s (${formatDuration(t.duration)})`,
+      date: date,
+      thumbnail: t.album?.cover_big || t.album?.cover_medium || t.album?.cover || null,
+      preview: t.preview || null,
+      link: t.link,
+      rank: t.rank || 0,
+      explicit: t.explicit_lyrics || false
+    }
+  }
+
   async function searchDeezer(q, limit = 10, includeDate = false) {
     if (!q) throw new Error('Falta parametro ?q=')
 
+    // ─── Si es un link de Deezer, resolver directo ───
+    const parsed = parseDeezerUrl(q)
+
+    if (parsed) {
+      // Track por ID
+      if (parsed.type === 'track') {
+        const r = await client.get(`https://api.deezer.com/track/${parsed.id}`)
+        const t = r.data
+        if (!t || t.error) {
+          throw new Error(t?.error?.message || 'Track no encontrado')
+        }
+        return [formatTrack(t, t.release_date || null)]
+      }
+
+      // Album por ID
+      if (parsed.type === 'album') {
+        const r = await client.get(`https://api.deezer.com/album/${parsed.id}`)
+        const a = r.data
+        if (!a || a.error) {
+          throw new Error(a?.error?.message || 'Álbum no encontrado')
+        }
+
+        const releaseDate = a.release_date || null
+        const tracks = Array.isArray(a.tracks?.data) ? a.tracks.data.slice(0, limit) : []
+
+        return tracks.map(t => {
+          // Completar el album manualmente porque el endpoint /album/{id} no lo trae en cada track
+          const enriched = {
+            ...t,
+            album: {
+              title: a.title,
+              cover_big: a.cover_big,
+              cover_medium: a.cover_medium,
+              cover: a.cover
+            }
+          }
+          return formatTrack(enriched, includeDate ? releaseDate : null)
+        })
+      }
+
+      // Playlist por ID
+      if (parsed.type === 'playlist') {
+        const r = await client.get(`https://api.deezer.com/playlist/${parsed.id}`)
+        const p = r.data
+        if (!p || p.error) {
+          throw new Error(p?.error?.message || 'Playlist no encontrada')
+        }
+
+        const tracks = Array.isArray(p.tracks?.data) ? p.tracks.data.slice(0, limit) : []
+        return tracks.map(t => formatTrack(t, null))
+      }
+
+      // Artist por ID
+      if (parsed.type === 'artist') {
+        const r = await client.get(`https://api.deezer.com/artist/${parsed.id}/top?limit=${limit}`)
+        const data = r.data
+        if (!data || data.error) {
+          throw new Error(data?.error?.message || 'Artista no encontrado')
+        }
+
+        const tracks = Array.isArray(data.data) ? data.data : []
+        return tracks.map(t => formatTrack(t, null))
+      }
+    }
+
+    // ─── Búsqueda normal por texto ───
     const res = await client.get('https://api.deezer.com/search', {
       params: { q, limit }
     })

@@ -1,16 +1,3 @@
-/*
- * ytmp3
- * Base  : https://id.ytmp3.mobi/mp3
- * Route : GET /download/ytmp3-mobi
- *
- * Creator: IzzXd
- * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const { HttpsProxyAgent } = require('https-proxy-agent')
@@ -189,13 +176,10 @@ module.exports = function (app) {
     }
   }
 
-  // ============================
-  //  GET /download/ytmp3-mobi
-  // ============================
   app.get('/download/ytdl', async (req, res) => {
     try {
-      const { url, q, format = 'mp3' } = req.query
-      const input = url || q
+      const { url, format = 'mp3' } = req.query
+      const input = url
 
       if (!input) {
         return res.json({
