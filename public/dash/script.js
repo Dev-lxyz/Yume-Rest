@@ -12,13 +12,9 @@ let uptimeTimer  = null;
 let apiStartTime = null;
 let ADMIN_OPEN   = false;
 
-// NUEVOS: favoritos, historial
-let FAVORITES = new Set(JSON.parse(localStorage.getItem('favs')||'[]'));
-let HISTORY   = JSON.parse(localStorage.getItem('history')||'[]');
-let FILTER_FAV = false;
-
 const REQ_LOG = [];
 let CLIENT_IP = '—';
+// obtener IP real del cliente una sola vez
 fetch('https://api.ipify.org?format=json').then(r=>r.json()).then(d=>{ CLIENT_IP=d.ip||'—'; }).catch(()=>{});
 const getIp = () => CLIENT_IP;
 
@@ -69,9 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loaderProgress(90,'Renderizando…');
     renderAll();
     updateNotifBadge();
-    updateFavBadge();
     loaderDone();
-    initKeyboard();
   }).catch(err=>{
     console.error('[Nexus]',err);
     const lt=$('loader-txt'),lb=$('loader-bar');
@@ -131,10 +125,8 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .icon-btn{width:34px;height:34px;border-radius:var(--r8);border:1px solid var(--bdr);background:transparent;color:var(--t2);cursor:pointer;display:grid;place-items:center;font-size:13px;transition:background .2s,color .2s,border-color .2s;position:relative;}
 .icon-btn:hover{background:var(--acc);color:#fff;border-color:var(--acc);}
 .icon-btn.admin-btn.unlocked{background:rgba(99,102,241,.15);border-color:var(--acc);color:var(--acc);}
-.icon-btn.fav-active{background:rgba(245,158,11,.15);border-color:var(--warn);color:var(--warn);}
 .notif-badge{position:absolute;top:-4px;right:-4px;width:16px;height:16px;border-radius:50%;background:var(--acc3);color:#fff;font-size:8px;font-weight:800;display:none;align-items:center;justify-content:center;border:2px solid var(--bg1);}
 .notif-badge.show{display:flex;}
-.fav-badge{background:var(--warn);}
 /* Layout */
 .layout{display:flex;margin-top:60px;min-height:calc(100vh - 60px);position:relative;z-index:1;}
 /* Sidebar */
@@ -244,15 +236,12 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 /* Cat section */
 .cat-section{display:none;}
 .cat-section.active{display:block;}
-.sec-head{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--bdr);flex-wrap:wrap;}
+.sec-head{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--bdr);}
 .sec-icon{width:40px;height:40px;border-radius:var(--r12);display:grid;place-items:center;font-size:18px;color:#fff;background:linear-gradient(135deg,var(--acc),var(--acc2));flex-shrink:0;}
 .sec-name{font-size:21px;font-weight:800;}
 .sec-sub{font-size:11px;color:var(--t2);}
 .back-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:var(--r8);border:1px solid var(--bdr);background:none;color:var(--t2);font-size:11px;font-weight:700;cursor:pointer;transition:all .2s;white-space:nowrap;}
 .back-btn:hover{background:var(--acc);color:#fff;border-color:var(--acc);}
-.run-all-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:var(--r8);border:1px solid rgba(16,185,129,.3);background:rgba(16,185,129,.08);color:var(--ok);font-size:11px;font-weight:700;cursor:pointer;transition:all .2s;white-space:nowrap;font-family:'Outfit',sans-serif;}
-.run-all-btn:hover{background:var(--ok);color:#fff;border-color:var(--ok);}
-.run-all-btn.loading{opacity:.5;pointer-events:none;}
 /* Search */
 .search-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);margin-bottom:14px;transition:border-color .2s;}
 .search-bar:focus-within{border-color:var(--acc);}
@@ -261,9 +250,8 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .search-bar input::placeholder{color:var(--t3);}
 /* Endpoint */
 .eps-list{display:flex;flex-direction:column;gap:6px;}
-.ep{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r12);overflow:hidden;transition:border-color .15s;position:relative;}
+.ep{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r12);overflow:hidden;transition:border-color .15s;}
 .ep:hover:not(.disabled){border-color:var(--bdr2);}
-.ep.favorite{border-color:rgba(245,158,11,.35);}
 .ep.disabled{opacity:.35;pointer-events:none;}
 .ep.hidden{display:none;}
 .ep-head{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;user-select:none;}
@@ -280,9 +268,6 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .ep-badge.on{background:rgba(16,185,129,.1);color:var(--ok);}
 .ep-badge.off{background:rgba(244,63,94,.1);color:var(--acc3);}
 .ep-hits{font-size:8px;padding:2px 6px;border-radius:99px;font-weight:700;background:rgba(6,182,212,.1);color:var(--acc2);flex-shrink:0;}
-.ep-fav{width:24px;height:24px;border-radius:var(--r4);background:none;border:1px solid var(--bdr);color:var(--t3);cursor:pointer;display:grid;place-items:center;font-size:11px;transition:all .2s;flex-shrink:0;}
-.ep-fav:hover{border-color:var(--warn);color:var(--warn);}
-.ep-fav.on{background:rgba(245,158,11,.1);border-color:var(--warn);color:var(--warn);}
 .ep-chev{width:24px;height:24px;border-radius:var(--r4);background:none;border:1px solid var(--bdr);color:var(--t3);cursor:pointer;display:grid;place-items:center;font-size:10px;transition:all .2s;flex-shrink:0;}
 .ep-chev:hover{background:var(--acc);color:#fff;border-color:var(--acc);}
 .ep-chev.open{transform:rotate(180deg);}
@@ -318,7 +303,7 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 .resp-status{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:var(--t2);font-family:'JetBrains Mono',monospace;}
 .resp-dot{width:6px;height:6px;border-radius:50%;background:var(--ok);}
 .resp-dot.err{background:var(--acc3);}
-.resp-actions{display:flex;gap:4px;flex-wrap:wrap;}
+.resp-actions{display:flex;gap:4px;}
 .btn-sm{padding:4px 8px;border-radius:var(--r4);border:1px solid var(--bdr);background:none;color:var(--t2);font-size:10px;cursor:pointer;transition:all .2s;}
 .btn-sm:hover{background:var(--acc);color:#fff;border-color:var(--acc);}
 /* Response tabs */
@@ -463,58 +448,8 @@ html[data-theme=light] .header{background:rgba(240,242,248,.92);}
 /* fix audio in resp-content */
 .resp-content audio{display:block;width:100%;margin-top:8px;border-radius:var(--r8);}
 
-/* ═════════ COMMAND PALETTE ═════════ */
-.cmd-overlay{position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.7);backdrop-filter:blur(10px);display:none;align-items:flex-start;justify-content:center;padding-top:12vh;}
-.cmd-overlay.open{display:flex;}
-.cmd-panel{background:var(--bg1);border:1px solid var(--bdr2);border-radius:var(--r16);width:min(600px,92vw);max-height:64vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 40px 100px rgba(0,0,0,.7);}
-.cmd-input-wrap{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--bdr);}
-.cmd-input-wrap i{color:var(--acc);font-size:14px;}
-.cmd-input{flex:1;background:none;border:none;outline:none;color:var(--t1);font-family:'Outfit',sans-serif;font-size:15px;font-weight:500;}
-.cmd-input::placeholder{color:var(--t3);}
-.cmd-kbd{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--t3);padding:3px 7px;background:var(--bg3);border:1px solid var(--bdr);border-radius:var(--r4);}
-.cmd-results{overflow-y:auto;max-height:calc(64vh - 62px);padding:8px;}
-.cmd-group-label{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;color:var(--t3);padding:10px 10px 4px;}
-.cmd-item{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:var(--r8);cursor:pointer;transition:background .12s;color:var(--t2);}
-.cmd-item:hover,.cmd-item.selected{background:var(--bg3);color:var(--t1);}
-.cmd-item.selected{background:rgba(99,102,241,.15);color:var(--acc);}
-.cmd-item-ico{width:28px;height:28px;border-radius:var(--r8);display:grid;place-items:center;font-size:12px;flex-shrink:0;}
-.cmd-item-info{flex:1;min-width:0;}
-.cmd-item-title{font-size:12px;font-weight:700;margin-bottom:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.cmd-item-sub{font-size:10px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'JetBrains Mono',monospace;}
-.cmd-item-badge{font-size:8px;padding:2px 6px;border-radius:99px;background:var(--bg4);color:var(--t3);font-weight:800;text-transform:uppercase;flex-shrink:0;}
-.cmd-empty{text-align:center;padding:32px 20px;color:var(--t3);font-size:12px;}
-
-/* ═════════ HISTORY MODAL ═════════ */
-.hist-overlay{position:fixed;inset:0;z-index:1150;background:rgba(0,0,0,.7);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:20px;}
-.hist-overlay.open{display:flex;}
-.hist-panel{background:var(--bg1);border:1px solid var(--bdr2);border-radius:var(--r16);width:min(720px,96vw);max-height:82vh;display:flex;flex-direction:column;box-shadow:0 32px 80px rgba(0,0,0,.7);overflow:hidden;}
-.hist-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--bdr);gap:10px;flex-wrap:wrap;}
-.hist-head-left{display:flex;align-items:center;gap:10px;}
-.hist-title{font-size:14px;font-weight:800;display:flex;align-items:center;gap:8px;}
-.hist-title i{color:var(--acc);}
-.hist-actions{display:flex;gap:6px;flex-wrap:wrap;}
-.hist-body{overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px;}
-.hist-row{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);transition:border-color .2s;cursor:pointer;}
-.hist-row:hover{border-color:var(--acc);}
-.hist-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex-shrink:0;}
-.hist-dot.err{background:var(--acc3);}
-.hist-info{flex:1;min-width:0;}
-.hist-url{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
-.hist-meta{font-size:9px;color:var(--t3);margin-top:2px;font-family:'JetBrains Mono',monospace;display:flex;gap:8px;flex-wrap:wrap;}
-.hist-meta span{display:inline-flex;align-items:center;gap:3px;}
-.hist-status{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;padding:3px 8px;border-radius:var(--r4);background:rgba(16,185,129,.1);color:var(--ok);flex-shrink:0;}
-.hist-status.err{background:rgba(244,63,94,.1);color:var(--acc3);}
-.hist-empty{text-align:center;padding:40px 20px;color:var(--t3);font-size:12px;}
-.hist-empty i{font-size:32px;opacity:.4;display:block;margin-bottom:12px;}
-
-/* Shortcuts panel */
-.kbd-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 0;}
-.kbd-row{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r8);font-size:11px;}
-.kbd-keys{display:flex;gap:4px;}
-.kbd-key{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--t1);padding:2px 6px;background:var(--bg3);border:1px solid var(--bdr2);border-radius:var(--r4);}
-
 @media(max-width:1024px){.sidebar{transform:translateX(-100%);}.sidebar.open{transform:none;}.main,.footer{margin-left:0;}}
-@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}.resp-tabs{overflow-x:auto;}.kbd-list{grid-template-columns:1fr;}}
+@media(max-width:768px){.content{padding:16px 14px 20px;}.hero-title{font-size:26px;}.meta-grid{grid-template-columns:repeat(2,1fr);}.cats-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));}.creator-wrap{flex-wrap:wrap;}.creator-link{margin-left:0;}.footer{margin-left:0;}.admin-info-grid{grid-template-columns:1fr;}.resp-tabs{overflow-x:auto;}}
 `;
   document.head.appendChild(s);
   const lk=document.createElement('link');lk.rel='stylesheet';
@@ -541,9 +476,6 @@ function injectShell(){
   </a>
   <div class="hdr-right">
     <div class="pill pill-ok"><div class="pill-dot"></div><span id="status-text">Online</span></div>
-    <button class="icon-btn" onclick="openCmdPalette()" title="Buscar (Ctrl+K)"><i class="fas fa-magnifying-glass"></i></button>
-    <button class="icon-btn" onclick="openHistory()" title="Historial (Ctrl+H)"><i class="fas fa-clock-rotate-left"></i></button>
-    <button class="icon-btn" onclick="toggleFavFilter()" id="fav-btn" title="Favoritos"><i class="fas fa-star"></i><span class="notif-badge fav-badge" id="fav-badge">0</span></button>
     <button class="icon-btn" onclick="toggleTheme()" title="Tema"><i class="fas fa-circle-half-stroke"></i></button>
     <button class="icon-btn" onclick="goNotifs()" title="Notificaciones"><i class="fas fa-bell"></i><span class="notif-badge" id="notif-badge">0</span></button>
     <button class="icon-btn admin-btn" id="admin-btn" onclick="openAdmin()" title="Admin"><i class="fas fa-lock"></i></button>
@@ -555,7 +487,6 @@ function injectShell(){
     <div>
       <div class="sb-label">Navegación</div>
       <button class="sb-item" id="nav-home" onclick="goHome()"><i class="fas fa-house"></i> Home</button>
-      <button class="sb-item" id="nav-favs" onclick="showFavorites()"><i class="fas fa-star"></i> Favoritos<span class="sb-badge" id="sb-fav-count">0</span></button>
       <button class="sb-item" id="nav-notifs" onclick="goNotifs()"><i class="fas fa-bell"></i> Notificaciones</button>
       <button class="sb-item" onclick="selectAll()"><i class="fas fa-layer-group"></i> All Endpoints<span class="sb-badge" id="sb-all-count">0</span></button>
       <a class="sb-item" href="/status" target="_blank"><i class="fas fa-circle-check"></i> Status</a>
@@ -573,8 +504,6 @@ function injectShell(){
   </main>
 </div>
 <div id="toast"><i class="fas fa-check"></i><span id="toast-msg">OK</span></div>
-
-<!-- Admin -->
 <div class="admin-overlay" id="admin-overlay">
   <div class="admin-panel">
     <div class="admin-header">
@@ -583,38 +512,7 @@ function injectShell(){
     </div>
     <div class="admin-body" id="admin-body"></div>
   </div>
-</div>
-
-<!-- Command palette -->
-<div class="cmd-overlay" id="cmd-overlay">
-  <div class="cmd-panel">
-    <div class="cmd-input-wrap">
-      <i class="fas fa-magnifying-glass"></i>
-      <input class="cmd-input" id="cmd-input" placeholder="Buscar endpoints, categorías, acciones…" oninput="filterCmd()" onkeydown="cmdKey(event)">
-      <span class="cmd-kbd">ESC</span>
-    </div>
-    <div class="cmd-results" id="cmd-results"></div>
-  </div>
-</div>
-
-<!-- History -->
-<div class="hist-overlay" id="hist-overlay">
-  <div class="hist-panel">
-    <div class="hist-head">
-      <div class="hist-head-left">
-        <div class="hist-title"><i class="fas fa-clock-rotate-left"></i> Historial de ejecuciones</div>
-        <span class="hist-status" id="hist-count">0</span>
-      </div>
-      <div class="hist-actions">
-        <button class="btn-sm" onclick="exportHistory()"><i class="fas fa-download"></i> Exportar</button>
-        <button class="btn-sm" onclick="clearHistory()"><i class="fas fa-trash"></i> Limpiar</button>
-        <button class="btn-sm" onclick="closeHistory()"><i class="fas fa-xmark"></i></button>
-      </div>
-    </div>
-    <div class="hist-body" id="hist-body"></div>
-  </div>
-</div>
-`;
+</div>`;
 }
 
 /* 
@@ -665,18 +563,6 @@ function updateNotifBadge(){
   const n=NOTIFS.filter(x=>x.enabled!==false).length;
   b.textContent=n;b.classList.toggle('show',n>0);
 }
-function updateFavBadge(){
-  const b=$('fav-badge');if(!b)return;
-  const n=FAVORITES.size;
-  b.textContent=n;b.classList.toggle('show',n>0);
-  const sb=$('sb-fav-count');if(sb)sb.textContent=n;
-}
-function saveFavs(){localStorage.setItem('favs',JSON.stringify([...FAVORITES]));updateFavBadge();}
-function saveHistory(){
-  // Mantener solo 100 últimas
-  HISTORY=HISTORY.slice(-100);
-  localStorage.setItem('history',JSON.stringify(HISTORY));
-}
 function hl(json){
   json=json.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return json.replace(
@@ -693,253 +579,6 @@ function isUrl(s){return typeof s==='string'&&/^https?:\/\/\S+$/i.test(s);}
 function isImgUrl(s){return isUrl(s)&&/\.(png|jpe?g|gif|webp|svg|bmp|avif)(\?.*)?$/i.test(s);}
 function isVidUrl(s){return isUrl(s)&&/\.(mp4|webm|ogg|mov|mkv)(\?.*)?$/i.test(s);}
 function isAudUrl(s){return isUrl(s)&&/\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(s);}
-
-/* 
-   KEYBOARD
- */
-function initKeyboard(){
-  document.addEventListener('keydown', e => {
-    // Ctrl+K → palette
-    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k'){
-      e.preventDefault(); openCmdPalette(); return;
-    }
-    // Ctrl+H → history
-    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='h'){
-      e.preventDefault(); openHistory(); return;
-    }
-    // Ctrl+Shift+F → favoritos
-    if((e.ctrlKey||e.metaKey) && e.shiftKey && e.key.toLowerCase()==='f'){
-      e.preventDefault(); toggleFavFilter(); return;
-    }
-    // Esc → cerrar todo
-    if(e.key==='Escape'){
-      closeCmdPalette();
-      closeHistory();
-      closeAdmin();
-    }
-    // / → palette si no está en input
-    if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){
-      e.preventDefault(); openCmdPalette();
-    }
-  });
-}
-
-/* 
-   FAVORITES
- */
-window.toggleFavorite=function(ci,ei,isAll){
-  const key=(isAll?'a':'')+ci+'-'+ei;
-  if(FAVORITES.has(key)){FAVORITES.delete(key);toast('☆ Removido de favoritos');}
-  else{FAVORITES.add(key);toast('⭐ Añadido a favoritos');}
-  saveFavs();
-  const btn=$('fav-'+key);if(btn)btn.classList.toggle('on',FAVORITES.has(key));
-  const ep=$('ep-'+key);if(ep)ep.classList.toggle('favorite',FAVORITES.has(key));
-};
-window.toggleFavFilter=function(){
-  FILTER_FAV=!FILTER_FAV;
-  $('fav-btn')?.classList.toggle('fav-active',FILTER_FAV);
-  document.querySelectorAll('.ep').forEach(ep=>{
-    if(FILTER_FAV){
-      const key=ep.id.replace('ep-','');
-      ep.classList.toggle('hidden',!FAVORITES.has(key));
-    }else{
-      ep.classList.remove('hidden');
-    }
-  });
-  toast(FILTER_FAV?'⭐ Mostrando favoritos':'Mostrando todos');
-};
-window.showFavorites=function(){
-  hideAll();
-  const v=$('all-view');if(v)v.style.display='';
-  if(!FILTER_FAV)toggleFavFilter();
-  $('nav-favs')?.classList.add('active');
-  window.scrollTo({top:0,behavior:'smooth'});
-};
-
-/* 
-   HISTORY
- */
-window.openHistory=function(){
-  $('hist-overlay')?.classList.add('open');
-  renderHistoryList();
-};
-window.closeHistory=function(){$('hist-overlay')?.classList.remove('open');};
-document.addEventListener('click',e=>{if(e.target===$('hist-overlay'))closeHistory();});
-
-function renderHistoryList(){
-  const el=$('hist-body');if(!el)return;
-  const cnt=$('hist-count');if(cnt)cnt.textContent=HISTORY.length;
-  if(!HISTORY.length){
-    el.innerHTML='<div class="hist-empty"><i class="fas fa-clock-rotate-left"></i>Sin historial todavía.<br><span style="font-size:10px;opacity:.6">Ejecuta algún endpoint para empezar.</span></div>';
-    return;
-  }
-  const reversed=HISTORY.slice().reverse();
-  el.innerHTML=reversed.map(h=>`
-    <div class="hist-row" onclick="rerunHistory(${h.id})">
-      <div class="hist-dot ${h.err?'err':''}"></div>
-      <div class="hist-info">
-        <div class="hist-url">${esc(h.url)}</div>
-        <div class="hist-meta">
-          <span><i class="fas fa-code"></i> ${esc(h.method||'GET')}</span>
-          <span><i class="fas fa-bolt"></i> ${h.ms}ms</span>
-          <span><i class="fas fa-clock"></i> ${esc(h.time)}</span>
-        </div>
-      </div>
-      <div class="hist-status ${h.err?'err':''}">${h.status}</div>
-    </div>
-  `).join('');
-}
-window.rerunHistory=function(id){
-  const h=HISTORY.find(x=>x.id===id);if(!h)return;
-  closeHistory();
-  // Buscar el endpoint correspondiente
-  const url=new URL(h.url);
-  const path=url.pathname + url.search;
-  let found=false;
-  DATA.categories.forEach((cat,ci)=>{
-    cat.items.forEach((ep,ei)=>{
-      if(ep.path===url.pathname){
-        selectCategory(ci);
-        setTimeout(()=>{
-          toggleEp(ci+'-'+ei);
-          const form=$('form-'+ci+'-'+ei);
-          if(form)form.dispatchEvent(new Event('submit',{cancelable:true}));
-        },150);
-        found=true;
-      }
-    });
-  });
-  if(!found)toast('⚠ Endpoint no encontrado');
-};
-window.clearHistory=function(){
-  if(!confirm('¿Borrar todo el historial?'))return;
-  HISTORY=[];saveHistory();renderHistoryList();toast('🗑 Historial limpiado');
-};
-window.exportHistory=function(){
-  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify(HISTORY,null,2)],{type:'application/json'})),download:'history-'+Date.now()+'.json'});
-  a.click();toast('📥 Historial exportado');
-};
-
-/* 
-   COMMAND PALETTE
- */
-let CMD_SEL=0,CMD_ITEMS=[];
-window.openCmdPalette=function(){
-  $('cmd-overlay')?.classList.add('open');
-  const inp=$('cmd-input');if(inp){inp.value='';inp.focus();}
-  CMD_SEL=0;filterCmd();
-};
-window.closeCmdPalette=function(){$('cmd-overlay')?.classList.remove('open');};
-document.addEventListener('click',e=>{if(e.target===$('cmd-overlay'))closeCmdPalette();});
-
-function buildCmdItems(q){
-  const items=[];
-  if(!DATA)return items;
-  const ql=q.toLowerCase();
-
-  // Acciones
-  const actions=[
-    {icon:'fa-house',color:'#6366f1',title:'Ir a Home',sub:'goHome()',action:()=>goHome()},
-    {icon:'fa-star',color:'#f59e0b',title:'Mostrar favoritos',sub:'showFavorites()',action:()=>showFavorites()},
-    {icon:'fa-bell',color:'#f59e0b',title:'Ir a Notificaciones',sub:'goNotifs()',action:()=>goNotifs()},
-    {icon:'fa-clock-rotate-left',color:'#06b6d4',title:'Ver historial',sub:'openHistory()',action:()=>openHistory()},
-    {icon:'fa-moon',color:'#a855f7',title:'Cambiar tema',sub:'toggleTheme()',action:()=>toggleTheme()},
-  ];
-  actions.forEach(a=>{
-    if(!ql||a.title.toLowerCase().includes(ql)||a.sub.toLowerCase().includes(ql))
-      items.push({type:'action',...a});
-  });
-
-  // Categorías
-  DATA.categories.forEach((cat,ci)=>{
-    if(!ql||cat.name.toLowerCase().includes(ql))
-      items.push({
-        type:'cat',icon:catIcon(cat.name),color:catColor(cat.name),
-        title:cat.name,sub:`${cat.items.length} endpoints`,
-        action:()=>selectCategory(ci)
-      });
-  });
-
-  // Endpoints
-  DATA.categories.forEach((cat,ci)=>{
-    cat.items.forEach((ep,ei)=>{
-      const path=ep.path.toLowerCase(),name=(ep.name||'').toLowerCase();
-      if(!ql||path.includes(ql)||name.includes(ql)){
-        items.push({
-          type:'ep',icon:'fa-code',color:catColor(cat.name),
-          method:(ep.method||'GET').toUpperCase(),
-          title:ep.path,sub:ep.name||cat.name,
-          action:()=>{
-            selectCategory(ci);
-            setTimeout(()=>{
-              const epEl=$('ep-'+ci+'-'+ei);
-              if(epEl&&!epEl.querySelector('.ep-body.open'))toggleEp(ci+'-'+ei);
-              setTimeout(()=>{
-                const body=$('body-'+ci+'-'+ei);
-                body?.scrollIntoView({behavior:'smooth',block:'center'});
-                const form=$('form-'+ci+'-'+ei);
-                if(form)form.dispatchEvent(new Event('submit',{cancelable:true}));
-              },200);
-            },100);
-          }
-        });
-      }
-    });
-  });
-
-  return items.slice(0,60);
-}
-window.filterCmd=function(){
-  const q=$('cmd-input')?.value||'';
-  CMD_ITEMS=buildCmdItems(q);
-  CMD_SEL=0;
-  renderCmdResults();
-};
-function renderCmdResults(){
-  const el=$('cmd-results');if(!el)return;
-  if(!CMD_ITEMS.length){
-    el.innerHTML='<div class="cmd-empty">Sin resultados<br><span style="font-size:10px;opacity:.6">Prueba con otro término</span></div>';
-    return;
-  }
-  // Agrupar
-  const groups={action:'Acciones',cat:'Categorías',ep:'Endpoints'};
-  const byGroup={};
-  CMD_ITEMS.forEach((it,i)=>{
-    if(!byGroup[it.type])byGroup[it.type]=[];
-    byGroup[it.type].push({...it,idx:i});
-  });
-
-  let html='';
-  Object.keys(groups).forEach(g=>{
-    if(!byGroup[g])return;
-    html+=`<div class="cmd-group-label">${groups[g]}</div>`;
-    byGroup[g].forEach(it=>{
-      const sel=it.idx===CMD_SEL?'selected':'';
-      const ico=it.type==='ep'
-        ? `<span style="font-family:'JetBrains Mono',monospace;font-size:8px;font-weight:700">${it.method}</span>`
-        : `<i class="fas ${it.icon}" style="font-size:12px"></i>`;
-      html+=`<div class="cmd-item ${sel}" data-idx="${it.idx}" onclick="execCmd(${it.idx})" onmouseenter="hoverCmd(${it.idx})">
-        <div class="cmd-item-ico" style="background:${it.color}20;color:${it.color}">${ico}</div>
-        <div class="cmd-item-info">
-          <div class="cmd-item-title">${esc(it.title)}</div>
-          <div class="cmd-item-sub">${esc(it.sub||'')}</div>
-        </div>
-      </div>`;
-    });
-  });
-  el.innerHTML=html;
-}
-window.hoverCmd=function(idx){CMD_SEL=idx;renderCmdResults();};
-window.execCmd=function(idx){
-  const it=CMD_ITEMS[idx];if(!it)return;
-  closeCmdPalette();
-  setTimeout(()=>it.action(),80);
-};
-window.cmdKey=function(e){
-  if(e.key==='ArrowDown'){e.preventDefault();CMD_SEL=Math.min(CMD_SEL+1,CMD_ITEMS.length-1);renderCmdResults();}
-  else if(e.key==='ArrowUp'){e.preventDefault();CMD_SEL=Math.max(CMD_SEL-1,0);renderCmdResults();}
-  else if(e.key==='Enter'){e.preventDefault();execCmd(CMD_SEL);}
-};
 
 /* 
    SPA
@@ -978,6 +617,7 @@ window.toast=function(msg){
 window.openAdmin=function(){$('admin-overlay')?.classList.add('open');ADMIN_OPEN?renderAdminContent():renderAdminLogin();};
 window.closeAdmin=function(){$('admin-overlay')?.classList.remove('open');};
 document.addEventListener('click',e=>{if(e.target===$('admin-overlay'))closeAdmin();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAdmin();});
 
 function renderAdminLogin(){
   const b=$('admin-body');if(!b)return;
@@ -1018,7 +658,6 @@ function renderAdminContent(){
   <button class="admin-tab" onclick="adminTab('requests',this)"><i class="fas fa-list"></i> Requests</button>
   <button class="admin-tab" onclick="adminTab('database',this)"><i class="fas fa-database"></i> Database</button>
   <button class="admin-tab" onclick="adminTab('notifs',this)"><i class="fas fa-bell"></i> Notifs</button>
-  <button class="admin-tab" onclick="adminTab('shortcuts',this)"><i class="fas fa-keyboard"></i> Atajos</button>
   <button class="admin-tab" onclick="adminTab('raw',this)"><i class="fas fa-gear"></i> Raw</button>
 </div>
 
@@ -1028,21 +667,13 @@ function renderAdminContent(){
     <div class="admin-info-card"><div class="admin-info-key">Endpoints</div><div class="admin-info-val">${eps}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Activos</div><div class="admin-info-val ok">${active}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Categorías</div><div class="admin-info-val">${cats}</div></div>
-    <div class="admin-info-card"><div class="admin-info-key">Favoritos</div><div class="admin-info-val warn">${FAVORITES.size}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Requests sesión</div><div class="admin-info-val">${REQ_LOG.length}</div></div>
-    <div class="admin-info-card"><div class="admin-info-key">Historial</div><div class="admin-info-val">${HISTORY.length}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Errores sesión</div><div class="admin-info-val ${errors?'warn':'ok'}">${errors}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Avg ms sesión</div><div class="admin-info-val">${avgMs} ms</div></div>
     <div class="admin-info-card"><div class="admin-info-key">DB total requests</div><div class="admin-info-val ok">${fmtN(dbTotal)}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">DB usuarios únicos</div><div class="admin-info-val">${dbUsers}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Versión</div><div class="admin-info-val">${esc(String(SETTINGS.version||'—'))}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Rate limit</div><div class="admin-info-val warn">${esc(String(SETTINGS.apiSettings?.limit||'—'))}</div></div>
-  </div>
-  <div class="admin-sec-title" style="margin-top:8px">Acciones rápidas</div>
-  <div style="display:flex;gap:6px;flex-wrap:wrap">
-    <button class="btn-sm" onclick="exportFavs()"><i class="fas fa-star"></i> Exportar favoritos</button>
-    <button class="btn-sm" onclick="exportHistory()"><i class="fas fa-clock-rotate-left"></i> Exportar historial</button>
-    <button class="btn-sm" onclick="exportReqLog()"><i class="fas fa-file-export"></i> Exportar sesión</button>
   </div>
 </div>
 
@@ -1071,7 +702,6 @@ function renderAdminContent(){
       <option value="">Todos</option><option value="ok">OK</option><option value="err">Error</option>
     </select>
     <button class="btn-sm" onclick="clearReqLog()"><i class="fas fa-trash"></i> Limpiar</button>
-    <button class="btn-sm" onclick="exportReqLog()"><i class="fas fa-download"></i> Exportar</button>
   </div>
   <div class="req-table-wrap">
     <table class="admin-req-table">
@@ -1091,33 +721,11 @@ function renderAdminContent(){
   <div id="admin-notif-list">${buildAdminNotifRows()}</div>
 </div>
 
-<div class="admin-section" id="atab-shortcuts">
-  <div class="admin-sec-title">Atajos de teclado</div>
-  <div class="kbd-list">
-    <div class="kbd-row"><span>Buscar / Command palette</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">K</span></div></div>
-    <div class="kbd-row"><span>Historial</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">H</span></div></div>
-    <div class="kbd-row"><span>Filtro favoritos</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">Shift</span><span class="kbd-key">F</span></div></div>
-    <div class="kbd-row"><span>Búsqueda rápida</span><div class="kbd-keys"><span class="kbd-key">/</span></div></div>
-    <div class="kbd-row"><span>Cerrar modales</span><div class="kbd-keys"><span class="kbd-key">Esc</span></div></div>
-    <div class="kbd-row"><span>Navegar resultados</span><div class="kbd-keys"><span class="kbd-key">↑</span><span class="kbd-key">↓</span></div></div>
-    <div class="kbd-row"><span>Ejecutar seleccionado</span><div class="kbd-keys"><span class="kbd-key">Enter</span></div></div>
-  </div>
-</div>
-
 <div class="admin-section" id="atab-raw">
   <div class="admin-sec-title">settings.json</div>
   <div style="background:var(--bg);border:1px solid var(--bdr);border-radius:var(--r8);padding:12px;font-family:'JetBrains Mono',monospace;font-size:10px;color:#fef3c7;max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.65">${hl(JSON.stringify(SETTINGS,null,2))}</div>
 </div>`;
 }
-
-window.exportFavs=function(){
-  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify([...FAVORITES],null,2)],{type:'application/json'})),download:'favorites-'+Date.now()+'.json'});
-  a.click();toast('⭐ Favoritos exportados');
-};
-window.exportReqLog=function(){
-  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify(REQ_LOG,null,2)],{type:'application/json'})),download:'requests-session-'+Date.now()+'.json'});
-  a.click();toast('📥 Sesión exportada');
-};
 
 function buildAdminDbHTML(){
   const eps=Object.entries(DB.endpoints||{}).sort((a,b)=>b[1].count-a[1].count);
@@ -1451,7 +1059,6 @@ function renderAll(){
   startUptime();measureLatency();
   $('nav-home')?.classList.add('active');
   const nv=$('notif-view');if(nv)nv.style.display='none';
-  updateFavBadge();
 }
 
 /* ── Sidebar ──────────── */
@@ -1476,7 +1083,6 @@ function buildCatSection(cat,ci){
 <div class="sec-head">
   <div class="sec-icon"><i class="fas ${catIcon(cat.name)}"></i></div>
   <div><div class="sec-name">${esc(cat.name)}</div><div class="sec-sub">${cat.items.length} endpoints</div></div>
-  <button class="run-all-btn" onclick="runAllInCategory(${ci})"><i class="fas fa-play"></i> Ejecutar todos</button>
   <button class="back-btn" onclick="goHome()"><i class="fas fa-arrow-left"></i> Home</button>
 </div>
 <div class="search-bar">
@@ -1489,32 +1095,6 @@ function buildCatSection(cat,ci){
   return h;
 }
 
-/* ── Run All ─── */
-window.runAllInCategory=async function(ci){
-  const cat=DATA.categories[ci];if(!cat)return;
-  const btn=document.querySelector('#cat-'+ci+' .run-all-btn');
-  if(btn){btn.classList.add('loading');btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> Ejecutando…';}
-  let ok=0,err=0;
-  const active=cat.items.filter(ep=>ep.status!==false);
-  toast(`▶ Ejecutando ${active.length} endpoints…`);
-
-  for(let ei=0;ei<cat.items.length;ei++){
-    const ep=cat.items[ei];
-    if(ep.status===false)continue;
-    const form=$('form-'+ci+'-'+ei);
-    if(!form)continue;
-    const body=$('body-'+ci+'-'+ei);
-    if(body&&!body.classList.contains('open'))toggleEp(ci+'-'+ei);
-    try{
-      form.dispatchEvent(new Event('submit',{cancelable:true}));
-      ok++;
-      await new Promise(r=>setTimeout(r,450));
-    }catch{err++;}
-  }
-  if(btn){btn.classList.remove('loading');btn.innerHTML='<i class="fas fa-play"></i> Ejecutar todos';}
-  toast(`✓ ${ok} ejecutados${err?` · ${err} errores`:''}`);
-};
-
 /* ── Endpoint builder ─── */
 function buildEpBase(ep,ci,ei,isAll,catName){
   const method=(ep.method||'GET').toLowerCase();
@@ -1522,7 +1102,6 @@ function buildEpBase(ep,ci,ei,isAll,catName){
   const prefix=isAll?'a':'';
   const key=prefix+ci+'-'+ei;
   const formId='form-'+(isAll?'all-':'')+ci+'-'+ei;
-  const isFav=FAVORITES.has(key);
 
   const dbEps=DB?.endpoints||{};
   const dbKey=Object.keys(dbEps).find(k=>k===ep.path||k.startsWith(ep.path+'?'));
@@ -1551,8 +1130,7 @@ function buildEpBase(ep,ci,ei,isAll,catName){
     <div class="resp-head">
       <div class="resp-status"><div class="resp-dot" id="rdot-${key}"></div><span id="rtxt-${key}">—</span></div>
       <div class="resp-actions">
-        <button type="button" class="btn-sm" onclick="copyResp('${key}')"><i class="fas fa-copy"></i> Copy</button>
-        <button type="button" class="btn-sm" onclick="copyRespJson('${key}')"><i class="fas fa-code"></i> JSON</button>
+        <button type="button" class="btn-sm" onclick="copyResp('${key}')"><i class="fas fa-copy"></i></button>
         <button type="button" class="btn-sm" onclick="dlResp('${key}')"><i class="fas fa-download"></i></button>
         <button type="button" class="btn-sm" onclick="clearResp('${key}')"><i class="fas fa-xmark"></i></button>
       </div>
@@ -1569,13 +1147,12 @@ function buildEpBase(ep,ci,ei,isAll,catName){
 </div>`;
   }
 
-  return `<div class="ep${on?'':' disabled'}${isFav?' favorite':''}" id="ep-${key}">
+  return `<div class="ep${on?'':' disabled'}" id="ep-${key}">
   <div class="ep-head" ${on?'onclick="toggleEp(\''+key+'\')"':''}>
     <div class="ep-method ${method}">${method.toUpperCase()}</div>
     <div class="ep-info"><div class="ep-path">${esc(ep.path)}</div><div class="ep-name">${esc(ep.name||'')}</div></div>
     ${dbData?`<span class="ep-hits" title="${fmtN(dbData.count)} requests">${fmtN(dbData.count)}</span>`:''}
     <div class="ep-badge ${on?'on':'off'}">${on?'active':'offline'}</div>
-    ${on?`<button class="ep-fav${isFav?' on':''}" id="fav-${key}" title="Favorito" onclick="event.stopPropagation();toggleFavorite(${ci},${ei},${isAll})"><i class="fas fa-star"></i></button>`:''}
     ${on?`<button class="ep-chev" id="chev-${key}" onclick="event.stopPropagation();toggleEp('${key}')"><i class="fas fa-chevron-down"></i></button>`:''}
   </div>
   ${body}
@@ -1660,8 +1237,10 @@ window.switchRespTab=function(key,tab){
 
 /* ── Preview builder ──── */
 function buildPreview(data,rawText,ct,ok){
+  // Si es texto plano / html que no es JSON
   const ctLower=(ct||'').toLowerCase();
 
+  // HTML
   if(ctLower.includes('text/html') && rawText){
     return `<div class="pv-wrap">
       <span class="pv-badge ${ok?'ok':'err'}">${ok?'HTML':'HTTP Error'}</span>
@@ -1669,8 +1248,10 @@ function buildPreview(data,rawText,ct,ok){
     </div>`;
   }
 
+  // Data no-JSON (texto plano)
   if(typeof data!=='object'||data===null){
     if(typeof rawText==='string' && rawText.trim()){
+      // ¿Es URL de media?
       if(isImgUrl(rawText.trim())){
         return `<div class="pv-wrap"><span class="pv-badge ok">Imagen</span><img class="pv-img" src="${esc(rawText.trim())}" alt="preview"></div>`;
       }
@@ -1688,6 +1269,7 @@ function buildPreview(data,rawText,ct,ok){
     return `<div class="pv-empty"><i class="fas fa-inbox" style="font-size:24px;opacity:.4;display:block;margin-bottom:8px"></i>Sin contenido</div>`;
   }
 
+  // Objeto / Array JSON
   if(Array.isArray(data)){
     return `<div class="pv-wrap">
       <span class="pv-badge ok">Array · ${data.length} items</span>
@@ -1698,7 +1280,9 @@ function buildPreview(data,rawText,ct,ok){
     </div>`;
   }
 
+  // Objeto plano
   const keys=Object.keys(data);
+  // Caso especial: objeto con una sola URL (común en APIs)
   const singleUrl=keys.length<=3?Object.values(data).find(v=>isUrl(v)):null;
   let mediaBlock='';
   if(singleUrl){
@@ -1760,18 +1344,6 @@ async function execute(ev,ci,ei,isAll){
     REQ_LOG.push({url,status:res.status,ms,method,ip:getIp(),
       ts:pad(now.getHours())+':'+pad(now.getMinutes())+':'+pad(now.getSeconds()),err:!ok});
 
-    // NUEVO: push al historial persistente
-    HISTORY.push({
-      id:Date.now()+Math.random(),
-      url,
-      status:res.status,
-      ms,
-      method,
-      time:now.toLocaleString(),
-      err:!ok
-    });
-    saveHistory();
-
     let rawText='',jsonData=null;
 
     if(ct.includes('application/json')){
@@ -1802,20 +1374,24 @@ async function execute(ev,ci,ei,isAll){
       rawText=await res.text();
     }
 
+    // Preview
     if(rc && !rc.innerHTML.trim()){
       rc.innerHTML=buildPreview(jsonData,rawText,ct,ok);
     }
 
+    // JSON tab
     if(rj){
       if(jsonData!==null)rj.innerHTML=hl(JSON.stringify(jsonData,null,2));
       else if(ct.includes('application/json')&&rawText)rj.textContent=rawText;
       else rj.innerHTML='<span style="color:var(--t3)">(no es JSON)</span>';
     }
 
+    // Raw tab
     if(rr){
       rr.textContent=rawText||'(vacío)';
     }
 
+    // Auto-switch a JSON si es JSON, si no Preview
     if(ct.includes('application/json'))switchRespTab(key,'json');
     else if(ct.includes('image/')||ct.includes('video/')||ct.includes('audio/'))switchRespTab(key,'preview');
     else switchRespTab(key,'preview');
@@ -1830,8 +1406,6 @@ async function execute(ev,ci,ei,isAll){
     if(rj)rj.textContent='Network Error: '+err.message;
     if(rr)rr.textContent='Network Error: '+err.message;
     REQ_LOG.push({url,status:'ERR',ms:0,method,ip:getIp(),ts:'--:--:--',err:true});
-    HISTORY.push({id:Date.now()+Math.random(),url,status:'ERR',ms:0,method,time:new Date().toLocaleString(),err:true});
-    saveHistory();
     toast('⚠ Error de red');
   }finally{
     btn.classList.remove('loading');btn.innerHTML='<i class="fas fa-play"></i> Execute';
@@ -1842,11 +1416,6 @@ async function execute(ev,ci,ei,isAll){
 window.copyResp=function(key){
   const txt=$('rr-'+key)?.textContent||$('rc-'+key)?.textContent||'';
   navigator.clipboard.writeText(txt);toast('Copiado ✓');
-};
-window.copyRespJson=function(key){
-  const d=lastResp[key];
-  if(!d){toast('Sin datos JSON');return;}
-  navigator.clipboard.writeText(JSON.stringify(d,null,2));toast('JSON copiado ✓');
 };
 window.dlResp=function(key){
   const d=lastResp[key];if(!d){toast('Sin datos JSON');return;}
