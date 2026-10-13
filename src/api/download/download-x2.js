@@ -1,9 +1,11 @@
 /*
  * X (Twitter) Downloader
  * Base  : https://x.com
- * Route : GET /download/xdl
+ * Route : GET /download/twitter
  *
- * Author : I'am shadow 
+ * Author : I'am shadow
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
  * * Do not remove the creator's watermark, please respect the creator.
  */
 
@@ -63,6 +65,7 @@ module.exports = function (app) {
     return meta
   }
 
+  // ─── Author completo ───
   function parseAuthor(html) {
     const store = {}
 
@@ -118,6 +121,32 @@ module.exports = function (app) {
       store[k].user_id = m[2]
     }
 
+    // Location + website + join date
+    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):location":\$R\[\d+\]=\{[^}]*location:"([^"]*)"/g)) {
+      const k = 'client:' + m[1]
+      store[k] = store[k] || {}
+      store[k].location = m[2].replace(/\\n/g, ' ').replace(/\\"/g, '"')
+    }
+
+    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):website":\$R\[\d+\]=\{[^}]*url:"([^"]*)"/g)) {
+      const k = 'client:' + m[1]
+      store[k] = store[k] || {}
+      store[k].website = m[2]
+    }
+
+    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):profile_metadata":\$R\[\d+\]=\{[^}]*created_at:(\d+)/g)) {
+      const k = 'client:' + m[1]
+      store[k] = store[k] || {}
+      store[k].joined_at = parseInt(m[2])
+    }
+
+    // Banner
+    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):banner":\$R\[\d+\]=\{[^}]*url:"(https?:\/\/[^"]+)"/g)) {
+      const k = 'client:' + m[1]
+      store[k] = store[k] || {}
+      store[k].banner_url = m[2]
+    }
+
     const users = Object.values(store).filter(v => v.name && v.screen_name)
     if (!users.length) return null
 
@@ -127,7 +156,12 @@ module.exports = function (app) {
       name: u.name,
       screen_name: u.screen_name,
       bio: u.bio || null,
+      location: u.location || null,
+      website: u.website || null,
+      joined_at: u.joined_at || null,
+      joined_at_iso: u.joined_at ? new Date(u.joined_at).toISOString() : null,
       avatar_url: u.avatar_url || null,
+      banner_url: u.banner_url || null,
       is_blue_verified: u.is_blue_verified || false,
       verified_type: u.verified_type || null,
       is_protected: u.is_protected || false,
@@ -135,6 +169,55 @@ module.exports = function (app) {
       following: u.following || 0,
       tweet_count: u.tweet_count || 0
     }
+  }
+
+  // ─── Stats del tweet ───
+  function parseTweetStats(html) {
+    const stats = {
+      replies: 0,
+      retweets: 0,
+      likes: 0,
+      quotes: 0,
+      bookmarks: 0
+    }
+
+    // Patrón de stats en el HTML de X
+    const m = html.match(/"VHdlZXQ6[^"]*":details[^}]*?(?:reply_count|replyCount):(\d+)[^}]*?(?:retweet_count|retweetCount):(\d+)[^}]*?(?:favorite_count|favoriteCount):(\d+)/)
+    if (m) {
+      stats.replies = parseInt(m[1])
+      stats.retweets = parseInt(m[2])
+      stats.likes = parseInt(m[3])
+    }
+
+    // Alternativa: buscar cada uno por separado
+    if (!stats.replies) {
+      const r = html.match(/reply_count:(\d+)/)
+      if (r) stats.replies = parseInt(r[1])
+    }
+    if (!stats.retweets) {
+      const r = html.match(/retweet_count:(\d+)/)
+      if (r) stats.retweets = parseInt(r[1])
+    }
+    if (!stats.likes) {
+      const r = html.match(/favorite_count:(\d+)/)
+      if (r) stats.likes = parseInt(r[1])
+    }
+    if (!stats.quotes) {
+      const r = html.match(/quote_count:(\d+)/)
+      if (r) stats.quotes = parseInt(r[1])
+    }
+    if (!stats.bookmarks) {
+      const r = html.match(/bookmark_count:(\d+)/)
+      if (r) stats.bookmarks = parseInt(r[1])
+    }
+
+    // Verificado como "stats" de interacciones por si acaso
+    if (!stats.likes) {
+      const r = html.match(/"likeCount":(\d+)/)
+      if (r) stats.likes = parseInt(r[1])
+    }
+
+    return stats
   }
 
   function parseVideoVariants(html, tweetRelayId) {
@@ -180,6 +263,55 @@ module.exports = function (app) {
       if (b.bitrate === null) return -1
       return b.bitrate - a.bitrate
     })
+  }
+
+  // ─── Obtener size + resolución con HEAD ───
+  async function enrichVariants(variants) {
+    if (!variants.length) return variants
+
+    const results = await Promise.allSettled(
+      variants.map(async (v) => {
+        try {
+          const head = await client.head(v.url, {
+            timeout: 8000,
+            headers: HEADERS,
+            validateStatus: () => true
+          })
+
+          const length = head.headers['content-length']
+          const size = length ? parseInt(length) : null
+
+          // Extraer resolución de la URL (ej: /1280x720/)
+          const resMatch = v.url.match(/\/(\d{2,4})x(\d{2,4})\//)
+          const width = resMatch ? parseInt(resMatch[1]) : null
+          const height = resMatch ? parseInt(resMatch[2]) : null
+
+          return {
+            ...v,
+            size,
+            size_mb: size ? +(size / 1024 / 1024).toFixed(2) : null,
+            width,
+            height,
+            resolution: width && height ? `${width}x${height}` : null
+          }
+        } catch {
+          const resMatch = v.url.match(/\/(\d{2,4})x(\d{2,4})\//)
+          const width = resMatch ? parseInt(resMatch[1]) : null
+          const height = resMatch ? parseInt(resMatch[2]) : null
+
+          return {
+            ...v,
+            size: null,
+            size_mb: null,
+            width,
+            height,
+            resolution: width && height ? `${width}x${height}` : null
+          }
+        }
+      })
+    )
+
+    return results.map((r, i) => r.status === 'fulfilled' ? r.value : variants[i])
   }
 
   function parseMedia(html, meta, tweetRelayId) {
@@ -274,6 +406,7 @@ module.exports = function (app) {
     const tweetRelayId = tweetId ? getTweetRelayId(tweetId) : null
 
     const author = parseAuthor(html)
+    const stats = parseTweetStats(html)
 
     const viewsMatch = html.match(/"ViewCountInfo"[^}]*count:"(\d+)"/)
     const views = viewsMatch ? parseInt(viewsMatch[1]) : null
@@ -294,7 +427,20 @@ module.exports = function (app) {
       return createdAt ? new Date(createdAt).getTime() : null
     })()
 
-    const media = parseMedia(html, meta, tweetRelayId)
+    let media = parseMedia(html, meta, tweetRelayId)
+
+    // Enriquecer variants con size + resoluciones
+    for (const item of media) {
+      if (item.variants && item.variants.length) {
+        item.variants = await enrichVariants(item.variants)
+        if (item.variants.length) {
+          item.best_url = item.variants[0].url
+          item.best_size = item.variants[0].size
+          item.best_size_mb = item.variants[0].size_mb
+          item.best_resolution = item.variants[0].resolution
+        }
+      }
+    }
 
     const mediaType = (() => {
       if (!media.length) return 'text'
@@ -312,6 +458,7 @@ module.exports = function (app) {
         created_at: createdAt,
         timestamp_ms: createdAtMs,
         views,
+        stats,
         media_type: mediaType,
         media
       },
@@ -320,7 +467,7 @@ module.exports = function (app) {
   }
 
   // ============================
-  //  GET /download/xdl
+  //  GET /download/twitter
   // ============================
   app.get('/download/twitter', async (req, res) => {
     try {
