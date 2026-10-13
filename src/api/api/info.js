@@ -18,78 +18,71 @@ module.exports = function (app) {
     apiSettings: { creator: 'unknown', limit: 0 }
   }
 
-  try {
-    const settingsPath = path.resolve(__dirname, '../../settings.json')
-    if (fs.existsSync(settingsPath)) {
-      settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+  // Busca settings.json en múltiples ubicaciones
+  function findFile(filename) {
+    const candidates = [
+      path.resolve(__dirname, '../../', filename),       // 2 niveles arriba
+      path.resolve(__dirname, '../', filename),          // 1 nivel arriba
+      path.resolve(process.cwd(), filename),             // cwd
+      path.resolve(process.cwd(), 'src', filename),      // cwd/src
+      path.resolve(__dirname, filename),                 // mismo dir
+      path.resolve(__dirname, '../../src', filename),    // ../../src/
+      path.resolve(__dirname, '../src', filename),       // ../src/
+      path.resolve(process.cwd(), '..', filename),       // cwd/../
+    ]
+    for (const p of candidates) {
+      try { if (fs.existsSync(p)) return p } catch {}
     }
-  } catch {}
+    return null
+  }
+
+  const settingsPath = findFile('settings.json')
+  if (settingsPath) {
+    try {
+      settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+    } catch {}
+  }
 
   const apiStartTime = Date.now()
 
-  // ─── Contar routers desde el filesystem (src/api/*/*.js) ───
-  function countRoutersFromFs() {
-    let count = 0
+  // ─── Contar endpoints desde endpoint.json ───
+  function countEndpoints() {
     try {
-      const apiFolder = path.join(__dirname, './src/api')
-      if (!fs.existsSync(apiFolder)) return 0
-
-      fs.readdirSync(apiFolder).forEach(folder => {
-        const folderPath = path.join(apiFolder, folder)
-        if (fs.statSync(folderPath).isDirectory()) {
-          fs.readdirSync(folderPath).forEach(file => {
-            if (path.extname(file) === '.js') count++
-          })
-        }
-      })
-    } catch {}
-    return count
-  }
-
-  // ─── Contar endpoints desde src/endpoint.json ───
-  function countEndpointsFromJson() {
-    try {
-      const jsonPath = path.resolve(__dirname, '../../src/endpoint.json')
-      if (!fs.existsSync(jsonPath)) return 0
+      const jsonPath = findFile('endpoint.json')
+      if (!jsonPath) return 0
 
       const raw = fs.readFileSync(jsonPath, 'utf8')
       const data = JSON.parse(raw)
 
       let total = 0
 
-      // Estructura: { categories: [ { items: [ { path, method } ] } ] }
+      // Estructura: { categories: [ { items: [ { path } ] } ] }
       if (Array.isArray(data.categories)) {
         for (const cat of data.categories) {
-          if (Array.isArray(cat.items)) total += cat.items.length
+          if (Array.isArray(cat.items)) {
+            // Cuenta solo los items con path
+            for (const item of cat.items) {
+              if (item && item.path) total++
+            }
+          }
         }
       }
 
       // Fallback: data.items raíz
       if (total === 0 && Array.isArray(data.items)) {
-        total = data.items.length
+        for (const item of data.items) {
+          if (item && item.path) total++
+        }
       }
+
+      // Fallback: data.paths o data.routes
+      if (total === 0 && Array.isArray(data.paths)) total = data.paths.length
+      if (total === 0 && Array.isArray(data.routes)) total = data.routes.length
 
       return total
     } catch {
       return 0
     }
-  }
-
-  // ─── Cache de conteos (30s) ───
-  let countCache = null
-  let countCacheAt = 0
-  const COUNT_TTL = 30 * 1000
-
-  function getCounts() {
-    const now = Date.now()
-    if (countCache && now - countCacheAt < COUNT_TTL) return countCache
-
-    countCache = {
-      routers: countRoutersFromFs(),
-      endpoints: countEndpointsFromJson()
-    }
-    countCacheAt = now
-    return countCache
   }
 
   // ─── Formateo ───
@@ -107,29 +100,25 @@ module.exports = function (app) {
     return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'
   }
 
-  // ─── Info (sin delay, con latency real) ───
+  // ─── Info ───
   function getApiInfo(startTime) {
     const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
-    const counts = getCounts()
+    const endpoints = countEndpoints()
 
     const mem = process.memoryUsage()
     const cpus = os.cpus()
     const load = os.loadavg()
 
-    // Latencia real de ejecución del handler
     const latencyMs = Number(process.hrtime.bigint() - startTime) / 1e6
 
-    // Heap usage real
     const heapUsagePercent = mem.heapTotal > 0
       ? ((mem.heapUsed / mem.heapTotal) * 100).toFixed(2)
       : '0.00'
 
-    // Sistema
     const totalMem = os.totalmem()
     const freeMem = os.freemem()
     const usedMem = totalMem - freeMem
 
-    // Disco
     let disk = {
       total: 'unknown',
       used: 'unknown',
@@ -157,8 +146,7 @@ module.exports = function (app) {
       version: settings?.version || 'unknown',
       uptime: formatUptime(uptimeSeconds),
       latency: latencyMs.toFixed(2) + 'ms',
-      routers: counts.routers,
-      endpoints: counts.endpoints,
+      endpoints,
       limit: settings?.apiSettings?.limit || 0,
 
       process: {
@@ -222,6 +210,20 @@ module.exports = function (app) {
         error: err.message
       })
     }
+  })
+
+  // ─── Debug: dónde encontró cada archivo (opcional) ───
+  app.get('/api/info/debug', (req, res) => {
+    res.json({
+      status: true,
+      data: {
+        __dirname: __dirname,
+        cwd: process.cwd(),
+        settings: findFile('settings.json'),
+        endpoint_json: findFile('endpoint.json'),
+        endpoints_count: countEndpoints()
+      }
+    })
   })
 
 }
