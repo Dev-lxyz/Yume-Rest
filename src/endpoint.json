@@ -474,7 +474,7 @@
           "status": true,
           "params": {
             "prompt": "Enter prompt...",
-            "chatId": "Enter chatId..."
+            "session": "Enter sessionID..."
           }
         },
         {

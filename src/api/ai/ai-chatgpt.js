@@ -263,7 +263,7 @@ module.exports = function (app) {
       if (!prompt) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?prompt='
+          message: '❀ Falta parametro ?prompt= / ai/chatgpt/reset'
         })
       }
 
