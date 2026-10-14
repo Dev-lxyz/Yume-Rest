@@ -1,7 +1,11 @@
 /*
- * VidsSave Media Parser
- * Base  : https://vidssave.com
- * Route : GET /download/vidssave
+ * YouTube Search + Downloader
+ * Base  : https://www.youtube.com
+ * Routes: GET /search/yt
+ *         GET /download/yt
+ *
+ * Creator: IzzXd
+ * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
@@ -10,32 +14,43 @@
 
 module.exports = function (app) {
   const axios = require('axios')
-  const crypto = require('crypto')
 
-  const AES_KEYS = [
-    '4c9b7d2e'.repeat(3) + '4c9b7d21',
-    'rz18efAXUbdiaO7k'
-  ]
+  const YT = 'https://www.youtube.com'
+  const CNV = 'https://cnv.cx/v2'
+  const FRAME = 'https://frame.y2meta-uk.com'
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
-
-  const HEADERS = {
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'User-Agent': UA,
-    'Origin': 'https://vidssave.com',
-    'Referer': 'https://vidssave.com/',
-    'Accept': 'application/json, text/plain, */*'
+  const FALLBACK = {
+    key: 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+    version: '2.20261002.10.00'
   }
 
-  const client = axios.create({
-    timeout: 20000,
-    validateStatus: () => true,
-    headers: HEADERS
+  const yt = axios.create({
+    timeout: 30000,
+    headers: {
+      'User-Agent': UA,
+      'Content-Type': 'application/json',
+      'Origin': YT,
+      'Referer': YT + '/'
+    },
+    validateStatus: s => s < 600,
+    transformResponse: [v => v]
   })
 
-  // ─── Cache 10 min ───
+  const cnv = axios.create({
+    timeout: 30000,
+    headers: {
+      'User-Agent': UA,
+      'Referer': FRAME + '/',
+      'Origin': FRAME
+    },
+    validateStatus: s => s < 600,
+    transformResponse: [v => v]
+  })
+
+  // ─── Cache 5 min ───
   const cache = new Map()
-  const CACHE_TTL = 10 * 60 * 1000
+  const CACHE_TTL = 5 * 60 * 1000
 
   function getCache(key) {
     const item = cache.get(key)
@@ -48,174 +63,254 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // ═══════════════════════════════════════════════════════
-  //  DESENCRIPTAR PAYLOAD AES
-  // ═══════════════════════════════════════════════════════
-  function decryptVidsSavePayload(cipherTextBase64) {
-    const cipherBuffer = Buffer.from(String(cipherTextBase64).trim(), 'base64')
-
-    for (const k of AES_KEYS) {
-      const keyBuf = Buffer.from(k, 'utf8')
-      const ivBuf = Buffer.from(k.slice(0, 16), 'utf8')
-
-      try {
-        const algorithm = keyBuf.length === 32 ? 'aes-256-cbc' : 'aes-128-cbc'
-        const decipher = crypto.createDecipheriv(algorithm, keyBuf, ivBuf)
-        decipher.setAutoPadding(false)
-
-        const decrypted = Buffer.concat([decipher.update(cipherBuffer), decipher.final()])
-        const str = decrypted.toString('utf8').replace(/\0+$/, '')
-        return JSON.parse(str)
-      } catch {}
+  function safeJson(d) {
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
     }
-
-    throw new Error('No se pudo desencriptar el payload de VidsSave')
+    return d
   }
 
-  // ═══════════════════════════════════════════════════════
-  //  FORMATO
-  // ═══════════════════════════════════════════════════════
-  function formatSize(bytes) {
-    if (!bytes || isNaN(bytes)) return '0 B'
-    const units = ['B', 'KB', 'MB', 'GB']
-    let i = 0
-    let val = bytes
-    while (val >= 1024 && i < units.length - 1) {
-      val /= 1024
-      i++
-    }
-    return `${val.toFixed(2)} ${units[i]}`
-  }
-
-  function formatDuration(seconds) {
-    if (!seconds || isNaN(seconds)) return '00:00'
-    const h = Math.floor(seconds / 3600)
-    const m = Math.floor((seconds % 3600) / 60)
-    const s = Math.floor(seconds % 60)
-    const pad = n => String(n).padStart(2, '0')
-    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
-  }
-
-  // ═══════════════════════════════════════════════════════
-  //  SCRAPER
-  // ═══════════════════════════════════════════════════════
-  async function scrapeVidsSave(mediaUrl) {
-    if (!mediaUrl) throw new Error('mediaUrl is required')
-
-    const payload = new URLSearchParams({
-      hostname: 'vidssave.com',
-      auth: '4c9b7d21',
-      domain: 'api-ak.vidssave.com',
-      origin: 'cache',
-      link: mediaUrl
-    }).toString()
-
-    const res = await client.post(
-      'https://api.vidssave.com/api/contentsite_api/media/parse',
-      payload,
-      { headers: HEADERS }
-    )
-
-    const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-
-    if (!data || data.status !== 1) {
+  // ═══════════════════════════════════════════
+  //  HELPERS
+  // ═══════════════════════════════════════════
+  async function getConfig() {
+    try {
+      const res = await axios.get(YT + '/?hl=en', {
+        timeout: 10000,
+        headers: { 'User-Agent': UA, 'Cookie': 'CONSENT=YES+1; SOCS=CAI' },
+        validateStatus: () => true
+      })
+      const html = String(res.data)
+      const key = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)
+      const version = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/)
       return {
-        status: false,
-        message: data?.error_msg || data?.msg || data?.status_code || 'No se pudo procesar en VidsSave',
-        resources: [],
-        raw: data
+        key: key ? key[1] : FALLBACK.key,
+        version: version ? version[1] : FALLBACK.version
       }
+    } catch {
+      return FALLBACK
     }
+  }
 
-    let parsedData = data.data
-    if (typeof parsedData === 'string') {
-      parsedData = decryptVidsSavePayload(parsedData)
+  const text = (o) => (o ? o.simpleText || (o.runs ? o.runs.map(r => r.text).join('') : null) : null) || null
+
+  function collect(node, out) {
+    if (Array.isArray(node)) {
+      for (const n of node) collect(n, out)
+      return
     }
+    if (!node || typeof node !== 'object') return
+    if (node.videoRenderer) out.push(node.videoRenderer)
+    for (const k in node) {
+      if (k !== 'videoRenderer') collect(node[k], out)
+    }
+  }
 
-    const resources = (parsedData.resources || []).map(r => ({
-      resource_id: r.resource_id,
-      quality: r.quality,
-      format: r.format,
-      type: r.type,
-      size: r.size,
-      size_formatted: formatSize(r.size),
-      download_mode: r.download_mode,
-      download_url: r.download_url,
-      original_format: r.original_format,
-      has_audio: r.has_audio ?? (r.type === 'video' ? true : undefined)
-    }))
+  function mapVideo(v) {
+    const owner = v.ownerText && v.ownerText.runs ? v.ownerText.runs[0] : null
+    const path = owner && owner.navigationEndpoint && owner.navigationEndpoint.browseEndpoint
+      ? owner.navigationEndpoint.browseEndpoint.canonicalBaseUrl
+      : null
+    const snippet = v.detailedMetadataSnippets && v.detailedMetadataSnippets[0]
+      ? text(v.detailedMetadataSnippets[0].snippetText)
+      : null
 
     return {
-      status: true,
-      id: parsedData.id,
-      title: parsedData.title,
-      thumbnail: parsedData.thumbnail,
-      duration: parsedData.duration,
-      duration_formatted: formatDuration(parsedData.duration),
-      total: resources.length,
-      resources,
-      raw: parsedData
+      videoId: v.videoId,
+      title: text(v.title),
+      url: `https://www.youtube.com/watch?v=${v.videoId}`,
+      duration: text(v.lengthText),
+      views: text(v.viewCountText),
+      published: text(v.publishedTimeText),
+      description: snippet || text(v.descriptionSnippet),
+      channel: {
+        name: text(v.ownerText),
+        url: path ? YT + path : null,
+        verified: (v.ownerBadges || []).some(b => /VERIFIED/i.test((b.metadataBadgeRenderer || {}).style || ''))
+      },
+      thumbnail: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`
+    }
+  }
+
+  function extractVideoId(input) {
+    const s = String(input).trim()
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s
+    const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/)
+    return m ? m[1] : null
+  }
+
+  // ═══════════════════════════════════════════
+  //  SEARCH
+  // ═══════════════════════════════════════════
+  async function search(query) {
+    const cfg = await getConfig()
+
+    const res = await yt.post(
+      `${YT}/youtubei/v1/search?key=${cfg.key}&prettyPrint=false`,
+      {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: cfg.version,
+            hl: 'id',
+            gl: 'ID'
+          }
+        },
+        query,
+        params: 'EgIQAQ=='
+      },
+      {
+        headers: {
+          'X-Youtube-Client-Name': '1',
+          'X-Youtube-Client-Version': cfg.version
+        }
+      }
+    )
+
+    const data = safeJson(res.data)
+    if (!data) throw new Error('Respuesta no JSON de YouTube')
+
+    const found = []
+    collect(data, found)
+
+    const seen = new Set()
+    const results = []
+
+    for (const v of found) {
+      if (!v.videoId || seen.has(v.videoId)) continue
+      seen.add(v.videoId)
+      results.push(mapVideo(v))
+    }
+
+    if (!results.length) throw new Error('No se encontraron resultados')
+    return { query, total: results.length, results }
+  }
+
+  // ═══════════════════════════════════════════
+  //  DOWNLOAD
+  // ═══════════════════════════════════════════
+  async function getKey(videoId) {
+    const res = await cnv.get(`${CNV}/sanity/key?id=${videoId}`)
+    const data = safeJson(res.data)
+    if (!data?.key) throw new Error('No se pudo obtener key')
+    return data.key
+  }
+
+  async function convert(key, videoId, format, videoQuality, audioBitrate) {
+    const res = await cnv.post(
+      `${CNV}/converter`,
+      new URLSearchParams({
+        link: `https://youtu.be/${videoId}`,
+        format,
+        audioBitrate: String(audioBitrate),
+        videoQuality: String(videoQuality),
+        filenameStyle: 'pretty',
+        vCodec: 'h264'
+      }).toString(),
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'accept': '*/*',
+          'key': key
+        }
+      }
+    )
+
+    const data = safeJson(res.data)
+    return {
+      url: data?.url || null,
+      filename: data?.filename || null,
+      status: data?.status || null
+    }
+  }
+
+  async function getTitle(videoId) {
+    try {
+      const res = await axios.get(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+        { timeout: 10000, validateStatus: () => true }
+      )
+      return safeJson(res.data)?.title || 'Unknown'
+    } catch {
+      return 'Unknown'
+    }
+  }
+
+  async function download(input, type) {
+    const videoId = extractVideoId(input)
+    if (!videoId) throw new Error('Video ID no válido')
+
+    const [title, key] = await Promise.all([getTitle(videoId), getKey(videoId)])
+
+    const mp4Qualities = [1080, 720, 360, 240, 144]
+    const mp3Qualities = [320, 256, 128]
+
+    let mp4 = []
+    let mp3 = []
+
+    const wantMp4 = !type || type === 'mp4' || type === 'all'
+    const wantMp3 = !type || type === 'mp3' || type === 'all'
+
+    if (wantMp4) {
+      mp4 = await Promise.all(
+        mp4Qualities.map(async (q) => {
+          try {
+            const { url, filename, status } = await convert(key, videoId, 'mp4', q, 128)
+            return { quality: `${q}p`, format: 'mp4', url, filename, status }
+          } catch (e) {
+            return { quality: `${q}p`, format: 'mp4', url: null, filename: null, error: e.message }
+          }
+        })
+      )
+    }
+
+    if (wantMp3) {
+      mp3 = await Promise.all(
+        mp3Qualities.map(async (q) => {
+          try {
+            const { url, filename, status } = await convert(key, videoId, 'mp3', 720, q)
+            return { quality: `${q}kbps`, format: 'mp3', url, filename, status }
+          } catch (e) {
+            return { quality: `${q}kbps`, format: 'mp3', url: null, filename: null, error: e.message }
+          }
+        })
+      )
+    }
+
+    return {
+      videoId,
+      title,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      mp4,
+      mp3
     }
   }
 
   // ============================
-  //  GET /download/vidssave
+  //  GET /search/yt
   // ============================
-  app.get('/download/vidssave', async (req, res) => {
+  app.get('/search/yt', async (req, res) => {
     try {
-      const { url, filter, quality } = req.query
+      const { q, query, limit } = req.query
+      const keyword = q || query
 
-      if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
-        })
+      if (!keyword) {
+        return res.json({ status: false, message: '❀ Falta parametro ?q=' })
       }
 
-      // ─── Cache ───
-      const cacheKey = url
+      const lim = Math.min(Math.max(parseInt(limit) || 20, 1), 50)
+      const cacheKey = `search::${keyword.toLowerCase().trim()}::${lim}`
+
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
-      const result = await scrapeVidsSave(url)
+      const data = await search(keyword)
 
-      if (!result.status) {
-        return res.json({
-          status: false,
-          message: result.message,
-          raw: result.raw
-        })
-      }
-
-      // ─── Filtros opcionales ───
-      let resources = result.resources
-
-      if (filter === 'video' || filter === 'audio') {
-        resources = resources.filter(r => r.type === filter)
-      }
-
-      if (quality) {
-        const q = String(quality).toLowerCase()
-        resources = resources.filter(r => String(r.quality).toLowerCase().includes(q))
-      }
-
-      const data = {
-        id: result.id,
-        title: result.title,
-        thumbnail: result.thumbnail,
-        duration: result.duration,
-        duration_formatted: result.duration_formatted,
-        total: resources.length,
-        resources,
-        all_resources: result.resources.length
-      }
+      data.results = data.results.slice(0, lim)
+      data.total = data.results.length
 
       setCache(cacheKey, data)
 
@@ -227,10 +322,47 @@ module.exports = function (app) {
       })
 
     } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
+  })
+
+  // ============================
+  //  GET /download/yt
+  // ============================
+  app.get('/yt', async (req, res) => {
+    try {
+      const { url, q, type } = req.query
+      const input = url || q
+
+      if (!input) {
+        return res.json({ status: false, message: '❀ Falta parametro ?url= o ?q=' })
+      }
+
+      const fmt = type ? String(type).toLowerCase() : null
+      if (fmt && !['mp3', 'mp4', 'all'].includes(fmt)) {
+        return res.json({ status: false, message: '❀ type debe ser mp3, mp4 o all' })
+      }
+
+      const cacheKey = `download::${input}::${fmt || 'all'}`
+      const cached = getCache(cacheKey)
+      if (cached) {
+        return res.json({ status: true, cached: true, data: cached })
+      }
+
+      const started = Date.now()
+      const data = await download(input, fmt)
+
+      setCache(cacheKey, data)
+
       res.json({
-        status: false,
-        message: err.message
+        status: true,
+        cached: false,
+        data,
+        time_ms: Date.now() - started
       })
+
+    } catch (err) {
+      res.json({ status: false, message: err.message })
     }
   })
 
