@@ -1,206 +1,313 @@
-const axios = require('axios')
-const crypto = require('crypto')
+/*
+ * ChatGPT Anonymous Chat
+ * Base  : https://chatgpt.com/backend-anon
+ * Route : GET /ai/chatgpt
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
 
 module.exports = function (app) {
+  const axios = require('axios')
+  const crypto = require('crypto')
 
-  const parseCookies = (arr) => Object.fromEntries((arr || []).map(c => c.split(';')[0].split('=').map(s => s.trim())))
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+  const BASE = 'https://chatgpt.com/backend-anon'
 
-  function cleanSpecialTags(text) {
-    if (!text) return ''
-    text = text.replace(/\ue200entity\ue202([^\ue201]+)\ue201/g, (match, p1) => {
-      try {
-        const arr = JSON.parse(p1)
-        return arr[1] || arr[0] || ''
-      } catch { return '' }
-    })
-    text = text.replace(/\ue200[^\ue201]*\ue201/g, '')
-    return text.trim()
+  const client = axios.create({
+    timeout: 120000,
+    validateStatus: () => true,
+    maxRedirects: 5,
+    headers: {
+      'user-agent': UA,
+      'origin': 'https://chatgpt.com',
+      'referer': 'https://chatgpt.com/'
+    }
+  })
+
+  // ═══════════════════════════════════════════
+  //  SESIONES EN MEMORIA
+  //  Cada sessionId guarda: deviceId, conversation_id, parent_message_id
+  // ═══════════════════════════════════════════
+  const sessions = new Map()
+  const SESSION_TTL = 30 * 60 * 1000 // 30 min
+
+  function getSession(id) {
+    if (!id) return null
+    const item = sessions.get(id)
+    if (!item) return null
+    if (Date.now() > item.exp) { sessions.delete(id); return null }
+    return item
   }
 
-  async function getSession() {
-    const deviceId = crypto.randomUUID()
-    const res = await axios.post('https://android.chat.openai.com/backend-anon/sentinel/chat-requirements', {}, {
-      headers: {
-        'User-Agent': 'ChatGPT/1.2026.181 (Android 16; Neo/1.0; build 2222222)',
-        'OAI-Package-Name': 'com.openai.chatgpt',
-        'OAI-Client-Type': 'android',
-        'OAI-Device-Id': deviceId,
-        'Accept-Language': 'id-ID,in;q=0.9',
-        'X-Device-Tier': 'upper_mid',
-        'X-OpenAI-Target-Path': '/backend-anon/sentinel/chat-requirements',
-        'ChatGPT-Account-Id': 'default',
-        'ChatGPT-Residency-Region': 'no_constraint',
-        'Accept': 'application/json',
-        'Content-Type': 'application/json'
+  function setSession(id, data) {
+    sessions.set(id, { ...data, exp: Date.now() + SESSION_TTL })
+  }
+
+  function newSessionId() {
+    return crypto.randomBytes(8).toString('hex')
+  }
+
+  // Limpieza automática cada 5 min
+  setInterval(() => {
+    const now = Date.now()
+    for (const [k, v] of sessions.entries()) {
+      if (now > v.exp) sessions.delete(k)
+    }
+  }, 5 * 60 * 1000).unref?.()
+
+  // ═══════════════════════════════════════════
+  //  CONFIG BASE
+  // ═══════════════════════════════════════════
+  function baseCfg() {
+    const cores = [8, 12, 16, 24]
+    const screens = [3000, 4000, 6000]
+    const core = cores[Math.floor(Math.random() * cores.length)]
+    const screen = screens[Math.floor(Math.random() * screens.length)]
+
+    return [
+      core + screen,
+      new Date().toString(),
+      4294705152,
+      0,
+      UA,
+      'https://cdn.oaistatic.com/assets/main.js',
+      'dpl=abc',
+      'en-US',
+      'en-US,en',
+      0,
+      'webdriver-false',
+      'location',
+      crypto.randomUUID()
+    ]
+  }
+
+  // ═══════════════════════════════════════════
+  //  POW SOLVER (SHA3-512)
+  // ═══════════════════════════════════════════
+  function solvePow(seed, diff) {
+    const cfg = baseCfg()
+
+    for (let i = 0; i < 500000; i++) {
+      cfg[3] = i
+      const b64 = Buffer.from(JSON.stringify(cfg)).toString('base64')
+      const hash = crypto.createHash('sha3-512').update(seed + b64).digest('hex')
+
+      if (hash.slice(0, diff.length) <= diff) {
+        return 'gAAAAAB' + b64
       }
-    })
+    }
 
-    const cookies = parseCookies(res.headers['set-cookie'])
-    const cookieStr = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ')
-
-    let oaiSc = cookies['oai-sc']
-    if (!oaiSc && res.data?.token) oaiSc = `0${res.data.token}`
-
-    const cookie = oaiSc && !cookieStr.includes('oai-sc') ? `oai-sc=${oaiSc}; ${cookieStr}` : cookieStr
-
-    return { cookie, deviceId, parentMessageId: crypto.randomUUID() }
+    return 'wQ8jGT' + Buffer.from(seed).toString('base64')
   }
 
-  async function chatgpt(prompt, auth = null, chatId = null) {
-    auth = auth || await getSession()
-    if (!auth.deviceId) auth.deviceId = crypto.randomUUID()
-    if (!auth.parentMessageId) auth.parentMessageId = crypto.randomUUID()
+  // ═══════════════════════════════════════════
+  //  PARSE SSE
+  // ═══════════════════════════════════════════
+  function parseSse(raw) {
+    let answer = ''
+    let convId = ''
+    const events = []
 
-    const isAuthorized = !!(auth.authorization || auth.token)
-    const baseUrl = isAuthorized
-      ? 'https://android.chat.openai.com/backend-api'
-      : 'https://android.chat.openai.com/backend-anon'
+    const lines = String(raw).split('\n')
 
-    const currentMessageId = crypto.randomUUID()
-    const parentMessageId = auth.parentMessageId
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const payload = line.slice(6).trim()
+      if (payload === '[DONE]') break
 
-    const headers = {
-      'User-Agent': 'ChatGPT/1.2026.181 (Android 16; Neo/1.0; build 2222222)',
-      'OAI-Package-Name': 'com.openai.chatgpt',
-      'OAI-Client-Type': 'android',
-      'OAI-Device-Id': auth.deviceId,
-      'Accept-Language': 'id-ID,in;q=0.9',
-      'X-Device-Tier': 'upper_mid',
-      'X-OpenAI-Target-Path': isAuthorized ? '/backend-api/f/conversation' : '/backend-anon/f/conversation',
-      'ChatGPT-Account-Id': isAuthorized ? (auth.accountId || 'default') : 'default',
-      'ChatGPT-Residency-Region': 'no_constraint',
-      'Content-Type': 'application/json',
-      'Accept': 'text/event-stream',
-      'Cookie': auth.cookie,
-      'X-Sentinel-Payload': JSON.stringify({
-        bot_token: {
-          failure_reason: "-2: Standard Integrity API error (-2): The Play Store app is either not installed or not the official version.\nAsk the user to install an official and recent version of Play Store.\n (https://developer.android.com/google/play/integrity/reference/com/google/android/play/core/integrity/model/StandardIntegrityErrorCode.html#PLAY_STORE_NOT_FOUND).",
-          failure_detail: "[qdb0.j(SourceFile:9), g4n.a(SourceFile:85), f4n.invokeSuspend(SourceFile:14), kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(SourceFile:5), qni.run(SourceFile:104), fnf.run(SourceFile:112)]"
+      let j
+      try {
+        j = JSON.parse(payload)
+      } catch {
+        continue
+      }
+
+      if (j.conversation_id) convId = j.conversation_id
+
+      const msg = j.message
+      if (msg && msg.author && msg.author.role === 'assistant') {
+        const parts = msg.content && msg.content.parts
+        if (parts && typeof parts[0] === 'string') {
+          answer = parts[0]
+          events.push({
+            id: msg.id || null,
+            role: 'assistant',
+            content: parts[0]
+          })
         }
-      })
+      }
     }
 
-    if (isAuthorized) {
-      headers['Authorization'] = auth.authorization || `Bearer ${auth.token}`
+    return { answer, convId, events }
+  }
+
+  // ═══════════════════════════════════════════
+  //  REQUIREMENTS (se hace por request o se reutiliza)
+  // ═══════════════════════════════════════════
+  async function getRequirements(deviceId) {
+    const initP = 'gAAAAAC' + Buffer.from(JSON.stringify(baseCfg())).toString('base64')
+
+    const reqRes = await client.post(
+      `${BASE}/sentinel/chat-requirements`,
+      { p: initP },
+      {
+        headers: {
+          'content-type': 'application/json',
+          'accept': '*/*',
+          'oai-device-id': deviceId,
+          'oai-language': 'en-US'
+        }
+      }
+    )
+
+    if (reqRes.status < 200 || reqRes.status >= 300) {
+      throw new Error(`Requirements falló (HTTP ${reqRes.status})`)
     }
 
+    const req = typeof reqRes.data === 'string' ? JSON.parse(reqRes.data) : reqRes.data
+    const powToken = req.proofofwork
+      ? solvePow(req.proofofwork.seed, req.proofofwork.difficulty)
+      : null
+
+    return { token: req.token, powToken }
+  }
+
+  // ═══════════════════════════════════════════
+  //  CHAT PRINCIPAL (con soporte de sesión)
+  // ═══════════════════════════════════════════
+  async function chatgpt(prompt, sessionId) {
+    // Buscar o crear sesión
+    let session = getSession(sessionId)
+    let isNew = false
+
+    if (!session) {
+      session = {
+        id: newSessionId(),
+        deviceId: crypto.randomUUID(),
+        conversationId: null,
+        parentMessageId: crypto.randomUUID()
+      }
+      isNew = true
+    }
+
+    // 1. Requirements
+    const { token, powToken } = await getRequirements(session.deviceId)
+
+    // 2. Body de la conversación
     const body = {
-      action: "next",
-      messages: [{
-        id: currentMessageId,
-        author: { role: "user" },
-        content: { content_type: "text", parts: [prompt] },
-        status: "finished_successfully",
-        recipient: "all"
-      }],
-      model: "auto",
-      history_and_training_disabled: false,
-      fork_from_shared_post: false,
-      enable_message_followups: true,
-      force_use_sse: true,
-      force_use_search: null,
-      force_paragen: false,
-      supported_encodings: ["v1"],
-      supports_buffering: true,
-      timezone: "Asia/Makassar",
-      timezone_offset_min: -480,
-      system_hints: [],
-      is_onboarding_conversation: false,
-      no_auth_ad_preferences: { personalization_enabled: true, history_enabled: true },
-      client_prepare_state: "none",
-      stream: true
-    }
-
-    if (chatId) {
-      body.conversation_id = chatId
-      body.parent_message_id = parentMessageId
-    }
-
-    const stream = await axios.post(`${baseUrl}/f/conversation`, body, {
-      headers,
-      responseType: 'stream'
-    })
-
-    return new Promise((resolve, reject) => {
-      let text = '', buf = ''
-      let lastPath = null, lastOp = null
-      let finalChatId = chatId
-      let currentAssistantMsgId = null
-
-      stream.data.on('data', chunk => {
-        buf += chunk.toString()
-        const lines = buf.split('\n')
-        buf = lines.pop()
-
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed || trimmed === 'data: [DONE]') continue
-
-          if (trimmed.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(trimmed.substring(6))
-
-              if (data.conversation_id) finalChatId = data.conversation_id
-
-              const p = data.p !== undefined ? data.p : lastPath
-              const o = data.o !== undefined ? data.o : lastOp
-
-              if (data.p !== undefined) lastPath = data.p
-              if (data.o !== undefined) lastOp = data.o
-
-              if (o === 'add' && data.v?.message?.author?.role === 'assistant') {
-                currentAssistantMsgId = data.v.message.id
-                const parts = data.v.message.content?.parts
-                if (parts?.[0]) text = parts[0]
-              } else if (o === 'patch' && Array.isArray(data.v)) {
-                for (const op of data.v) {
-                  if (op.o === 'append' && op.p?.startsWith('/message/content/parts/')) {
-                    text += op.v
-                  }
-                }
-              } else if (o === 'append' && p?.startsWith('/message/content/parts/') && typeof data.v === 'string') {
-                text += data.v
-              }
-            } catch {}
-          }
+      action: 'next',
+      messages: [
+        {
+          id: crypto.randomUUID(),
+          author: { role: 'user' },
+          content: { content_type: 'text', parts: [prompt] },
+          metadata: {}
         }
-      })
+      ],
+      parent_message_id: session.parentMessageId,
+      model: 'auto',
+      timezone_offset_min: -420,
+      history_and_training_disabled: true,
+      conversation_mode: { kind: 'primary_assistant' },
+      websocket_request_id: crypto.randomUUID()
+    }
 
-      stream.data.on('end', () => {
-        if (currentAssistantMsgId) auth.parentMessageId = currentAssistantMsgId
-        resolve({ response: cleanSpecialTags(text), chatId: finalChatId, auth })
-      })
+    // Si ya hay conversación, la referenciamos
+    if (session.conversationId) {
+      body.conversation_id = session.conversationId
+    }
 
-      stream.data.on('error', reject)
+    // 3. Enviar mensaje
+    const res = await client.post(`${BASE}/conversation`, body, {
+      headers: {
+        'content-type': 'application/json',
+        'accept': 'text/event-stream',
+        'oai-device-id': session.deviceId,
+        'oai-language': 'en-US',
+        'openai-sentinel-chat-requirements-token': token,
+        ...(powToken ? { 'openai-sentinel-proof-token': powToken } : {})
+      },
+      responseType: 'text'
     })
+
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`Conversation falló (HTTP ${res.status})`)
+    }
+
+    const txt = typeof res.data === 'string' ? res.data : String(res.data)
+    const parsed = parseSse(txt)
+
+    // 4. Guardar/actualizar sesión
+    session.conversationId = parsed.convId || session.conversationId
+    session.parentMessageId = parsed.events?.[0]?.id || session.parentMessageId
+    setSession(session.id, session)
+
+    return {
+      session_id: session.id,
+      is_new_session: isNew,
+      answer: parsed.answer,
+      conversation_id: parsed.convId || session.conversationId,
+      events: parsed.events
+    }
   }
 
-  // GET /ai/chatgpt?prompt=...&chatId=...&auth=...
+  // ============================
+  //  GET /ai/chatgpt
+  // ============================
   app.get('/ai/chatgpt', async (req, res) => {
     try {
-      const { prompt, chatId, auth } = req.query
+      const { prompt, session } = req.query
 
-      if (!prompt)
-        return res.json({ status: false, message: '🍡 Falta parametro ?prompt=' })
-
-      // Parsear auth si viene como JSON string
-      let parsedAuth = null
-      if (auth) {
-        try { parsedAuth = JSON.parse(decodeURIComponent(auth)) } catch {}
+      if (!prompt) {
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?prompt='
+        })
       }
 
-      const result = await chatgpt(prompt, parsedAuth, chatId || null)
+      const started = Date.now()
+      const result = await chatgpt(prompt, session)
 
       res.json({
         status: true,
-        response: result.response,
-        chatId:   result.chatId,
-        auth:     result.auth  // Devolver auth para continuar conversación
+        data: {
+          prompt,
+          session_id: result.session_id,
+          is_new_session: result.is_new_session,
+          answer: result.answer,
+          conversation_id: result.conversation_id,
+          events: result.events
+        },
+        time_ms: Date.now() - started
       })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
+  })
+
+  // ============================
+  //  GET /ai/chatgpt/reset
+  // ============================
+  app.get('/ai/chatgpt/reset', (req, res) => {
+    const { session } = req.query
+
+    if (!session) {
+      return res.json({ status: false, message: '❀ Falta parametro ?session=' })
+    }
+
+    const existed = sessions.delete(session)
+
+    res.json({
+      status: true,
+      deleted: existed,
+      message: existed ? 'Sesión eliminada' : 'Sesión no encontrada'
+    })
   })
 
 }
