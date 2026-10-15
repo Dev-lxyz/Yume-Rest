@@ -1,114 +1,166 @@
-const axios = require("axios")
-const cheerio = require("cheerio")
-
 module.exports = function (app) {
+  const axios = require('axios')
+  const crypto = require('crypto')
 
-  const CORS_PROXY = "https://cors.rifkyshre.biz.id/"
-  const INSTADOWN_URL = "https://instadown.web.id/download"
+  const AES_KEY = Buffer.from('qwertyuioplkjhgf', 'utf-8')
+  const BASE_ORIGIN = 'https://fastvideosave.net'
+  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
-  app.get("/download/instagram", async (req, res) => {
-    try {
-      const { url } = req.query
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: "Falta el parametro ?url="
-        })
+  const client = axios.create({
+    timeout: 30000,
+    validateStatus: () => true,
+    transformResponse: [v => v]
+  })
+
+  // ─── Cache 10 min ───
+  const cache = new Map()
+  const CACHE_TTL = 10 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
+  }
+
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  }
+
+  function safeJson(d) {
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
+    }
+    return d
+  }
+
+  function encryptUrl(url) {
+    const cipher = crypto.createCipheriv('aes-128-ecb', AES_KEY, null)
+    cipher.setAutoPadding(true)
+    let hex = cipher.update(url, 'utf-8', 'hex')
+    hex += cipher.final('hex')
+    return hex
+  }
+
+  function isInstagram(url) {
+    return /^https?:\/\/(www\.)?instagram\.com\//i.test(url)
+  }
+
+ 
+  async function downloadMedia(url) {
+    if (!url || typeof url !== 'string') throw new Error('URL de Instagram requerida')
+
+    const target = url.trim()
+
+    const res = await client.get('https://api.videodropper.app/allinone', {
+      headers: {
+        'accept': '*/*',
+        'origin': BASE_ORIGIN,
+        'referer': BASE_ORIGIN + '/',
+        'url': encryptUrl(target),
+        'user-agent': USER_AGENT
       }
+    })
 
-      if (!/^https?:\/\/(?:www\.|m\.)?instagram\.com\//i.test(url)) {
-        return res.status(400).json({
-          status: false,
-          message: "URL inválida de Instagram"
-        })
-      }
-
-      const response = await axios.post(
-        `${CORS_PROXY}${INSTADOWN_URL}`,
-        new URLSearchParams({ url }).toString(),
-        {
-          timeout: 30000,
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-          },
-          validateStatus: () => true
-        }
-      )
-
-      if (response.status !== 200 || typeof response.data !== "string") {
-        return res.status(500).json({
-          status: false,
-          message: `Error HTTP ${response.status}`
-        })
-      }
-
-      const html = response.data
-
-      if (html.includes("No media found")) {
-        return res.status(404).json({
-          status: false,
-          message: "Media no encontrada (privado, expirado o inválido)"
-        })
-      }
-
-      const $ = cheerio.load(html)
-
-      const mediaLinks = []
-
-      // 1. botones download
-      $("button.download-btn").each((_, el) => {
-        const onclick = $(el).attr("onclick") || ""
-        const match = onclick.match(/forceDownload\(['"]([^'"]+)['"]/)
-        if (match?.[1]) mediaLinks.push(match[1].replace(/&amp;/g, "&"))
-      })
-
-      // 2. imágenes fallback
-      if (!mediaLinks.length) {
-        $('img[src*="cdninstagram.com"]').each((_, el) => {
-          const src = $(el).attr("src")
-          if (src) mediaLinks.push(src.replace(/&amp;/g, "&"))
-        })
-      }
-
-      // 3. regex fallback
-      if (!mediaLinks.length) {
-        const matches = html.match(/https:\/\/scontent-[^"'\s]+\.cdninstagram\.com\/[^\s"']+/g)
-        if (matches) mediaLinks.push(...matches.map(u => u.replace(/&amp;/g, "&")))
-      }
-
-      if (!mediaLinks.length) {
-        return res.status(404).json({
-          status: false,
-          message: "No se pudo extraer media"
-        })
-      }
-
-      const items = mediaLinks.map(u => ({
-        url: u,
-        type: /\.mp4|video/i.test(u) ? "video" : "image"
-      }))
-
-      return res.json({
-        status: true,
-        result: {
-          sourceUrl: url,
-          count: items.length,
-          items,
-          firstVideo: items.find(i => i.type === "video")?.url || null,
-          firstImage: items.find(i => i.type === "image")?.url || null
-        }
-      })
-
-    } catch (e) {
-
-      return res.status(500).json({
-        status: false,
-        message: e.message
-      })
-
+    if (res.status < 200 || res.status >= 300) {
+      const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
+      throw new Error(text || `HTTP ${res.status}`)
     }
 
+    const data = safeJson(res.data)
+    if (!data) throw new Error('Respuesta no JSON')
+
+    const videos = (data.video || []).map(v => ({
+      url: v.video,
+      thumbnail: v.thumbnail || null
+    }))
+
+    const images = (data.image || []).map(img =>
+      typeof img === 'string' ? img : (img.url || img.image)
+    )
+
+    return {
+      sourceUrl: target,
+      type: videos.length > 0
+        ? (images.length > 0 ? 'carousel' : 'video')
+        : 'image',
+      totalVideos: videos.length,
+      totalImages: images.length,
+      videos,
+      images
+    }
+  }
+
+  // ═══════════════════════════════════════════
+  //  DOWNLOAD AUDIO
+  // ═══════════════════════════════════════════
+  async function downloadAudio(url) {
+    if (!url || typeof url !== 'string') throw new Error('URL de Instagram requerida')
+
+    const target = url.trim()
+
+    const res = await client.get('https://api.videodropper.app/audio', {
+      headers: {
+        'accept': '*/*',
+        'origin': BASE_ORIGIN,
+        'referer': BASE_ORIGIN + '/',
+        'url': encryptUrl(target),
+        'user-agent': USER_AGENT
+      }
+    })
+
+    if (res.status < 200 || res.status >= 300) {
+      const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data)
+      throw new Error(text || `HTTP ${res.status}`)
+    }
+
+    const data = safeJson(res.data)
+    if (!data) throw new Error('Respuesta no JSON')
+
+    const mediaList = (data.media || []).map(m => ({
+      url: m.url,
+      poster: m.poster || null
+    }))
+
+    return {
+      sourceUrl: target,
+      isAudio: Boolean(data.audio),
+      media: mediaList
+    }
+  }
+
+  app.get('/download/instagram', async (req, res) => {
+    try {
+      const { url } = req.query
+
+      if (!url) {
+        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+      }
+
+      if (!isInstagram(url)) {
+        return res.json({ status: false, message: '❀ URL de Instagram inválida' })
+      }
+
+      const cached = getCache(`media::${url}`)
+      if (cached) {
+        return res.json({ status: true, cached: true, data: cached })
+      }
+
+      const started = Date.now()
+      const data = await downloadMedia(url)
+
+      setCache(`media::${url}`, data)
+
+      res.json({
+        status: true,
+        cached: false,
+        data,
+        time_ms: Date.now() - started
+      })
+
+    } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
   })
 
 }
