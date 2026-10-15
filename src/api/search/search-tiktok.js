@@ -1,107 +1,122 @@
-/*
- Create: t.me/AwasPhpJir
- RestApis: api.ikyyxd.my.id
- Note: TikTok Search via getdl.space
-*/
-
-const axios = require('axios')
-const { wrapper } = require('axios-cookiejar-support')
-const { CookieJar } = require('tough-cookie')
-
-const BASE_URL = 'https://getdl.space'
-
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
-  'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-  'Referer': 'https://getdl.space/id/search/tiktok',
-  'Origin': 'https://getdl.space'
-}
-
-async function searchTikTok(query, count = 10, region = 'ID') {
-  // ─── jar por request, evita mezclar sesiones entre usuarios distintos ───
-  const jar = new CookieJar()
-  const client = wrapper(axios.create({ jar, withCredentials: true, timeout: 15000 }))
-
-  const sessionRes = await client.get(`${BASE_URL}/api/session`, { headers: HEADERS })
-
-  if (!sessionRes.data?.success || !sessionRes.data.sessionId) {
-    throw new Error('No se pudo inicializar la sesion: ' + JSON.stringify(sessionRes.data))
-  }
-
-  const sessionId = sessionRes.data.sessionId
-
-  const payload = {
-    query,
-    count,
-    cursor: 0,
-    region,
-    sessionId,
-    sortType: 0
-  }
-
-  const searchRes = await client.post(`${BASE_URL}/api/search/tiktok`, payload, {
-    headers: { ...HEADERS, 'Content-Type': 'application/json' }
-  })
-
-  if (searchRes.status !== 200) {
-    throw new Error(`El servidor rechazo el request (Status: ${searchRes.status})`)
-  }
-
-  if (!searchRes.data?.success) {
-    throw new Error(`Error de la API: ${JSON.stringify(searchRes.data)}`)
-  }
-
-  const { totalResults, hasMore, videos } = searchRes.data.data
-
-  const results = (videos || []).map((v, i) => ({
-    index: i + 1,
-    title: v.title,
-    duration: `${v.duration}s`,
-    play_url: v.playUrl,
-    cover_url: v.cover,
-    created_at: new Date(v.createdAt).toLocaleString('es-ES')
-  }))
-
-  return { total_results: totalResults, has_more: hasMore, data: results }
-}
-
 module.exports = function (app) {
 
-  // ─── Cache 5 minutos ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
+  const axios = require('axios')
 
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
+  function formatDate(ts) {
+    if (!ts) return null
+    const d = new Date(ts * 1000)
+    const day = String(d.getDate()).padStart(2, '0')
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const year = d.getFullYear()
+    let hours = d.getHours()
+    const minutes = String(d.getMinutes()).padStart(2, '0')
+    const ampm = hours >= 12 ? 'PM' : 'AM'
+    hours = hours % 12 || 12
+    return `${day}/${month}/${year} • ${hours}:${minutes} ${ampm}`
   }
 
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  function formatDuration(sec) {
+    if (!sec) return null
+    const m = Math.floor(sec / 60)
+    const s = sec % 60
+    return `${m}:${String(s).padStart(2, '0')}`
   }
 
-  // GET /search/tiktok2?q=...&count=10&region=ID
+  function formatSize(bytes) {
+    if (!bytes) return null
+    return (bytes / 1048576).toFixed(2) + ' MB'
+  }
+
+  function mapVideo(v) {
+    const authorId = v.author?.unique_id || 'tiktok'
+    const url = `https://www.tiktok.com/@${authorId}/video/${v.video_id}`
+
+    return {
+      id       : v.video_id,
+      title    : v.title || null,
+      url,
+      date     : formatDate(v.create_time),
+      duration : formatDuration(v.duration),
+      cover    : v.cover || v.origin_cover || null,
+      size     : formatSize(v.size),
+
+      author: {
+        username : authorId,
+        nickname : v.author?.nickname || null,
+        avatar   : v.author?.avatar_thumb?.url_list?.[0] || null
+      },
+
+      stats: {
+        likes    : v.digg_count ?? null,
+        views    : v.play_count ?? null,
+        shares   : v.share_count ?? null,
+        comments : v.comment_count ?? null,
+        favorites: v.collect_count ?? null,
+        downloads: v.download_count ?? null
+      },
+
+      music: {
+        title   : v.music?.title || null,
+        author  : v.music?.author || null,
+        cover   : v.music?.cover_medium?.url_list?.[0] || null,
+        duration: formatDuration(v.music?.duration),
+        link    : v.music?.id ? `https://www.tiktok.com/music/-${v.music.id}` : null
+      },
+
+      download: {
+        video    : v.play || null,
+        watermark: v.wmplay || null,
+        audio    : v.music?.play_url?.url_list?.[0] || null
+      }
+    }
+  }
+
   app.get('/search/tiktok', async (req, res) => {
     try {
-      const { q, count = 10, region = 'ID' } = req.query
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      const { q, count, cursor } = req.query
 
-      const key = `${q}|${count}|${region}`
-      const cached = getCache(key)
-      if (cached) return res.json({ status: true, cached: true, query: q, ...cached })
+      if (!q) {
+        return res.json({
+          status: false,
+          error: 'Falta parametro ?q='
+        })
+      }
 
-      const result = await searchTikTok(q, parseInt(count, 10) || 10, region)
+      const limit = Math.min(Math.max(parseInt(count) || 5, 1), 20)
 
-      if (!result.data.length) return res.json({ status: false, message: `No se encontraron resultados para "${q}"` })
+      const { data } = await axios.get('https://www.tikwm.com/api/feed/search/', {
+        params: {
+          keywords: q.trim(),
+          count: limit,
+          cursor: parseInt(cursor) || 0
+        },
+        timeout: 30000
+      })
 
-      setCache(key, result)
+      if (data.code !== 0 || !data.data?.videos?.length) {
+        return res.json({
+          status: false,
+          error: 'No se encontraron resultados para esta búsqueda'
+        })
+      }
 
-      res.json({ status: true, query: q, ...result })
+      const videos = data.data.videos.map(mapVideo)
+
+      res.json({
+        status : true,
+        query  : q,
+        total  : videos.length,
+        hasMore: data.data.has_more ?? false,
+        cursor : data.data.cursor ?? null,
+        data   : videos
+      })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        error: err.message
+      })
     }
   })
+
 }

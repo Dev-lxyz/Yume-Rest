@@ -52,6 +52,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝐓𝐞𝐱𝐭2𝐢𝐦𝐚𝐠𝐞 (notegpt.io)",
+          "desc": "Generate AI images from text prompts using NoteGPT's free text-to-image model.",
+          "path": "/ai/text2image",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter prompt"
+          }
+        },
+        {
           "name": "𝗠𝗶𝘀𝘁𝗿𝗮𝗹 𝗔𝗜",
           "desc": "Chat with mistral ai.",
           "path": "/ai/mistral",
