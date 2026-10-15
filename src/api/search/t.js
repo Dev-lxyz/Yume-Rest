@@ -1,406 +1,245 @@
 /*
- * MovieBox Scraper
- * Base  : https://officialmoviebox.com
- * API   : https://h5-api.aoneroom.com (h5) + https://api3.aoneroom.com (mobile)
- * Route : GET /moviebox
+ * Uptodown Downloader
+ * Base  : https://uptodown.com
+ * Routes: GET /search/uptodown
+ *         GET /download/uptodown
  *
- * Credit : Sakaxabell
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
  * * Do not remove the creator's watermark, please respect the creator.
  */
 
 module.exports = function (app) {
-  const https = require('https')
-  const crypto = require('crypto')
+  const axios = require('axios')
+  const cheerio = require('cheerio')
 
-  const H5 = 'https://h5-api.aoneroom.com/wefeed-h5api-bff'
-  const MOBILE = 'https://api3.aoneroom.com'
-  const HOST = 'officialmoviebox.com'
-  const GATEWAY_B64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O'
-  const GATEWAY_KEY = Buffer.from(GATEWAY_B64, 'base64')
-  const UA_H5 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-  const UA_MOB = 'com.community.oneroom/50020126 (Linux; U; Android 14; en_US; Pixel 6; Build/UQ1A)'
+  const BASE = 'https://en.uptodown.com'
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
 
-  let guestJwt = null
+  const client = axios.create({
+    timeout: 30000,
+    headers: { 'User-Agent': UA },
+    validateStatus: s => s < 600,
+    transformResponse: [v => v],
+    maxRedirects: 5
+  })
 
-  function md5hex(s) {
-    return crypto.createHash('md5').update(s).digest('hex')
+  // ─── Cache 10 min ───
+  const cache = new Map()
+  const CACHE_TTL = 10 * 60 * 1000
+
+  function getCache(key) {
+    const item = cache.get(key)
+    if (!item) return null
+    if (Date.now() > item.exp) { cache.delete(key); return null }
+    return item.data
   }
 
-  function clientToken() {
-    const ts = String(Date.now())
-    return ts + ',' + md5hex(ts.split('').reverse().join(''))
+  function setCache(key, data) {
+    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  function clientInfo() {
-    return JSON.stringify({
-      package_name: 'com.community.oneroom',
-      version_name: '4.0.02',
-      version_code: 50020126,
-      os: 'android',
-      os_version: '14',
-      device_id: '868203051234567',
-      brand: 'Google',
-      model: 'Pixel 6',
-      system_language: 'en',
-      net: 'wifi',
-      region: 'IN',
-      timezone: 'Asia/Kolkata',
-      sp_code: '404'
-    })
+  function toMB(bytes) {
+    if (!bytes || isNaN(bytes)) return null
+    return +(Number(bytes) / 1024 / 1024).toFixed(2)
   }
 
-  function trSignature(method, fullUrl, body) {
-    const ts = Date.now()
-    const u = new URL(fullUrl)
-    const params = [...u.searchParams.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    const qs = params.map(([k, v]) => k + '=' + v).join('&')
-    const resource = u.pathname + (qs ? '?' + qs : '')
-    const bodyStr = body || ''
-    const bodyMd5 = bodyStr ? md5hex(bodyStr.slice(0, 0x19000)) : ''
-    const canon = [
-      method.toUpperCase(),
-      'application/json',
-      'application/json;charset=UTF-8',
-      bodyStr ? String(bodyStr.length) : '',
-      String(ts),
-      bodyMd5,
-      resource
-    ].join('\n')
-    const dig = crypto.createHmac('md5', GATEWAY_KEY).update(canon).digest('base64')
-    return ts + '|2|' + dig
-  }
+  // ═══════════════════════════════════════════
+  //  BÚSQUEDA
+  // ═══════════════════════════════════════════
+  async function searchApps(query) {
+    const url = `${BASE}/android/search/${encodeURIComponent(query)}`
 
-  function httpGet(url, headers) {
-    return new Promise((resolve, reject) => {
-      const u = new URL(url)
-      const req = https.request({
-        hostname: u.hostname,
-        path: u.pathname + u.search,
-        method: 'GET',
-        headers,
-        timeout: 25000
-      }, res => {
-        let data = ''
-        res.setEncoding('utf8')
-        res.on('data', c => data += c)
-        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }))
+    const res = await client.get(url)
+    const html = typeof res.data === 'string' ? res.data : String(res.data)
+    const $ = cheerio.load(html)
+
+    const results = []
+    const seen = new Set()
+
+    // Los resultados de búsqueda en Uptodown
+    $('div[data-url]').each((_, el) => {
+      const $el = $(el)
+      const dataUrl = $el.attr('data-url')
+      if (!dataUrl) return
+      if (seen.has(dataUrl)) return
+      seen.add(dataUrl)
+
+      const $link = $el.find('a').first()
+      const title = $link.text().trim() || $el.find('h3, .name').first().text().trim()
+      if (!title) return
+
+      const image = $el.find('img').first().attr('data-src') || $el.find('img').first().attr('src') || null
+
+      results.push({
+        title,
+        slug: dataUrl.replace(/^\/|\/$/g, ''),
+        url: dataUrl.startsWith('http') ? dataUrl : BASE + dataUrl,
+        image,
+        developer: $el.find('.author, .developer').first().text().trim() || null
       })
-      req.on('error', reject)
-      req.on('timeout', () => { req.destroy(); reject(new Error('timeout')) })
-      req.end()
     })
+
+    return results
   }
 
-  async function mobileGet(path) {
-    const url = MOBILE + path
-    const headers = {
-      'User-Agent': UA_MOB,
-      'Accept': 'application/json',
-      'Content-Type': 'application/json;charset=UTF-8',
-      'X-M-Version': '4.0.02',
-      'X-Client-Token': clientToken(),
-      'X-Client-Info': clientInfo(),
-      'X-Client-Status': '0',
-      'x-tr-signature': trSignature('GET', url)
+  // ═══════════════════════════════════════════
+  //  DETALLE DE LA APP
+  // ═══════════════════════════════════════════
+  async function getAppDetail(slugOrUrl) {
+    let url = slugOrUrl
+    if (!/^https?:\/\//i.test(url)) {
+      url = url.startsWith('/') ? BASE + url : `${BASE}/${url.replace(/^\/|\/$/g, '')}`
     }
-    if (guestJwt) headers.Authorization = 'Bearer ' + guestJwt
-    return httpGet(url, headers)
-  }
 
-  async function ensureGuest() {
-    if (guestJwt) return guestJwt
-    const r = await mobileGet('/wefeed-mobile-bff/tab-operating?page=1&tabId=0')
-    const raw = r.headers['x-user'] || r.headers['X-User'] || ''
-    try {
-      guestJwt = JSON.parse(raw).token
-    } catch {
-      guestJwt = raw.startsWith('ey') ? raw : null
-    }
-    if (!guestJwt) throw new Error('guest bootstrap failed')
-    return guestJwt
-  }
+    const res = await client.get(url)
+    const html = typeof res.data === 'string' ? res.data : String(res.data)
+    const $ = cheerio.load(html)
 
-  function h5Get(path) {
-    const url = path.startsWith('http') ? path : H5 + path
-    return httpGet(url, {
-      'User-Agent': UA_H5,
-      'Accept': 'application/json',
-      'Referer': 'https://' + HOST + '/',
-      'Origin': 'https://' + HOST
-    }).then(r => {
-      try { return JSON.parse(r.body) } catch { throw new Error('bad json') }
+    // Info básica
+    const title = $('h1').first().text().trim() || $('meta[property="og:title"]').attr('content') || null
+    const description = $('meta[name="description"]').attr('content') || $('meta[property="og:description"]').attr('content') || null
+    const image = $('meta[property="og:image"]').attr('content') || null
+
+    // Info técnica
+    const info = {}
+    $('.detail .info li, .app-info li').each((_, el) => {
+      const text = $(el).text().trim()
+      const [k, ...v] = text.split(':')
+      if (k && v.length) info[k.trim().toLowerCase()] = v.join(':').trim()
     })
-  }
 
-  function decodeSignCookie(sc) {
-    if (!sc) return null
-    const m = String(sc).match(/urlprefix=([^:]+)/)
-    if (!m) return null
-    try {
-      const prefix = Buffer.from(m[1], 'base64').toString('utf8')
-      return {
-        prefix,
-        mpd: prefix.replace(/\/?$/, '/') + 'index.mpd',
-        m3u8: prefix.replace(/\/?$/, '/') + 'index.m3u8'
-      }
-    } catch { return null }
-  }
+    // Datos de descarga
+    const downloadInfo = {}
+    $('.download-info li, .detail-download li').each((_, el) => {
+      const text = $(el).text().trim()
+      const [k, ...v] = text.split(':')
+      if (k && v.length) downloadInfo[k.trim().toLowerCase()] = v.join(':').trim()
+    })
 
-  // ============ HOME ============
-  async function home() {
-    const j = await h5Get('/home?host=' + HOST)
-    if (j.code !== 0) throw new Error(j.message || 'api error')
+    // Screenshots
+    const screenshots = []
+    $('.screenshots img, .gallery img').each((_, el) => {
+      const src = $(el).attr('data-src') || $(el).attr('src')
+      if (src && !screenshots.includes(src)) screenshots.push(src)
+    })
 
-    const ops = (j.data && j.data.operatingList) || []
-    const out = { platforms: (j.data && j.data.platformList) || [], sections: [] }
-
-    for (const sec of ops) {
-      const items = []
-      if (sec.banner && sec.banner.items) {
-        for (const b of sec.banner.items) {
-          const s = b.subject || {}
-          items.push({
-            subjectId: s.subjectId || b.subjectId,
-            title: s.title || b.title,
-            type: s.subjectType,
-            cover: (s.cover && s.cover.url) || (b.image && b.image.url),
-            imdb: s.imdbRatingValue,
-            genre: s.genre,
-            releaseDate: s.releaseDate
-          })
-        }
-      }
-      if (sec.subjects) {
-        for (const s of sec.subjects) {
-          items.push({
-            subjectId: s.subjectId,
-            title: s.title,
-            type: s.subjectType,
-            cover: s.cover && s.cover.url,
-            imdb: s.imdbRatingValue,
-            genre: s.genre,
-            releaseDate: s.releaseDate
-          })
-        }
-      }
-      out.sections.push({ type: sec.type, title: sec.title, position: sec.position, items })
-    }
-
-    return out
-  }
-
-  // ============ TRENDING ============
-  async function trending(page) {
-    const j = await h5Get('/subject/trending?page=' + (page || 0) + '&perPage=18')
-    if (j.code !== 0) throw new Error(j.message || 'api error')
-
-    return ((j.data && j.data.subjectList) || []).map(s => ({
-      subjectId: s.subjectId,
-      title: s.title,
-      type: s.subjectType,
-      cover: s.cover && s.cover.url,
-      imdb: s.imdbRatingValue,
-      genre: s.genre,
-      releaseDate: s.releaseDate,
-      country: s.countryName,
-      hasResource: s.hasResource
-    }))
-  }
-
-  // ============ DETAIL ============
-  async function detail(id) {
-    const j = await h5Get('/detail?subjectId=' + id)
-    if (j.code !== 0) throw new Error(j.message || 'api error')
-
-    const s = (j.data && j.data.subject) || {}
-
-    return {
-      subjectId: s.subjectId,
-      title: s.title,
-      type: s.subjectType,
-      description: s.description,
-      releaseDate: s.releaseDate,
-      duration: s.duration,
-      genre: s.genre,
-      cover: s.cover && s.cover.url,
-      country: s.countryName,
-      imdb: s.imdbRatingValue,
-      subtitles: s.subtitles,
-      hasResource: s.hasResource,
-      trailer: s.trailer && s.trailer.videoAddress && s.trailer.videoAddress.url
-    }
-  }
-
-  // ============ PLAY ============
-  async function play(id, se, ep) {
-    se = se === undefined ? 0 : +se
-    ep = ep === undefined ? 0 : +ep
-
-    await ensureGuest()
-
-    const path = '/wefeed-mobile-bff/subject-api/play-info?subjectId=' + id + '&se=' + se + '&ep=' + ep
-    const r = await mobileGet(path)
-
-    let j
-    try { j = JSON.parse(r.body) } catch { throw new Error('play bad json: ' + r.body.slice(0, 100)) }
-    if (j.code !== 0) throw new Error(j.message || 'play error ' + r.status)
-
-    const d = j.data || {}
-    const streams = []
-
-    for (const s of (d.streams || [])) {
-      const decoded = decodeSignCookie(s.signCookie)
-      streams.push({
-        format: s.format,
-        id: s.id,
-        resolutions: s.resolutions,
-        size: s.size,
-        duration: s.duration,
-        codec: s.codecName,
-        trapUrl: s.url,
-        signCookie: s.signCookie,
-        dash: decoded && decoded.mpd,
-        hls: decoded && decoded.m3u8,
-        prefix: decoded && decoded.prefix,
-        cookieHeader: s.signCookie ? 'Edge-Cache-Cookie=' + String(s.signCookie).replace(/^Edge-Cache-Cookie=/, '') : null
-      })
-    }
-
-    return {
-      subjectId: id,
-      se,
-      ep,
-      title: d.title,
-      streams,
-      playUrl: streams[0] && streams[0].dash,
-      playHls: streams[0] && streams[0].hls,
-      note: streams.length
-        ? 'Usa dash/hls + Cookie header del cookieHeader. trapUrl es dummy.'
-        : 'no streams'
-    }
-  }
-
-  // ============ DOWNLOAD (extra) ============
-  async function download(id, se, ep, quality) {
-    const info = await play(id, se, ep)
-    if (!info.streams.length) throw new Error('No hay streams disponibles')
-
-    // Elegir stream: por calidad específica o el mejor
-    let stream = null
-    if (quality) {
-      stream = info.streams.find(s => String(s.resolutions) === String(quality))
-    }
-    if (!stream) {
-      // Preferir HLS (más compatible) y con mayor calidad
-      stream = info.streams
-        .filter(s => s.hls || s.dash)
-        .sort((a, b) => {
-          const aRes = parseInt(a.resolutions) || 0
-          const bRes = parseInt(b.resolutions) || 0
-          return bRes - aRes
-        })[0]
-    }
-
-    if (!stream) throw new Error('No hay stream compatible para descargar')
-
-    return {
-      subjectId: id,
-      se: info.se,
-      ep: info.ep,
-      title: info.title,
-      quality: stream.resolutions,
-      format: stream.format,
-      size: stream.size,
-      duration: stream.duration,
-      codec: stream.codec,
-      streamUrl: stream.hls || stream.dash,
-      streamType: stream.hls ? 'hls' : 'dash',
-      headers: {
-        'User-Agent': UA_H5,
-        'Cookie': stream.cookieHeader,
-        'Referer': 'https://' + HOST + '/'
-      },
-      note: 'Usa ffmpeg o yt-dlp con el Cookie header para descargar. Ej: ffmpeg -headers "Cookie: xxx" -i URL -c copy out.mp4',
-      allStreams: info.streams.map(s => ({
-        id: s.id,
-        quality: s.resolutions,
-        format: s.format,
-        size: s.size,
-        hls: s.hls,
-        dash: s.dash
-      }))
-    }
-  }
-
-  // ============================
-  //  GET /moviebox
-  // ============================
-  app.get('/moviebox', async (req, res) => {
-    try {
-      const { action, id, page, se, ep, quality } = req.query
-
-      if (!action) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?action=home|trending|detail|play|download',
-          actions: {
-            home: '?action=home',
-            trending: '?action=trending&page=0',
-            detail: '?action=detail&id=SUBJECT_ID',
-            play: '?action=play&id=SUBJECT_ID&se=0&ep=0',
-            download: '?action=download&id=SUBJECT_ID&se=0&ep=0&quality=1080'
-          }
+    // Versiones disponibles
+    const versions = []
+    $('.versions li, .version-item').each((_, el) => {
+      const $el = $(el)
+      const vLink = $el.find('a').first().attr('href')
+      const vText = $el.text().trim()
+      if (vLink) {
+        versions.push({
+          version: vText || null,
+          url: vLink.startsWith('http') ? vLink : BASE + vLink
         })
+      }
+    })
+
+    // Buscar el enlace de descarga directa en el HTML
+    let downloadUrl = null
+
+    // Buscar en data-url
+    const dlMatch = html.match(/data-url="([^"]*(?:dwn|download)[^"]*)"/i)
+    if (dlMatch) downloadUrl = dlMatch[1]
+
+    // Buscar en el botón de descarga
+    if (!downloadUrl) {
+      const btnMatch = html.match(/href="([^"]*(?:dwn\.uptodown|post-download|download)[^"]*)"/i)
+      if (btnMatch) downloadUrl = btnMatch[1]
+    }
+
+    // Fallback: construir URL de descarga
+    if (!downloadUrl) {
+      const slug = url.replace(BASE, '').replace(/^\/|\/$/g, '')
+      downloadUrl = `${BASE}/${slug}/download`
+    }
+
+    return {
+      title,
+      url,
+      slug: url.replace(BASE, '').replace(/^\/|\/$/g, ''),
+      description,
+      image,
+      screenshots: screenshots.slice(0, 10),
+      info,
+      download_info: downloadInfo,
+      versions: versions.slice(0, 20),
+      download_url: downloadUrl
+    }
+  }
+
+  // ============================
+  //  GET /search/uptodown
+  // ============================
+  app.get('/search/uptodown', async (req, res) => {
+    try {
+      const { q, query } = req.query
+      const keyword = q || query
+
+      if (!keyword) {
+        return res.json({ status: false, message: '❀ Falta parametro ?q=' })
+      }
+
+      const cacheKey = `search::${keyword.toLowerCase().trim()}`
+      const cached = getCache(cacheKey)
+      if (cached) {
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
-      let data
+      const results = await searchApps(keyword)
 
-      switch (action) {
-        case 'home':
-          data = await home()
-          break
+      const data = { query: keyword, total: results.length, results }
 
-        case 'trending':
-          data = await trending(page || 0)
-          break
-
-        case 'detail':
-          if (!id) return res.json({ status: false, message: '❀ Falta parametro ?id=' })
-          data = await detail(id)
-          break
-
-        case 'play':
-          if (!id) return res.json({ status: false, message: '❀ Falta parametro ?id=' })
-          data = await play(id, se, ep)
-          break
-
-        case 'download':
-          if (!id) return res.json({ status: false, message: '❀ Falta parametro ?id=' })
-          data = await download(id, se, ep, quality)
-          break
-
-        default:
-          return res.json({
-            status: false,
-            message: `❀ action "${action}" inválido. Usa: home, trending, detail, play, download`
-          })
-      }
+      setCache(cacheKey, data)
 
       res.json({
         status: true,
-        action,
+        cached: false,
         data,
         time_ms: Date.now() - started
       })
 
     } catch (err) {
+      res.json({ status: false, message: err.message })
+    }
+  })
+
+  // ============================
+  //  GET /download/uptodown
+  // ============================
+  app.get('/download/uptodown', async (req, res) => {
+    try {
+      const { url, slug } = req.query
+      const input = url || slug
+
+      if (!input) {
+        return res.json({ status: false, message: '❀ Falta parametro ?url= o ?slug=' })
+      }
+
+      const cacheKey = `detail::${input}`
+      const cached = getCache(cacheKey)
+      if (cached) {
+        return res.json({ status: true, cached: true, data: cached })
+      }
+
+      const started = Date.now()
+      const data = await getAppDetail(input)
+
+      setCache(cacheKey, data)
+
       res.json({
-        status: false,
-        message: err.message
+        status: true,
+        cached: false,
+        data,
+        time_ms: Date.now() - started
       })
+
+    } catch (err) {
+      res.json({ status: false, message: err.message })
     }
   })
 
