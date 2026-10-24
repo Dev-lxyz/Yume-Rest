@@ -1,6 +1,6 @@
 /*
- * YouTube Audio Downloader
- * Base  : https://p.savenow.to
+ * YouTube Audio Downloader (Xrina API)
+ * Base  : https://apiii-xrina.my.id/download/aio2
  * Route : GET /download/yta
  *
  * Author : febry.is-a.dev
@@ -11,31 +11,16 @@
 module.exports = function (app) {
   const axios = require('axios')
 
-  const BASE_URL = 'https://p.savenow.to'
-
-  const HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0',
-    'Accept': '*/*',
-    'Accept-Language': 'en-US,en;q=0.5',
-    'Referer': 'https://y2down.cc/',
-    'Origin': 'https://y2down.cc',
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Site': 'cross-site',
-    'Priority': 'u=4',
-    'Pragma': 'no-cache',
-    'Cache-Control': 'no-cache'
-  }
-
-  const AUDIO_FORMATS = ['mp3', 'm4a', 'webm', 'aac', 'flac', 'opus', 'ogg', 'wav']
+  const API = 'https://apiii-xrina.my.id/download/aio2'
 
   const client = axios.create({
-    timeout: 30000,
+    timeout: 45000,
     validateStatus: s => s < 600,
     transformResponse: [v => v],
     maxRedirects: 5
   })
 
+  // ─── Cache 10 min ───
   const cache = new Map()
   const CACHE_TTL = 10 * 60 * 1000
 
@@ -57,10 +42,6 @@ module.exports = function (app) {
     return d
   }
 
-  function sleep(ms) {
-    return new Promise(r => setTimeout(r, ms))
-  }
-
   function toMB(bytes) {
     if (!bytes || isNaN(bytes)) return null
     return +(Number(bytes) / 1024 / 1024).toFixed(2)
@@ -75,87 +56,64 @@ module.exports = function (app) {
     return `${val.toFixed(2)} ${sizes[i]}`
   }
 
-  async function getFileSize(url) {
+  // Extrae el size desde la descripción o hace HEAD
+  async function extractSize(fmt) {
+    // 1. Intentar desde description ("Audio MP3 · High Quality 320kbps · 3.95 MB")
+    const desc = String(fmt.description || '')
+    const match = desc.match(/([\d.]+)\s*(MB|GB|KB|B)/i)
+    if (match) {
+      return {
+        size: null,
+        size_formatted: `${match[1]} ${match[2].toUpperCase()}`
+      }
+    }
+
+    // 2. Intentar desde fmt.size si existe
+    if (fmt.size && !isNaN(fmt.size)) {
+      const bytes = Number(fmt.size)
+      return {
+        size: bytes,
+        size_formatted: formatSize(bytes)
+      }
+    }
+
+    // 3. HEAD al downloadUrl
     try {
-      const res = await axios.head(url, {
+      const res = await axios.head(fmt.downloadUrl, {
         timeout: 10000,
         maxRedirects: 5,
         validateStatus: () => true,
-        headers: { 'User-Agent': HEADERS['User-Agent'] }
+        headers: { 'User-Agent': 'Mozilla/5.0' }
       })
       const len = res.headers['content-length']
       if (len) {
         const bytes = Number(len)
-        return { bytes, mb: toMB(bytes), formatted: formatSize(bytes) }
+        return {
+          size: bytes,
+          size_formatted: formatSize(bytes)
+        }
       }
     } catch {}
-    return { bytes: null, mb: null, formatted: 'Unknown' }
+
+    return { size: null, size_formatted: 'Unknown' }
   }
 
-  async function requestDownload(youtubeUrl, format) {
-    const params = {
-      copyright: '0',
-      format,
-      url: youtubeUrl,
-      api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
+  async function fetchInfo(url) {
+    const res = await client.get(API, { params: { url } })
+    const json = safeJson(res.data)
+
+    if (!json || json.status !== true || !json.data) {
+      throw new Error('Respuesta inválida de la API')
     }
 
-    const res = await client.get(`${BASE_URL}/ajax/download.php`, {
-      params,
-      headers: HEADERS
-    })
+    const outer = json.data
+    const inner = outer.data || outer
 
-    const data = safeJson(res.data)
-    if (!data) return null
-
-    if (data.progress_url) {
-      return {
-        progress_url: data.progress_url,
-        title: data.info?.title || null,
-        image: data.info?.image || null
-      }
+    if (!inner || inner.success === false) {
+      throw new Error(inner?.error || 'No se pudo obtener info del video')
     }
-    return null
-  }
 
-  async function checkProgress(progressUrl, maxAttempts = 60, delay = 2000) {
-    for (let i = 0; i < maxAttempts; i++) {
-      try {
-        const res = await client.get(progressUrl, { headers: HEADERS })
-        const data = safeJson(res.data)
-        if (!data) { await sleep(delay); continue }
-
-        const downloadUrl = String(data.download_url || '').trim()
-        if (downloadUrl) return { download_url: downloadUrl }
-
-        if (data.error || (data.success === 0 && String(data.text || '').toLowerCase().includes('error'))) {
-          throw new Error(data.message || 'Error en progreso')
-        }
-      } catch {}
-
-      await sleep(delay)
-    }
-    return null
-  }
-
-  async function ytaDownload(youtubeUrl, format) {
-    const progressData = await requestDownload(youtubeUrl, format)
-    if (!progressData) throw new Error('No se pudo iniciar la descarga')
-
-    const downloadData = await checkProgress(progressData.progress_url)
-    if (!downloadData) throw new Error('Timeout: no se pudo obtener URL de descarga')
-
-    const size = await getFileSize(downloadData.download_url)
-
-    return {
-      title: progressData.title,
-      image: progressData.image,
-      format,
-      download_url: downloadData.download_url,
-      size: size.bytes,
-      size_mb: size.mb,
-      size_formatted: size.formatted
-    }
+    return inner
   }
 
   // ============================
@@ -168,34 +126,73 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?url=',
-          available_formats: AUDIO_FORMATS
+          message: '❀ Falta parametro ?url='
         })
       }
 
-      // Si no pasan formato → elegir aleatorio
-      let fmt = String(quality || format || '').toLowerCase().trim()
+      const started = Date.now()
 
-      if (!fmt) {
-        fmt = AUDIO_FORMATS[Math.floor(Math.random() * AUDIO_FORMATS.length)]
-      }
+      // 1. Obtener info
+      const info = await fetchInfo(url)
 
-      if (!AUDIO_FORMATS.includes(fmt)) {
+      // 2. Filtrar solo audios
+      const allFormats = Array.isArray(info.formats) ? info.formats : []
+      const audios = allFormats.filter(f => f.kind === 'audio')
+
+      if (!audios.length) {
         return res.json({
           status: false,
-          message: `❀ Formato "${fmt}" no disponible para audio`,
-          available_formats: AUDIO_FORMATS
+          message: '❀ No se encontraron formatos de audio'
         })
       }
 
-      const cacheKey = `yta::${url}::${fmt}`
+      const available = [...new Set(audios.map(f => f.quality))]
+
+      // 3. Resolver quality (opcional / random)
+      let selected = String(quality || format || '').trim()
+
+      if (!selected) {
+        // Elegir uno aleatorio
+        selected = available[Math.floor(Math.random() * available.length)]
+      }
+
+      // Buscar el formato que coincida
+      const fmt = audios.find(f =>
+        String(f.quality).toLowerCase() === selected.toLowerCase()
+      )
+
+      if (!fmt) {
+        return res.json({
+          status: false,
+          message: `❀ Formato "${selected}" no disponible para audio`,
+          available_formats: available
+        })
+      }
+
+      // 4. Cache
+      const cacheKey = `yta::${url}::${fmt.quality}`
       const cached = getCache(cacheKey)
       if (cached) {
         return res.json({ status: true, cached: true, data: cached })
       }
 
-      const started = Date.now()
-      const data = await ytaDownload(url, fmt)
+      // 5. Extraer size
+      const size = await extractSize(fmt)
+
+      const data = {
+        title: info.title || null,
+        author: info.author || null,
+        thumbnail: info.thumbnailUrl || null,
+        duration: info.durationLabel || null,
+        quality: fmt.quality,
+        format: fmt.ext || 'mp3',
+        label: fmt.label || null,
+        download_url: fmt.downloadUrl,
+        size: size.size,
+        size_formatted: size.size_formatted,
+        stats: info.stats || null,
+        available_formats: available
+      }
 
       setCache(cacheKey, data)
 
