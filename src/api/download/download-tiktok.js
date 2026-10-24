@@ -181,13 +181,9 @@ module.exports = function (app) {
                 download: v.play,
                 watermark: v.wmplay
               },
-
-          // Retro-compatibilidad (video)
-          download: isImage ? null : v.play,
+              
           watermark: isImage ? null : v.wmplay,
-          images: isImage ? v.images : [],
-
-          // ✅ Audio / Música
+          
           audio_download: isImage ? (v.music || v.play) : (v.music || null),
           music_info: musicInfo,
 
