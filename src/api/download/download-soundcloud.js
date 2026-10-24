@@ -9,19 +9,56 @@ const HEADERS = {
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 }
 
+// Fallback por si SoundCloud cambia sus scripts otra vez
+const FALLBACK_CLIENT_ID = 'iFagfuAuwkp6GbI6M6rA7UMw4LOdqC95'
+
+// Caché en memoria para no scrapear en cada request
+let cachedClientId = null
+let cacheExpiry = 0
+
 async function getClientID() {
-  const html = await axios.get('https://soundcloud.com', { headers: HEADERS })
-  const jsFiles = html.data.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/.+?\.js/g)
-
-  if (!jsFiles) throw new Error('Assets JS no encontrados')
-
-  for (const js of jsFiles) {
-    const jsBody = await axios.get(js)
-    const match = jsBody.data.match(/client_id:"([a-zA-Z0-9]{32})"/)
-    if (match) return match[1]
+  if (cachedClientId && Date.now() < cacheExpiry) {
+    return cachedClientId
   }
 
-  throw new Error('Client ID no encontrado')
+  try {
+    const { data: html } = await axios.get('https://soundcloud.com', {
+      headers: HEADERS,
+      timeout: 15000
+    })
+
+    // Extrae todas las URLs de scripts del HTML
+    const scriptUrls = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m =>
+      new URL(m[1], 'https://soundcloud.com').href
+    )
+
+    // Acepta client_id:"..." y client_id=...
+    const clientIdRegex = /client_id\s*[:=]\s*["']?([a-zA-Z0-9]{32})/i
+
+    for (const url of scriptUrls) {
+      try {
+        const { data: js } = await axios.get(url, {
+          headers: HEADERS,
+          timeout: 15000
+        })
+
+        const match = js.match(clientIdRegex)
+        if (match) {
+          cachedClientId = match[1]
+          cacheExpiry = Date.now() + 48 * 60 * 60 * 1000 // 48 h
+          return cachedClientId
+        }
+      } catch {
+        continue
+      }
+    }
+  } catch (e) {
+    console.warn('No se pudo extraer el client_id, usando fallback:', e.message)
+  }
+
+  cachedClientId = FALLBACK_CLIENT_ID
+  cacheExpiry = Date.now() + 48 * 60 * 60 * 1000
+  return cachedClientId
 }
 
 async function resolveTrack(url, client_id) {
