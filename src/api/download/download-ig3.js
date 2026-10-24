@@ -281,7 +281,7 @@ module.exports = function (app) {
   }
 
   // ─── Video / Reel ─────────────────────────────────────────
-  app.get('/download/igdl/v2', async (req, res) => {
+  app.get('/download/instagram/v3', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
@@ -327,7 +327,7 @@ module.exports = function (app) {
   })
 
   // ─── Slide / Carrusel ─────────────────────────────────────
-  app.get('/download/igdl/v2/slide', async (req, res) => {
+  app.get('/download/instagram/v3/slide', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })

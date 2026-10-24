@@ -440,7 +440,7 @@ module.exports = function (app) {
       const baseUrl = `${req.protocol}://${req.get('host')}`
 
       const [uploadAudio, uploadCover] = await Promise.all([
-        axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3 }, headers: HEADERS }),
+        axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3, expire: 1 }, headers: HEADERS }),
         axios.get(`${baseUrl}/api/files`, {
           params: { url: cover || metadata.cover || trackInfo?.thumbnail },
           headers: HEADERS

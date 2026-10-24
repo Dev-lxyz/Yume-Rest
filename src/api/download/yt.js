@@ -313,7 +313,7 @@ async function ytdl(url, format, quality) {
 module.exports = function (app) {
 
   // GET /download/ytdl.php?url=...&format=mp3|mp4&quality=128
-  app.get('/api/download/ytdl.php', async (req, res) => {
+  app.get('/download/ytdl.php', async (req, res) => {
     try {
       const { url, format = 'mp3', quality } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })

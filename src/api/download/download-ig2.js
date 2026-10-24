@@ -78,7 +78,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/igdl', async (req, res) => {
+  app.get('/download/instagram/v2', async (req, res) => {
     try {
       const { url } = req.query
 

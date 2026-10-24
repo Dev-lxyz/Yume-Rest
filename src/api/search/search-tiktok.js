@@ -2,6 +2,7 @@ module.exports = function (app) {
 
   const axios = require('axios')
 
+  // Formato tipo "DD/MM/YYYY • H:MM AM/PM"
   function formatDate(ts) {
     if (!ts) return null
     const d = new Date(ts * 1000)
@@ -13,6 +14,30 @@ module.exports = function (app) {
     const ampm = hours >= 12 ? 'PM' : 'AM'
     hours = hours % 12 || 12
     return `${day}/${month}/${year} • ${hours}:${minutes} ${ampm}`
+  }
+
+  // Formato tipo "10/14/2026 • 4:27:33 PM" (para music_info)
+  function formatMusicDate(ts) {
+    if (!ts) return null
+    const d = new Date(ts * 1000)
+    const date = d.toLocaleDateString('en-US', {
+      month: '2-digit',
+      day: '2-digit',
+      year: 'numeric'
+    })
+    const time = d.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    })
+    return `${date} • ${time}`
+  }
+
+  // Formato numérico de-DE → "304.332"
+  function formatNumber(n) {
+    if (n === null || n === undefined) return null
+    return new Intl.NumberFormat('de-DE').format(n)
   }
 
   function formatDuration(sec) {
@@ -31,6 +56,9 @@ module.exports = function (app) {
     const authorId = v.author?.unique_id || 'tiktok'
     const url = `https://www.tiktok.com/@${authorId}/video/${v.video_id}`
 
+    // ✅ Search usa `music_info`, no `music` como objeto
+    const mi = v.music_info || {}
+
     return {
       id       : v.video_id,
       title    : v.title || null,
@@ -40,33 +68,43 @@ module.exports = function (app) {
       cover    : v.cover || v.origin_cover || null,
       size     : formatSize(v.size),
 
+      // ✅ Author corregido (search usa .avatar directo, no avatar_thumb.url_list)
       author: {
+        id       : v.author?.id || null,
         username : authorId,
         nickname : v.author?.nickname || null,
-        avatar   : v.author?.avatar_thumb?.url_list?.[0] || null
+        avatar   : v.author?.avatar || null
       },
 
+      // ✅ Stats con formato de-DE
       stats: {
-        likes    : v.digg_count ?? null,
-        views    : v.play_count ?? null,
-        shares   : v.share_count ?? null,
-        comments : v.comment_count ?? null,
-        favorites: v.collect_count ?? null,
-        downloads: v.download_count ?? null
+        likes    : formatNumber(v.digg_count),
+        views    : formatNumber(v.play_count),
+        shares   : formatNumber(v.share_count),
+        comments : formatNumber(v.comment_count),
+        favorites: formatNumber(v.collect_count),
+        downloads: formatNumber(v.download_count)
       },
 
+      // ✅ Music info completo y normalizado
       music: {
-        title   : v.music?.title || null,
-        author  : v.music?.author || null,
-        cover   : v.music?.cover_medium?.url_list?.[0] || null,
-        duration: formatDuration(v.music?.duration),
-        link    : v.music?.id ? `https://www.tiktok.com/music/-${v.music.id}` : null
+        id       : mi.id || null,
+        title    : mi.title || null,
+        author   : mi.author || null,
+        album    : mi.album || null,
+        original : !!mi.original,
+        cover    : mi.cover || null,
+        duration : formatDuration(mi.duration),
+        date     : formatMusicDate(mi.create_time),
+        download : mi.play || null,
+        link     : mi.id ? `https://www.tiktok.com/music/-${mi.id}` : null
       },
 
       download: {
         video    : v.play || null,
         watermark: v.wmplay || null,
-        audio    : v.music?.play_url?.url_list?.[0] || null
+        // ✅ En search, `v.music` es un string URL (no objeto)
+        audio    : mi.play || (typeof v.music === 'string' ? v.music : null)
       }
     }
   }
@@ -106,7 +144,8 @@ module.exports = function (app) {
         status : true,
         query  : q,
         total  : videos.length,
-        hasMore: data.data.has_more ?? false,
+        // ✅ search devuelve `hasMore` (camelCase); soporta ambas
+        hasMore: data.data.hasMore ?? data.data.has_more ?? false,
         cursor : data.data.cursor ?? null,
         data   : videos
       })
@@ -118,5 +157,4 @@ module.exports = function (app) {
       })
     }
   })
-
 }

@@ -42,8 +42,8 @@ module.exports = function(app) {
   app.get('/reaction/nsfw/cummoth',     makeHandler('cummoth'));
   app.get('/reaction/nsfw/cumshot',   makeHandler('cumshot'));
   app.get('/reaction/nsfw/cum',     makeHandler('cum'));
-  app.get('/reaction/nsfw/lickfutanari',      makeHandler('lickfutanari'));
-  app.get('/reaction/nsfw/lickdick',  makeHandler('lickdick'));
+  app.get('/reaction/nsfw/lickfutanari',      makeHandler('lickfutanari')); 
+  app.get('/reaction/nsfw/lickdick',  makeHandler('lickdick')); 
   app.get('/reaction/nsfw/lickass',   makeHandler('lickass'));
   app.get('/reaction/nsfw/handjob',     makeHandler('handjob'));
   app.get('/reaction/nsfw/grope', makeHandler('grope'));
