@@ -1,23 +1,43 @@
+/*
+ * YouTube Video Downloader
+ * Base  : https://p.savenow.to
+ * Route : GET /download/ytv
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
 
 module.exports = function (app) {
-  const BASE = 'https://www.ruvs.in'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36'
+  const axios = require('axios')
 
-  const QUALITIES = {
-    mp3: ['64', '128', '192', '256', '320'],
-    mp4: ['360', '480', '720', '1080', '1440', '2160']
+  const BASE_URL = 'https://p.savenow.to'
+
+  const HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0',
+    'Accept': '*/*',
+    'Accept-Language': 'en-US,en;q=0.5',
+    'Referer': 'https://y2down.cc/',
+    'Origin': 'https://y2down.cc',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    'Priority': 'u=4',
+    'Pragma': 'no-cache',
+    'Cache-Control': 'no-cache'
   }
 
-  const QUALITY_LABEL = {
-    mp3: { '64': '64kbps', '128': '128kbps', '192': '192kbps', '256': '256kbps', '320': '320kbps' },
-    mp4: { '360': '360p', '480': '480p', '720': '720p', '1080': '1080p', '1440': '2K (1440p)', '2160': '4K (2160p)' }
-  }
+  const VIDEO_FORMATS = ['4k', '1440', '1080', '720', '480', '320', '240', '144']
 
-  const DEFAULT = { mp3: '192', mp4: '720' }
+  const client = axios.create({
+    timeout: 30000,
+    validateStatus: s => s < 600,
+    transformResponse: [v => v],
+    maxRedirects: 5
+  })
 
-  // Cache 5 min
   const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
+  const CACHE_TTL = 10 * 60 * 1000
 
   function getCache(key) {
     const item = cache.get(key)
@@ -30,231 +50,171 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  function isYouTubeUrl(s) {
-    if (!s) return false
-    return /(youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(s)
+  function safeJson(d) {
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
+    }
+    return d
   }
 
-  function parseQuality(raw) {
-    if (raw === undefined || raw === null || raw === '') return null
-    const s = String(raw).trim().toLowerCase()
-    if (s === '2k' || s === '1440' || s === '1440p') return '1440'
-    if (s === '4k' || s === '2160' || s === '2160p') return '2160'
-    return s.replace(/[^0-9]/g, '')
+  function sleep(ms) {
+    return new Promise(r => setTimeout(r, ms))
   }
 
-  async function fetchConvert(url, fmt, quality) {
-    const body = JSON.stringify({
-      url,
-      format: fmt,
-      quality: String(quality).replace(/[^0-9]/g, '')
-    })
-
-    const res = await fetch(`${BASE}/api/convert`, {
-      method: 'POST',
-      headers: {
-        'User-Agent': UA,
-        'Accept': 'application/json, text/plain, */*',
-        'Content-Type': 'application/json',
-        'Referer': `${BASE}/`,
-        'Origin': BASE
-      },
-      body
-    })
-
-    const text = await res.text()
-    let j
-    try { j = JSON.parse(text) } catch { throw new Error('JSON inválido: ' + text.slice(0, 200)) }
-
-    if (!res.ok || j.error) throw new Error(j.error || j.message || `convert failed ${res.status}`)
-    if (!j.job_id) throw new Error('No job_id en respuesta')
-
-    return j
+  function toMB(bytes) {
+    if (!bytes || isNaN(bytes)) return null
+    return +(Number(bytes) / 1024 / 1024).toFixed(2)
   }
 
-  async function fetchCheck(jobId) {
-    const res = await fetch(`${BASE}/api/check?job_id=${encodeURIComponent(jobId)}`, {
-      headers: {
-        'User-Agent': UA,
-        'Accept': 'application/json, text/plain, */*',
-        'Referer': `${BASE}/`,
-        'Origin': BASE
+  function formatSize(bytes) {
+    if (!bytes || isNaN(bytes)) return 'Unknown'
+    const sizes = ['B', 'KB', 'MB', 'GB']
+    let i = 0
+    let val = Number(bytes)
+    while (val >= 1024 && i < sizes.length - 1) { val /= 1024; i++ }
+    return `${val.toFixed(2)} ${sizes[i]}`
+  }
+
+  async function getFileSize(url) {
+    try {
+      const res = await axios.head(url, {
+        timeout: 10000,
+        maxRedirects: 5,
+        validateStatus: () => true,
+        headers: { 'User-Agent': HEADERS['User-Agent'] }
+      })
+      const len = res.headers['content-length']
+      if (len) {
+        const bytes = Number(len)
+        return { bytes, mb: toMB(bytes), formatted: formatSize(bytes) }
       }
-    })
-
-    const text = await res.text()
-    let j
-    try { j = JSON.parse(text) } catch { throw new Error('JSON inválido en check') }
-    return j
+    } catch {}
+    return { bytes: null, mb: null, formatted: 'Unknown' }
   }
 
-  async function doDownload(url, fmt, quality) {
-    const started = Date.now()
-    const conv = await fetchConvert(url, fmt, quality)
-    const jobId = conv.job_id
-
-    const maxAttempts = 40
-    let last = null
-
-    for (let i = 0; i < maxAttempts; i++) {
-      await new Promise(r => setTimeout(r, 2000))
-      const chk = await fetchCheck(jobId)
-      last = chk
-
-      if (chk.status === 'completed') {
-        const downloadUrl = chk.download_url || `${BASE}/api/file?job_id=${jobId}`
-        return {
-          url,
-          type: fmt,
-          quality,
-          quality_label: QUALITY_LABEL[fmt][quality],
-          job_id: jobId,
-          download_url: downloadUrl,
-          time_ms: Date.now() - started
-        }
-      }
-
-      if (chk.status === 'error') {
-        throw new Error(chk.message || chk.error || 'Conversión fallida')
-      }
+  async function requestDownload(youtubeUrl, format) {
+    const params = {
+      copyright: '0',
+      format,
+      url: youtubeUrl,
+      api: 'dfcb6d76f2f6a9894gjkege8a4ab232222'
     }
 
-    throw new Error('Timeout: la conversión tardó más de 80 segundos')
+    const res = await client.get(`${BASE_URL}/ajax/download.php`, {
+      params,
+      headers: HEADERS
+    })
+
+    const data = safeJson(res.data)
+    if (!data) return null
+
+    if (data.progress_url) {
+      return {
+        progress_url: data.progress_url,
+        title: data.info?.title || null,
+        image: data.info?.image || null
+      }
+    }
+    return null
+  }
+
+  async function checkProgress(progressUrl, maxAttempts = 60, delay = 2000) {
+    for (let i = 0; i < maxAttempts; i++) {
+      try {
+        const res = await client.get(progressUrl, { headers: HEADERS })
+        const data = safeJson(res.data)
+        if (!data) { await sleep(delay); continue }
+
+        const downloadUrl = String(data.download_url || '').trim()
+        if (downloadUrl) return { download_url: downloadUrl }
+
+        if (data.error || (data.success === 0 && String(data.text || '').toLowerCase().includes('error'))) {
+          throw new Error(data.message || 'Error en progreso')
+        }
+      } catch {}
+
+      await sleep(delay)
+    }
+    return null
+  }
+
+  async function ytvDownload(youtubeUrl, format) {
+    const progressData = await requestDownload(youtubeUrl, format)
+    if (!progressData) throw new Error('No se pudo iniciar la descarga')
+
+    const downloadData = await checkProgress(progressData.progress_url)
+    if (!downloadData) throw new Error('Timeout: no se pudo obtener URL de descarga')
+
+    const size = await getFileSize(downloadData.download_url)
+
+    return {
+      title: progressData.title,
+      image: progressData.image,
+      format,
+      quality: format,
+      download_url: downloadData.download_url,
+      size: size.bytes,
+      size_mb: size.mb,
+      size_formatted: size.formatted
+    }
   }
 
   // ============================
-  //  GET /download/ruvs
+  //  GET /download/ytv
   // ============================
   app.get('/download/ytv', async (req, res) => {
     try {
-      const { url, type = 'mp4', quality } = req.query
+      const { url, quality, format } = req.query
 
-      // 1. Validar URL
       if (!url) {
         return res.json({
           status: false,
           message: '❀ Falta parametro ?url=',
-          usage: {
-            url: 'Link de YouTube (youtube.com / youtu.be)',
-            quality: 'Ver lista en /download/ytv/qualities'
-          }
+          available_qualities: VIDEO_FORMATS
         })
       }
 
-      if (!isYouTubeUrl(url)) {
+      const q = String(quality || format || '').toLowerCase().trim()
+
+      // ─── Quality OBLIGATORIA ───
+      if (!q) {
         return res.json({
           status: false,
-          message: '❀ URL inválida. Debe ser de YouTube'
+          message: '❀ Falta parametro ?quality= (obligatorio para video)',
+          available_qualities: VIDEO_FORMATS,
+          example: '/download/ytv?url=https://youtu.be/xxx&quality=720'
         })
       }
 
-      // 2. Validar type
-      const fmt = String(type || format || '').toLowerCase()
-      if (!fmt) {
+      if (!VIDEO_FORMATS.includes(q)) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?type= (mp3 o mp4)',
-          qualities: {
-            mp3: QUALITIES.mp3.map(q => ({ value: q, label: QUALITY_LABEL.mp3[q] })),
-            mp4: QUALITIES.mp4.map(q => ({ value: q, label: QUALITY_LABEL.mp4[q] }))
-          }
+          message: `❀ Calidad "${q}" no disponible`,
+          available_qualities: VIDEO_FORMATS
         })
       }
 
-      if (!['mp3', 'mp4'].includes(fmt)) {
-        return res.json({
-          status: false,
-          message: `❀ type inválido "${type}". Usa: mp3 o mp4`,
-          qualities: {
-            mp3: QUALITIES.mp3.map(q => ({ value: q, label: QUALITY_LABEL.mp3[q] })),
-            mp4: QUALITIES.mp4.map(q => ({ value: q, label: QUALITY_LABEL.mp4[q] }))
-          }
-        })
-      }
-
-      // 3. Validar quality (OBLIGATORIA)
-      const allowed = QUALITIES[fmt]
-
-      if (!quality) {
-        return res.json({
-          status: false,
-          message: `❀ Falta parametro ?quality= (obligatorio para ${fmt.toUpperCase()})`,
-          default: DEFAULT[fmt],
-          available: allowed.map(q => ({
-            value: q,
-            label: QUALITY_LABEL[fmt][q],
-            is_default: q === DEFAULT[fmt]
-          }))
-        })
-      }
-
-      const q = parseQuality(quality)
-
-      if (!allowed.includes(q)) {
-        return res.json({
-          status: false,
-          message: `❀ quality "${quality}" no disponible para ${fmt.toUpperCase()}`,
-          requested: quality,
-          available: allowed.map(v => ({
-            value: v,
-            label: QUALITY_LABEL[fmt][v],
-            is_default: v === DEFAULT[fmt]
-          }))
-        })
-      }
-
-      // 4. Cache
-      const cacheKey = `${url}|${fmt}|${q}`
+      const cacheKey = `ytv::${url}::${q}`
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
-      // 5. Descargar
-      const data = await doDownload(url, fmt, q)
+      const started = Date.now()
+      const data = await ytvDownload(url, q)
+
       setCache(cacheKey, data)
 
       res.json({
         status: true,
         cached: false,
-        data
+        data,
+        time_ms: Date.now() - started
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
-  })
-
-  // ============================
-  //  GET /download/ruvs/qualities
-  // ============================
-  app.get('/download/ytv/qualities', (req, res) => {
-    res.json({
-      status: true,
-      qualities: {
-        mp3: QUALITIES.mp3.map(q => ({
-          value: q,
-          label: QUALITY_LABEL.mp3[q],
-          is_default: q === DEFAULT.mp3
-        })),
-        mp4: QUALITIES.mp4.map(q => ({
-          value: q,
-          label: QUALITY_LABEL.mp4[q],
-          is_default: q === DEFAULT.mp4
-        }))
-      },
-      usage: {
-        example: '/download/ytv?url=https://youtu.be/xxx&quality=320',
-        note: 'quality es obligatorio. Consulta esta ruta para ver todas las opciones.'
-      }
-    })
   })
 
 }
