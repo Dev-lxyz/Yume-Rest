@@ -1,5 +1,5 @@
 /*
- * Spotify Search - Playlist & Album
+ * Spotify Search - Playlist & Album (with tracks + link + date)
  * Base  : https://open.spotify.com
  * Routes: GET /search/spotify/playlist
  *         GET /search/spotify/album
@@ -16,7 +16,9 @@ module.exports = function (app) {
   const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
 
   const HASH = {
-    search: 'eff59fa0a3d026b88b56fddbcf4bdfa16a186b8175a5c1a358c072e053c2e5b0'
+    search: 'eff59fa0a3d026b88b56fddbcf4bdfa16a186b8175a5c1a358c072e053c2e5b0',
+    album: 'b9bfabef66ed756e5e13f68a942deb60bd4125ec1f1be8cc42769dc0259b4b10',
+    playlist: 'a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4'
   }
 
   let cachedToken = null
@@ -83,31 +85,128 @@ module.exports = function (app) {
     return (item.item && item.item.data) || item.data || item
   }
 
+  function formatDate(dateObj) {
+    if (!dateObj) return null
+    if (dateObj.isoString) return dateObj.isoString
+    if (dateObj.year) {
+      const y = dateObj.year
+      const m = dateObj.month ? String(dateObj.month).padStart(2, '0') : null
+      const d = dateObj.day ? String(dateObj.day).padStart(2, '0') : null
+      return m && d ? `${y}-${m}-${d}` : (m ? `${y}-${m}` : String(y))
+    }
+    return null
+  }
+
   // ═══════════════════════════════════════════
   //  Formatters
   // ═══════════════════════════════════════════
-  function fmtPlaylist(d) {
+  function fmtTrack(t) {
+    const albumOf = t.albumOfTrack || {}
+    const id = t.id || (t.uri ? t.uri.split(':').pop() : null)
+
     return {
-      type: 'playlist',
-      name: d.name,
-      id: d.id || (d.uri ? d.uri.split(':').pop() : null),
-      uri: d.uri,
-      owner: d.ownerV2 ? (d.ownerV2.data || d.ownerV2).username : null,
-      description: d.description || null,
-      image: imgUrl(d.images)
+      title: t.name || null,
+      id,
+      uri: t.uri || null,
+      link: id ? `https://open.spotify.com/track/${id}` : null,
+      trackNumber: t.trackNumber || null,
+      discNumber: t.discNumber || null,
+      artists: artistsName(t.artists?.items || t.firstArtist?.items || t.otherArtists?.items),
+      album: albumOf.name || null,
+      releaseDate: formatDate(albumOf.date),
+      duration: duration(t.duration?.totalMilliseconds),
+      explicit: t.contentRating ? t.contentRating.label === 'EXPLICIT' : false,
+      playcount: t.playcount || null,
+      cover: imgUrl(albumOf.coverArt)
     }
   }
 
-  function fmtAlbum(d) {
+  // ═══════════════════════════════════════════
+  //  Fetch detalle completo de playlist
+  // ═══════════════════════════════════════════
+  async function fetchPlaylistDetail(id, maxTracks = 100) {
+    const data = await graph('fetchPlaylist', HASH.playlist, {
+      uri: 'spotify:playlist:' + id,
+      offset: 0,
+      limit: Math.min(maxTracks, 100),
+      enableWatchFeedEntrypoint: false
+    })
+
+    if (data?.error) return null
+    const p = data && data.playlistV2
+    if (!p || p.__typename === 'NotFound') return null
+
+    const content = p.content || {}
+    const items = content.items || []
+
+    const tracks = items.map(i => {
+      const t = (i.itemV2 && i.itemV2.data) || i.data || i
+      return fmtTrack(t)
+    })
+
     return {
-      type: 'album',
-      name: d.name,
-      id: d.id,
-      uri: d.uri,
-      artists: artistsName(d.artists && d.artists.items),
-      year: d.date ? d.date.year : null,
-      image: imgUrl(d.coverArt)
+      id: p.id,
+      name: p.name,
+      uri: p.uri,
+      link: p.id ? `https://open.spotify.com/playlist/${p.id}` : null,
+      description: p.description || null,
+      owner: p.ownerV2?.data?.username || null,
+      followers: typeof p.followers === 'number' ? p.followers : (p.followers?.totalCount || 0),
+      trackCount: content.totalCount || tracks.length,
+      cover: imgUrl(p.images),
+      lastModified: formatDate(p.lastModifiedDate),
+      lastModifiedAt: p.lastModifiedAt?.isoString || null,
+      tracks
     }
+  }
+
+  // ═══════════════════════════════════════════
+  //  Fetch detalle completo de álbum
+  // ═══════════════════════════════════════════
+  async function fetchAlbumDetail(id) {
+    const data = await graph('getAlbum', HASH.album, {
+      uri: 'spotify:album:' + id,
+      locale: '',
+      offset: 0,
+      limit: 50
+    })
+
+    if (data?.error) return null
+    const a = data && data.albumUnion
+    if (!a) return null
+
+    const rawTracks = a.tracksV2 ? a.tracksV2.items : (a.trackList ? a.trackList.items : [])
+    const tracks = rawTracks.map(i => fmtTrack(i.track || i))
+
+    return {
+      id: a.id,
+      name: a.name,
+      uri: a.uri,
+      link: a.id ? `https://open.spotify.com/album/${a.id}` : null,
+      artists: artistsName(a.artists?.items),
+      releaseDate: formatDate(a.date),
+      totalTracks: a.tracksV2?.totalCount || tracks.length,
+      copyright: a.copyright ? a.copyright.items.map(c => c.text) : [],
+      cover: imgUrl(a.coverArt),
+      tracks
+    }
+  }
+
+  // ═══════════════════════════════════════════
+  //  Concurrency helper
+  // ═══════════════════════════════════════════
+  async function mapWithConcurrency(arr, limit, fn) {
+    const out = new Array(arr.length)
+    let i = 0
+    async function worker() {
+      while (i < arr.length) {
+        const idx = i++
+        out[idx] = await fn(arr[idx], idx)
+      }
+    }
+    const workers = Array.from({ length: Math.min(limit, arr.length) }, worker)
+    await Promise.all(workers)
+    return out
   }
 
   // ═══════════════════════════════════════════
@@ -128,9 +227,9 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  Search base (filtra por tipo)
+  //  Search base
   // ═══════════════════════════════════════════
-  async function searchByType(query, type, limit) {
+  async function searchByType(query, type, limit, detail = true) {
     const variables = {
       searchTerm: query,
       offset: 0,
@@ -149,23 +248,67 @@ module.exports = function (app) {
     const sv = data && data.searchV2
     if (!sv) throw new Error('Sin resultados de búsqueda')
 
-    const items = []
+    const rawItems = []
 
     if (type === 'playlist' && sv.playlists) {
       for (const item of sv.playlists.items) {
         const d = unwrap(item)
-        if (d) items.push(fmtPlaylist(d))
+        if (d) rawItems.push(d)
       }
     }
 
     if (type === 'album' && sv.albumsV2) {
       for (const item of sv.albumsV2.items) {
         const d = unwrap(item)
-        if (d) items.push(fmtAlbum(d))
+        if (d) rawItems.push(d)
       }
     }
 
-    return items
+    // Sin detalle: devolver solo info básica
+    if (!detail) {
+      return rawItems.map(d => {
+        const id = d.id || (d.uri ? d.uri.split(':').pop() : null)
+        if (type === 'playlist') {
+          return {
+            type: 'playlist',
+            name: d.name,
+            id,
+            uri: d.uri,
+            link: id ? `https://open.spotify.com/playlist/${id}` : null,
+            owner: d.ownerV2 ? (d.ownerV2.data || d.ownerV2).username : null,
+            description: d.description || null,
+            cover: imgUrl(d.images)
+          }
+        }
+        return {
+          type: 'album',
+          name: d.name,
+          id,
+          uri: d.uri,
+          link: id ? `https://open.spotify.com/album/${id}` : null,
+          artists: artistsName(d.artists?.items),
+          releaseDate: formatDate(d.date),
+          cover: imgUrl(d.coverArt)
+        }
+      })
+    }
+
+    // Con detalle: fetch en paralelo (máx 5 concurrentes)
+    const detailed = await mapWithConcurrency(rawItems, 5, async (d) => {
+      const id = d.id || (d.uri ? d.uri.split(':').pop() : null)
+      if (!id) return null
+
+      try {
+        if (type === 'playlist') {
+          return await fetchPlaylistDetail(id)
+        }
+        return await fetchAlbumDetail(id)
+      } catch {
+        return null
+      }
+    })
+
+    return detailed.filter(Boolean)
   }
 
   // ============================
@@ -173,15 +316,16 @@ module.exports = function (app) {
   // ============================
   app.get('/search/spotify/playlist', async (req, res) => {
     try {
-      const { q, query, limit = 10 } = req.query
+      const { q, query, limit = 10, tracks = '1', detail = '1' } = req.query
       const keyword = q || query
 
       if (!keyword) {
         return res.json({ status: false, message: '❀ Falta parametro ?q=' })
       }
 
-      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
-      const cacheKey = `playlist::${keyword}::${lim}`
+      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 20)
+      const withDetail = String(detail) === '1' && String(tracks) !== '0'
+      const cacheKey = `playlist::${keyword}::${lim}::${withDetail}`
 
       const cached = getCache(cacheKey)
       if (cached) {
@@ -189,9 +333,14 @@ module.exports = function (app) {
       }
 
       const started = Date.now()
-      const items = await searchByType(keyword, 'playlist', lim)
+      const items = await searchByType(keyword, 'playlist', lim, withDetail)
 
-      const data = { query: keyword, total: items.length, playlists: items }
+      const data = {
+        query: keyword,
+        total: items.length,
+        has_tracks: withDetail,
+        playlists: items
+      }
       setCache(cacheKey, data)
 
       res.json({
@@ -211,15 +360,16 @@ module.exports = function (app) {
   // ============================
   app.get('/search/spotify/album', async (req, res) => {
     try {
-      const { q, query, limit = 10 } = req.query
+      const { q, query, limit = 10, tracks = '1', detail = '1' } = req.query
       const keyword = q || query
 
       if (!keyword) {
         return res.json({ status: false, message: '❀ Falta parametro ?q=' })
       }
 
-      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
-      const cacheKey = `album::${keyword}::${lim}`
+      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 20)
+      const withDetail = String(detail) === '1' && String(tracks) !== '0'
+      const cacheKey = `album::${keyword}::${lim}::${withDetail}`
 
       const cached = getCache(cacheKey)
       if (cached) {
@@ -227,9 +377,14 @@ module.exports = function (app) {
       }
 
       const started = Date.now()
-      const items = await searchByType(keyword, 'album', lim)
+      const items = await searchByType(keyword, 'album', lim, withDetail)
 
-      const data = { query: keyword, total: items.length, albums: items }
+      const data = {
+        query: keyword,
+        total: items.length,
+        has_tracks: withDetail,
+        albums: items
+      }
       setCache(cacheKey, data)
 
       res.json({
