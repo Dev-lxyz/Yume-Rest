@@ -10,6 +10,7 @@ const PORT = process.env.PORT || 3000
 
 const database = require('./database/db.js')
 const { getEndpointHealth, getTopIpsSummary } = require('./src/handler.js')
+const auth = require('./database/users.js')
 
 require('./clear.js')
 const uploadDir = path.join(process.cwd(), "files")
@@ -39,13 +40,10 @@ const settingsPath = path.join(__dirname, './src/settings.json')
 const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
 
 // ** ** *** *** ** ** *** *** ***
-// DATABASE (delegado a src/db.js)
+// DATABASE
 // ** ** *** *** ** ** *** *** ***
 const db = database.load()
-
-function saveDB() {
-  database.save()
-}
+function saveDB() { database.save() }
 
 // ** ** *** *** ** ** *** *** ***
 // CONTADORES
@@ -95,7 +93,7 @@ function formatDate(iso) {
 }
 
 // ** ** *** *** ** ** *** *** ***
-// INFO DEL SISTEMA (solo módulo os)
+// INFO SISTEMA (solo os)
 // ** ** *** *** ** ** *** *** ***
 function getSystemInfo() {
   const cpus = os.cpus() || []
@@ -106,12 +104,7 @@ function getSystemInfo() {
   const networkList = Object.entries(nets).flatMap(([iface, addrs]) =>
     (addrs || [])
       .filter(a => a.family === 'IPv4' || a.family === 4)
-      .map(a => ({
-        iface,
-        ip4: a.address,
-        mac: a.mac,
-        internal: a.internal
-      }))
+      .map(a => ({ iface, ip4: a.address, mac: a.mac, internal: a.internal }))
   )
 
   return {
@@ -154,7 +147,7 @@ console.log(chalk.hex('#FFB6C1')(`
     ⠸⠺⣿⣿⣇⣿⠙⢦⡀      ⢀⣼⡿⠋   ⠈            
   ⢀⡤⠶⠶⠿⢿⣿⡇  ⠈⠓⠤⣤⡤⠖⠊⠉                   
  ⡴⠋     ⠙⠓⠤⠄⣀⡀ ⢸⣷⣦⡤⠤⠖⠒⠒⠢⢤⡀             
-⢸⠃     ⢀⢆⡀ ⠂⠒⠒⠒⠻⠦⣄⡀ ⢀⠢⠤⠤⢄⡹⣦⣀           
+⢸⠃     ⢀⢆⡀ ⠂⠒⠒⠒⠻⠦⣄⡀ ⠀⠢⠤⠤⢄⡹⣦⣀           
 ⡚      ⡸⠋     ⢀   ⠈⠳⡄     ⠈⠉⠳⣤⡀        
 ⢹     ⢠⠇      ⠻⠇    ⠙⡄       ⣾⣵⣄       
  ⣇    ⢸⡀             ⡇       ⠈ ⣿       
@@ -180,7 +173,7 @@ console.log(chalk.hex('#FFB6C1')(`
 \n`))
 
 // ** ** *** *** ** ** *** *** ***
-// RATE LIMIT POR IP + GUARDADO
+// RATE LIMIT GLOBAL POR IP (día)
 // ** ** *** *** ** ** *** *** ***
 app.use((req, res, next) => {
   const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
@@ -201,15 +194,12 @@ app.use((req, res, next) => {
   }
 
   userRequests[ip].count++
-
-  // 🔥 incrementa total + IP y guarda automáticamente
   requestCount = database.increment(ip)
-
   next()
 })
 
 // ** ** *** *** ** ** *** *** ***
-// LOGGER GLOBAL (POR REQUEST)
+// LOGGER GLOBAL
 // ** ** *** *** ** ** *** *** ***
 app.use((req, res, next) => {
   const start = Date.now()
@@ -223,13 +213,8 @@ app.use((req, res, next) => {
 
     if (!endpointStats[path]) {
       endpointStats[path] = {
-        count: 0,
-        errors: 0,
-        ms: 0,
-        status: null,
-        method: null,
-        ip: null,
-        timestamp: null
+        count: 0, errors: 0, ms: 0, status: null,
+        method: null, ip: null, timestamp: null
       }
     }
 
@@ -252,8 +237,7 @@ app.use((req, res, next) => {
 
     console.log(
       color(` ${method} `) +
-      chalk.white(path) +
-      ' ' +
+      chalk.white(path) + ' ' +
       color(status) +
       chalk.gray(` - ${ms}ms`)
     )
@@ -279,6 +263,12 @@ app.use((req, res, next) => {
   }
   next()
 })
+
+// ** ** *** *** ** ** *** *** ***
+// MIDDLEWARE GLOBAL DE APIKEY
+// (respeta PUBLIC_ROUTES + requireApikey del settings)
+// ** ** *** *** ** ** *** *** ***
+app.use(auth.createApiKeyMiddleware())
 
 // ** ** *** *** ** ** *** *** ***
 // CARGAR RUTAS DINÁMICAS
@@ -319,7 +309,7 @@ console.log('\n' + h)
 console.log(v, chalk.cyan('🍜 API STATUS'))
 console.log(v, `Routers     : ${totalRoutes}`)
 console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoints}`)
-console.log(v, `Users       : ${Object.keys(userRequests).length}`)
+console.log(v, `Users       : ${auth.getUsersSummary().total}`)
 console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
 console.log(v, `Requests    : ${database.requests}`)
 console.log(v, `Link        : http://localhost:${PORT}`)
@@ -349,7 +339,7 @@ app.get('/status-page', async (req, res) => {
     my_requests: database.getIpCount(ip),
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
-    users: Object.keys(userRequests).length,
+    users: auth.getUsersSummary().total,
     date: new Date().toISOString(),
     latency: Date.now() - start + "ms",
     version: settings.version,
@@ -385,12 +375,13 @@ app.get('/status-page', async (req, res) => {
 })
 
 // ** ** *** *** ** ** *** *** ***
-// TOP ENDPOINTS + TOP IPS
+// TOP ENDPOINTS + TOP IPS + TOP USERS
 // ** ** *** *** ** ** *** *** ***
 app.get('/top-endpoints', async (req, res) => {
   const start = Date.now()
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
   const ipsLimit = Math.min(parseInt(req.query.ips) || 5, 30)
+  const usersLimit = Math.min(parseInt(req.query.users) || 5, 30)
 
   const tolerance = req.query.tolerance !== undefined
     ? Math.min(Math.max(parseFloat(req.query.tolerance) || 0, 0), 1)
@@ -398,6 +389,8 @@ app.get('/top-endpoints', async (req, res) => {
 
   const health = getEndpointHealth(endpointStats, { tolerance })
   const ipSummary = getTopIpsSummary(ipsLimit)
+  const userSummary = auth.getUsersSummary()
+  const topUsers = auth.getTopUsers(usersLimit)
 
   const entries = Object.entries(endpointStats)
     .sort((a, b) => b[1].count - a[1].count)
@@ -427,6 +420,10 @@ app.get('/top-endpoints', async (req, res) => {
     tolerance: `${(tolerance * 100).toFixed(0)}%`,
     latency: `${Date.now() - start}ms`,
     ips: ipSummary,
+    users: {
+      summary: userSummary,
+      top_users: topUsers
+    },
     top_endpoints: top
   })
 })
