@@ -30,7 +30,6 @@
     "os": "latest",
     "https-proxy-agent": "latest",
     "jsdom": "latest",
-    "uuid": "^14.0.3",
-    "ytdl-lite": "^1.0.1"
+    "uuid": "^14.0.3"
   }
 }
