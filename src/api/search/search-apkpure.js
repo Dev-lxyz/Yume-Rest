@@ -9,83 +9,104 @@ const HEADERS = {
   'Referer': BASE
 }
 
-// 🔹 extraer package
 function extractPkg(href) {
   const m = href?.match(/\/((?:com|org|net|io|co)\.[a-z0-9.]+)(?:\/|$)/i)
   return m ? m[1] : ''
 }
 
-// 🔍 SEARCH (solo 1 resultado, optimizado)
-async function apkSearch(query) {
+async function apkSearch(query, limit = 10) {
   const { data } = await axios.get(`${BASE}/search?q=${encodeURIComponent(query)}`, {
     headers: HEADERS,
     timeout: 10000
   })
 
   const $ = cheerio.load(data)
-  const el = $('.search-brand-container').first()
+  const results = []
+  const seen = new Set()
 
-  if (!el.length) throw new Error('No resultados')
+  // 1️⃣ Resultado DESTACADO (.search-brand-container)
+  $('.search-brand-container').each((_, el) => {
+    const name = $(el).find('a.top').text().trim()
+    const dev = $(el).find('a.developer').text().trim()
+    const appHref = $(el).find('a.top').attr('href') || ''
+    const pkg = extractPkg(appHref)
+    const img = $(el).find('img.app-icon-img')
+    const icon = img.attr('data-original') || img.attr('src') || ''
+    const size =
+      $(el).find('.brand-middle li[data-dt-desc="FileSize"] .head').text().trim() ||
+      $(el).find('.brand-middle').text().match(/[\d.]+\s?(MB|GB)/i)?.[0] ||
+      'Unknown'
 
-  const name = el.find('a.top').text().trim()
-  const dev = el.find('a.developer').text().trim()
-  const appHref = el.find('a.top').attr('href') || ''
-  const pkg = extractPkg(appHref)
+    if (!name || !pkg || seen.has(pkg)) return
+    seen.add(pkg)
 
-  if (!name || !pkg) throw new Error('Resultado inválido')
+    results.push({
+      name,
+      developer: dev,
+      package: pkg,
+      size,
+      icon,
+      page: appHref.startsWith('http') ? appHref : BASE + appHref,
+      apk_url: `${DL_BASE}/b/APK/${pkg}?version=latest`,
+      xapk_url: `${DL_BASE}/b/XAPK/${pkg}?version=latest`
+    })
+  })
 
-  const img = el.find('img.app-icon-img')
-  const icon =
-    img.attr('data-original') ||
-    img.attr('src') ||
-    img.attr('data-src') ||
-    ''
+  // 2️⃣ Resultados del LISTADO (.apk-list .apk-item)
+  $('.apk-list .apk-item').each((_, el) => {
+    if (results.length >= limit) return false
 
-  // 🔥 SIZE directo del search (sin request extra)
-  const size =
-    el.find('.size').text().trim() ||
-    el.find('.additional-info').text().match(/[\d.]+\s?(MB|GB)/i)?.[0] ||
-    'Unknown'
+    const name = $(el).find('.title').text().trim()
+    const dev = $(el).find('.dev').text().trim()
+    const appHref = $(el).attr('href') || ''
+    const pkg = $(el).attr('data-dt-pkg') || extractPkg(appHref)
+    const img = $(el).find('img.app-icon')
+    const icon =
+      img.attr('data-original') ||
+      img.attr('src') ||
+      img.attr('data-src') ||
+      ''
+    const rating = $(el).find('.stars').text().trim()
 
-  return {
-    name,
-    developer: dev,
-    package: pkg,
-    size,
-    icon,
-    page: appHref.startsWith('http') ? appHref : BASE + appHref,
-    apk_url: `${DL_BASE}/b/APK/${pkg}?version=latest`,
-    xapk_url: `${DL_BASE}/b/XAPK/${pkg}?version=latest`
-  }
+    if (!name || !pkg || seen.has(pkg)) return
+    seen.add(pkg)
+
+    results.push({
+      name,
+      developer: dev,
+      package: pkg,
+      size: 'Unknown', // el listado no muestra size
+      rating: rating || null,
+      icon,
+      page: appHref.startsWith('http') ? appHref : BASE + appHref,
+      apk_url: `${DL_BASE}/b/APK/${pkg}?version=latest`,
+      xapk_url: `${DL_BASE}/b/XAPK/${pkg}?version=latest`
+    })
+  })
+
+  if (!results.length) throw new Error('No resultados')
+  return results
 }
 
-// 🚀 ENDPOINT
 module.exports = function (app) {
-
   app.get('/search/apkpure', async (req, res) => {
     try {
-      const { q } = req.query
+      const { q, limit = 10 } = req.query
 
       if (!q) {
-        return res.status(400).json({
-          status: false,
-          error: 'Falta query ?q='
-        })
+        return res.status(400).json({ status: false, error: 'Falta query ?q=' })
       }
 
-      const result = await apkSearch(q)
+      const results = await apkSearch(q, parseInt(limit))
 
       res.json({
         status: true,
-        result
+        total: results.length,
+        result: results
       })
 
     } catch (e) {
-      res.status(500).json({
-        status: false,
-        error: e.message
-      })
+      res.status(500).json({ status: false, error: e.message })
     }
   })
-
 }
