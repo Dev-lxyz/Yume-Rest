@@ -1,17 +1,3 @@
-/*
- * Spotify Search - Playlist & Album (with tracks + link + date)
- * Base  : https://open.spotify.com
- * Routes: GET /search/spotify/playlist
- *         GET /search/spotify/album
- *
- * Creator : phrzy
- * Channel : https://whatsapp.com/channel/0029VbD1zGq6mYPUbtVh6U0L/121
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
 
@@ -155,8 +141,7 @@ module.exports = function (app) {
       trackCount: content.totalCount || tracks.length,
       cover: imgUrl(p.images),
       lastModified: formatDate(p.lastModifiedDate),
-      lastModifiedAt: p.lastModifiedAt?.isoString || null,
-      tracks
+      lastModifiedAt: p.lastModifiedAt?.isoString || null
     }
   }
 

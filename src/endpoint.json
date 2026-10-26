@@ -861,7 +861,7 @@
           "desc": "search from apkcombo.",
           "path": "/search/apkcombo",
           "method": "GET",
-          "status": false,
+          "status": true,
           "params": {
             "q": "Enter Query"
           }
@@ -1095,6 +1095,27 @@
           "status": true,
           "params": {
             "q": "Enter Query...."
+          }
+        },
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗔𝗹𝗯𝘂𝗺",
+          "desc": "search from Spotify.",
+          "path": "/search/spotify/album",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query"
+          }
+        },
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆𝗹𝗶𝘀𝘁",
+          "desc": "search from Spotify.",
+          "path": "/search/spotify/playlist",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query",
+            "limit": "Enter limit"
           }
         },
         {
