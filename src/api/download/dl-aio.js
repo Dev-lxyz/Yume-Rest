@@ -1,25 +1,25 @@
-/*
- * All-in-One Downloader (videodownloadertools.com)
- * Base  : https://www.videodownloadertools.com
- * Route : GET /download/aio-v3
- *
- * Source : https://whatsapp.com/channel/0029VbDWBmtA89MamPba8q3f
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
-  const FormData = require('form-data')
 
-  const BASE = 'https://www.videodownloadertools.com'
-  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36'
+  const ENDPOINT = 'https://mediadownloader.web.id/api/download'
+
+  const HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Content-Type': 'application/json',
+    'Referer': 'https://mediadownloader.web.id/',
+    'Origin': 'https://mediadownloader.web.id',
+    'Sec-Ch-Ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
+    'Sec-Ch-Ua-Mobile': '?0',
+    'Sec-Ch-Ua-Platform': '"Windows"',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'same-origin'
+  }
 
   const client = axios.create({
-    baseURL: BASE,
-    timeout: 60000,
+    timeout: 30000,
     validateStatus: () => true,
     maxRedirects: 5,
     transformResponse: [v => v]
@@ -50,47 +50,49 @@ module.exports = function (app) {
   // ═══════════════════════════════════════════
   //  SCRAPER
   // ═══════════════════════════════════════════
-  async function fetchDownload(url) {
-    // 1. Obtener cookies de la home
-    const page = await client.get('/', {
-      headers: {
-        'user-agent': UA,
-        'accept': '*/*'
-      }
-    })
+  async function mediaDownloader(targetUrl) {
+    if (!targetUrl) throw new Error('URL target requerida')
 
-    let cookies = []
-    if (page.headers['set-cookie']) {
-      cookies = page.headers['set-cookie'].map(c => String(c).split(';')[0])
-    }
-
-    // 2. POST al fetch_api
-    const form = new FormData()
-    form.append('url', url)
-
-    const res = await client.post('/fetch_api.php', form, {
-      headers: {
-        ...form.getHeaders(),
-        'origin': BASE,
-        'referer': `${BASE}/`,
-        'cookie': cookies.join('; ')
-      }
-    })
+    const res = await client.post(ENDPOINT, { url: targetUrl }, { headers: HEADERS })
 
     if (res.status >= 400) {
-      throw new Error(`HTTP ${res.status}: ${String(res.data).slice(0, 200)}`)
+      const msg = res.data?.message || res.data?.error || res.statusText || 'Error desconocido'
+      throw new Error(`Server Error (${res.status}): ${msg}`)
     }
 
-    // La API puede devolver JSON o string
-    const json = safeJson(res.data)
-    if (json) return json
+    const resData = safeJson(res.data)
+    if (!resData || !resData.success || !resData.result) {
+      throw new Error('Respuesta del servidor vacía o inválida')
+    }
 
-    // Si no es JSON, devolver el string tal cual
-    return { raw: String(res.data) }
+    const data = resData.result
+    const mediaItems = []
+
+    if (Array.isArray(data.downloads)) {
+      for (const dl of data.downloads) {
+        mediaItems.push({
+          label: dl.label || 'Media',
+          url: dl.url,
+          quality: dl.quality || 'Default',
+          type: dl.type || 'media',
+          ext: dl.ext || 'mp4'
+        })
+      }
+    }
+
+    return {
+      title: data.title || data.description || 'Sin título',
+      platform: data.platform || 'Unknown',
+      owner: data.owner || null,
+      duration: data.duration || null,
+      thumbnail: data.thumbnail || null,
+      totalMedia: mediaItems.length,
+      medias: mediaItems
+    }
   }
 
   // ============================
-  //  GET /download/aio-v3
+  //  GET /download/aio-v4
   // ============================
   app.get('/download/aio', async (req, res) => {
     try {
@@ -120,7 +122,7 @@ module.exports = function (app) {
       }
 
       const started = Date.now()
-      const data = await fetchDownload(url)
+      const data = await mediaDownloader(url)
 
       setCache(url, data)
 
