@@ -56,7 +56,6 @@ module.exports = function (app) {
     const authorId = v.author?.unique_id || 'tiktok'
     const url = `https://www.tiktok.com/@${authorId}/video/${v.video_id}`
 
-    // ✅ Search usa `music_info`, no `music` como objeto
     const mi = v.music_info || {}
 
     return {
@@ -68,7 +67,6 @@ module.exports = function (app) {
       cover    : v.cover || v.origin_cover || null,
       size     : formatSize(v.size),
 
-      // ✅ Author corregido (search usa .avatar directo, no avatar_thumb.url_list)
       author: {
         id       : v.author?.id || null,
         username : authorId,
@@ -76,7 +74,6 @@ module.exports = function (app) {
         avatar   : v.author?.avatar || null
       },
 
-      // ✅ Stats con formato de-DE
       stats: {
         likes    : formatNumber(v.digg_count),
         views    : formatNumber(v.play_count),
@@ -86,7 +83,6 @@ module.exports = function (app) {
         downloads: formatNumber(v.download_count)
       },
 
-      // ✅ Music info completo y normalizado
       music: {
         id       : mi.id || null,
         title    : mi.title || null,
@@ -103,7 +99,7 @@ module.exports = function (app) {
       download: {
         video    : v.play || null,
         watermark: v.wmplay || null,
-        // ✅ En search, `v.music` es un string URL (no objeto)
+
         audio    : mi.play || (typeof v.music === 'string' ? v.music : null)
       }
     }
@@ -144,7 +140,6 @@ module.exports = function (app) {
         status : true,
         query  : q,
         total  : videos.length,
-        // ✅ search devuelve `hasMore` (camelCase); soporta ambas
         hasMore: data.data.hasMore ?? data.data.has_more ?? false,
         cursor : data.data.cursor ?? null,
         data   : videos
@@ -153,7 +148,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

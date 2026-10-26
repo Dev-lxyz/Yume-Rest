@@ -1,15 +1,12 @@
 module.exports = function (app) {
   const axios = require("axios")
   const https = require("https")
-
-  // ✅ Agente keep-alive para reutilizar conexiones (más velocidad)
   const keepAlive = new https.Agent({
     keepAlive: true,
     keepAliveMsecs: 30000,
     maxSockets: 64
   })
 
-  // ✅ Cliente axios reutilizable (evita recrear configuración en cada request)
   const client = axios.create({
     timeout: 8000,
     httpsAgent: keepAlive,
@@ -25,7 +22,6 @@ module.exports = function (app) {
     }
   })
 
-  // ✅ Cache simple con TTL (5 min) para acelerar repeticiones
   const cache = new Map()
   const CACHE_TTL = 5 * 60 * 1000
   const CACHE_MAX = 500
@@ -74,7 +70,6 @@ module.exports = function (app) {
       .replace(/^\w/, (c) => c.toUpperCase())
   }
 
-  // ✅ Formato tipo "10/14/2026 • 4:27:33 PM"
   const formatMusicDate = (timestamp) => {
     if (!timestamp) return ""
     const d = new Date(timestamp * 1000)
@@ -117,7 +112,6 @@ module.exports = function (app) {
 
       const v = data.data
 
-      // ✅ Detección de tipo (imagen / video)
       const isImage = Array.isArray(v.images) && v.images.length > 0
       const type = isImage ? "image" : "video"
 
@@ -125,7 +119,6 @@ module.exports = function (app) {
         ? (v.size / 1048576).toFixed(2) + " MB"
         : "0.00 MB"
 
-      // ✅ music_info normalizado (con fecha corta)
       const musicInfo = v.music_info
         ? {
             id: v.music_info.id,
@@ -167,7 +160,7 @@ module.exports = function (app) {
           audio: `᥆rіgіᥒᥲᥣ s᥆ᥙᥒძ - ${v.author?.nickname} - ${v.author?.unique_id}`,
           link: `https://www.tiktok.com/@${v.author?.unique_id}/video/${v.id}`,
 
-          // ✅ Media: video o imágenes
+          // Media: video o imágenes
           media: isImage
             ? {
                 type: "image",
