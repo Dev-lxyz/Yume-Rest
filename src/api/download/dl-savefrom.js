@@ -222,7 +222,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/savefrom
   // ============================
-  app.get('/download/savefrom-v2', async (req, res) => {
+  app.get('/download/savefrom', async (req, res) => {
     try {
       const { url } = req.query
 

@@ -1,10 +1,10 @@
 /*
- * SnapAny URL Extractor
- * Base  : https://api.snapany.com
- * Route : GET /download/snapany
+ * VidsSave YouTube Downloader
+ * Base  : https://api.vidssave.com
+ * Route : GET /download/vs
  *
- * Author original: Kayllano Aveline
- * Website: xalixia.biz.id
+ * Skrep original by: JH a.k.a Dhika - Fiony Bot
+ * Channel: https://whatsapp.com/channel/0029VbCOLKRKrWQtIO1vzN0E
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
@@ -13,27 +13,28 @@
 
 module.exports = function (app) {
   const axios = require('axios')
-  const crypto = require('crypto')
+  const CryptoJS = require('crypto-js')
 
-  const API = 'https://api.snapany.com/v1/extract/post'
+  const API_BASE = 'https://api.vidssave.com'
+  const HOST = 'id.vidssave.com'
+  const DOMAIN = 'api-ak.vidssave.com'
 
-  const BASE_HEADERS = {
-    'accept': '*/*',
-    'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-    'content-type': 'application/json',
-    'origin': 'https://snapany.com',
-    'referer': 'https://snapany.com/',
-    'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
-    'sec-ch-ua-mobile': '?1',
-    'sec-ch-ua-platform': '"Android"',
-    'user-agent': 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36'
+  const HEADERS = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Origin': `https://${HOST}`,
+    'Referer': `https://${HOST}/`,
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
   }
 
+  const AES_STR = '4c9b7d2e'.repeat(3).concat('4c9b7d21')
+  const AES_KEY = CryptoJS.enc.Utf8.parse(AES_STR)
+  const AES_IV = CryptoJS.enc.Utf8.parse(AES_STR.substring(0, 16))
+
   const client = axios.create({
-    timeout: 30000,
-    validateStatus: s => s < 600,
-    transformResponse: [v => v],
-    maxRedirects: 5
+    timeout: 60000,
+    validateStatus: () => true,
+    maxRedirects: 5,
+    transformResponse: [v => v]
   })
 
   // ─── Cache 10 min ───
@@ -58,198 +59,205 @@ module.exports = function (app) {
     return d
   }
 
-  function toMB(bytes) {
-    if (!bytes || isNaN(bytes)) return null
-    return +(Number(bytes) / 1024 / 1024).toFixed(2)
-  }
-
   function formatSize(bytes) {
-    if (!bytes) return 'Unknown'
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+    if (!bytes || isNaN(bytes)) return 'Unknown'
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(2) + ' MB'
+    return Math.round(bytes / 1024) + ' KB'
   }
 
   function formatDuration(sec) {
-    if (!sec || isNaN(sec)) return '0:00'
+    if (!sec || isNaN(sec)) return '00:00'
     const s = Math.floor(Number(sec))
-    const m = Math.floor(s / 60)
+    const h = Math.floor(s / 3600)
+    const m = Math.floor((s % 3600) / 60)
     const r = s % 60
-    return `${m}:${String(r).padStart(2, '0')}`
+    const pad = n => String(n).padStart(2, '0')
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`
   }
 
-  function generateDynamicHeaders() {
-    const timestamp = Date.now()
-    const timezone = 'Asia/Bangkok'
+  // ═══════════════════════════════════════════
+  //  Desencriptar AES
+  // ═══════════════════════════════════════════
+  function decryptData(str) {
+    const dec = CryptoJS.AES.decrypt(str, AES_KEY, {
+      iv: AES_IV,
+      mode: CryptoJS.mode.CBC,
+      padding: CryptoJS.pad.ZeroPadding
+    })
 
-    const hash = crypto
-      .createHash('sha256')
-      .update(`${timestamp}${timezone}snapany`)
-      .digest('hex')
+    const text = dec.toString(CryptoJS.enc.Utf8).replace(/\0+$/, '')
+    return JSON.parse(text)
+  }
+
+  // ═══════════════════════════════════════════
+  //  POST a la API (parse / download)
+  // ═══════════════════════════════════════════
+  async function postApi(path, auth, extraBody) {
+    const payload = new URLSearchParams({
+      hostname: HOST,
+      auth,
+      domain: DOMAIN,
+      ...extraBody
+    })
+
+    const res = await client.post(
+      `${API_BASE}/api/contentsite_api/media/${path}`,
+      payload.toString(),
+      { headers: HEADERS }
+    )
+
+    const data = safeJson(res.data)
+    if (!data || data.status !== 1) {
+      throw new Error(data?.msg || `Error al acceder ${path}`)
+    }
+
+    return decryptData(data.data)
+  }
+
+  // ═══════════════════════════════════════════
+  //  Resolver link de descarga (SSE)
+  // ═══════════════════════════════════════════
+  async function resolveDlLink(resourceContent) {
+    try {
+      const { task_id } = await postApi('download', '4c9b7d21', {
+        request: resourceContent
+      })
+
+      const sseUrl = `${API_BASE}/sse/contentsite_api/media/download_query?auth=20250901majwlqo&domain=${DOMAIN}&task_id=${encodeURIComponent(task_id)}&download_domain=vidssave.com&origin=content_site`
+
+      for (let i = 0; i < 15; i++) {
+        await new Promise(r => setTimeout(r, 2000))
+
+        try {
+          const sseRes = await client.get(sseUrl, {
+            headers: { ...HEADERS, 'Accept': 'text/event-stream' }
+          })
+
+          const text = typeof sseRes.data === 'string' ? sseRes.data : String(sseRes.data)
+
+          for (const line of text.split('\n')) {
+            if (!line.startsWith('data:')) continue
+            const payload = safeJson(line.slice(5).trim())
+            if (payload?.download_link) return payload.download_link
+          }
+        } catch {}
+      }
+    } catch (e) {
+      console.error('[vidssave] resolve:', e.message)
+    }
+
+    return null
+  }
+
+  // ═══════════════════════════════════════════
+  //  Scraper principal
+  // ═══════════════════════════════════════════
+  async function scrapeVidsSave(url) {
+    const info = await postApi('parse', '4c9b7d21', {
+      origin: 'source',
+      link: url
+    })
+
+    if (!info?.resources?.length) {
+      throw new Error('No se encontraron recursos de video/audio')
+    }
+
+    const validResources = info.resources.filter(r =>
+      (r.type === 'video' && String(r.format || '').toUpperCase() === 'MP4') ||
+      (r.type === 'audio')
+    )
+
+    const processed = await Promise.all(validResources.map(async (r) => {
+      const link = await resolveDlLink(r.resource_content)
+      if (!link) return null
+
+      return {
+        type: r.type,
+        format: r.format || 'Unknown',
+        quality: r.quality || 'N/A',
+        size: r.size || null,
+        size_formatted: formatSize(r.size),
+        url: link
+      }
+    }))
+
+    const results = processed.filter(Boolean)
+
+    const videos = results
+      .filter(r => r.type === 'video')
+      .sort((a, b) => parseInt(b.quality) - parseInt(a.quality))
+
+    const audios = results.filter(r => r.type === 'audio')
 
     return {
-      ...BASE_HEADERS,
-      'g-timestamp': timestamp.toString(),
-      'g-timezone': timezone,
-      'g-footer': hash
+      title: info.title || 'Unknown',
+      thumbnail: info.thumbnail || null,
+      duration: info.duration || 0,
+      duration_formatted: formatDuration(info.duration),
+      total_videos: videos.length,
+      total_audios: audios.length,
+      video: videos,
+      audio: audios
     }
-  }
-
-  // ═══════════════════════════════════════════
-  //  EXTRACTOR
-  // ═══════════════════════════════════════════
-  async function getDownloadUrls(url) {
-    const headers = generateDynamicHeaders()
-
-    const res = await client.post(API, { link: url }, { headers })
-    const data = safeJson(res.data)
-
-    if (!data) throw new Error('Respuesta no JSON')
-    if (data.error) throw new Error(data.error)
-    if (!Array.isArray(data.medias) || !data.medias.length) {
-      throw new Error('No se encontraron medios en la respuesta')
-    }
-
-    const video = data.medias.find(m => m.media_type === 'video')
-    const audio = data.medias.find(m => m.media_type === 'audio')
-
-    if (!video) throw new Error('No se encontró video')
-
-    const result = {
-      title: data.text || null,
-      duration_seconds: video.duration || 0,
-      duration: formatDuration(video.duration),
-      thumbnail: video.preview_url || null,
-      video_urls: [],
-      audio_only: null,
-      subtitles: [],
-      stats: null
-    }
-
-    // Formatos de video
-    if (Array.isArray(video.formats)) {
-      for (const format of video.formats) {
-        result.video_urls.push({
-          quality: format.quality_note || null,
-          quality_value: format.quality || null,
-          video_url: format.video_url || null,
-          video_size: format.video_size ? formatSize(format.video_size) : 'Unknown',
-          video_size_bytes: format.video_size || 0,
-          video_size_mb: toMB(format.video_size),
-          has_separate_audio: format.separate === 1,
-          audio_url: format.audio_url || null,
-          audio_size: format.audio_size ? formatSize(format.audio_size) : 'Unknown',
-          audio_size_bytes: format.audio_size || 0,
-          audio_size_mb: toMB(format.audio_size),
-          proxy_url: format.video_proxy_url || null,
-          audio_proxy_url: format.audio_proxy_url || null
-        })
-      }
-    }
-
-    // Audio solo
-    if (audio) {
-      result.audio_only = {
-        url: audio.resource_url || null,
-        duration: audio.duration || 0,
-        duration_formatted: formatDuration(audio.duration)
-      }
-    }
-
-    // Subtítulos
-    if (Array.isArray(video.subtitles)) {
-      for (const sub of video.subtitles) {
-        const urls = {}
-        if (Array.isArray(sub.urls)) {
-          for (const u of sub.urls) {
-            urls[u.format] = u.url
-          }
-        }
-        result.subtitles.push({
-          language: sub.language_name || null,
-          language_code: sub.language_tag || null,
-          urls
-        })
-      }
-    }
-
-    // Stats
-    if (data.stats) {
-      result.stats = {
-        views: data.stats.view_count || 0,
-        likes: data.stats.like_count || 0,
-        comments: data.stats.comment_count || 0
-      }
-    }
-
-    return result
   }
 
   // ============================
-  //  GET /download/snapany
+  //  GET /download/vs
   // ============================
   app.get('/download/ytdl', async (req, res) => {
     try {
-      const { url, quality } = req.query
+      const { url, filter } = req.query
 
       if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
-        })
+        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
       }
 
       if (!/^https?:\/\//i.test(url)) {
-        return res.json({
-          status: false,
-          message: '❀ URL inválida'
-        })
+        return res.json({ status: false, message: '❀ URL inválida' })
       }
 
-      const cacheKey = url + '::' + (quality || 'all')
+      const cacheKey = `${url}::${filter || 'all'}`
       const cached = getCache(cacheKey)
       if (cached) {
         return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
-      const data = await getDownloadUrls(url)
+      const full = await scrapeVidsSave(url)
 
-      // Filtro opcional por calidad (ej: ?quality=720)
-      let finalData = data
-      if (quality) {
-        const q = String(quality).toLowerCase()
-        const filtered = data.video_urls.filter(v =>
-          String(v.quality || '').toLowerCase().includes(q) ||
-          String(v.quality_value || '').toLowerCase() === q
-        )
-
-        if (!filtered.length) {
-          return res.json({
-            status: false,
-            message: `❀ Calidad "${quality}" no disponible`,
-            available_qualities: data.video_urls.map(v => v.quality)
-          })
+      // Filtro opcional
+      let data = full
+      if (filter === 'video') {
+        data = {
+          title: full.title,
+          thumbnail: full.thumbnail,
+          duration: full.duration,
+          duration_formatted: full.duration_formatted,
+          total: full.total_videos,
+          video: full.video
         }
-
-        finalData = { ...data, video_urls: filtered }
+      } else if (filter === 'audio') {
+        data = {
+          title: full.title,
+          thumbnail: full.thumbnail,
+          duration: full.duration,
+          duration_formatted: full.duration_formatted,
+          total: full.total_audios,
+          audio: full.audio
+        }
       }
 
-      setCache(cacheKey, finalData)
+      setCache(cacheKey, data)
 
       res.json({
         status: true,
         cached: false,
-        data: finalData,
+        data,
         time_ms: Date.now() - started
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
   })
 
