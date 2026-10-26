@@ -4,30 +4,65 @@ const { CookieJar } = require('tough-cookie')
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
 
-// 🔥 SESIÓN GLOBAL: se crea UNA vez y se reutiliza en todas las peticiones
+// 🔥 Sesión global con cache de cookies (evita re-login en cada request)
 let client = null
 let jar = null
+let sessionCreatedAt = 0
+const SESSION_TTL = 30 * 60 * 1000 // 30 min
 
 async function getPinterestClient() {
-  if (client) return client
+  const now = Date.now()
+  // Reutiliza si existe y no ha expirado
+  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) {
+    return client
+  }
   jar = new CookieJar()
   client = wrapper(axios.create({
     jar,
     withCredentials: true,
-    timeout: 15000, // bajamos el timeout para que no se quede colgado
+    timeout: 15000,
     headers: {
       'user-agent': UA,
       'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'accept-language': 'en-US,en;q=0.9',
     }
   }))
-
-  // Se hace una sola vez: obtiene las cookies iniciales de sesión
   await client.get('https://id.pinterest.com/')
+  sessionCreatedAt = now
   return client
 }
 
-async function searchPinterestVideos(q) {
+// 🎯 Extraer la mejor URL de video de un pin
+function extractVideo(pin) {
+  const vList = pin.videos?.video_list
+  if (!vList) return null
+
+  // Lista de keys MP4 conocidas (agregamos más por si Pinterest cambia)
+  const MP4_KEYS = ['V_EXP4', 'V_720P', 'V_540P', 'V_480P', 'V_360P', 'V_270P', 'V_240P']
+  // Lista de keys HLS conocidas
+  const HLS_KEYS = ['V_HLSV4', 'V_HLSV3_MOBILE', 'V_HLSV3', 'V_HLS']
+
+  // 1️⃣ Buscar MP4 (preferido)
+  for (const key of MP4_KEYS) {
+    const url = vList[key]?.url
+    if (url && !url.includes('.m3u8')) {
+      const quality = key.replace('V_', '').toLowerCase()
+      return { url, type: 'mp4', quality, key }
+    }
+  }
+
+  // 2️⃣ Fallback: HLS (último recurso) — se devuelve con video_type: 'hls'
+  for (const key of HLS_KEYS) {
+    const url = vList[key]?.url
+    if (url) {
+      return { url, type: 'hls', quality: key === 'V_HLSV4' ? '720p' : 'mobile', key }
+    }
+  }
+
+  return null
+}
+
+async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {}) {
   const http = await getPinterestClient()
   const cookieString = await jar.getCookieString('https://id.pinterest.com')
 
@@ -66,65 +101,83 @@ async function searchPinterestVideos(q) {
 
   const results = data?.resource_response?.data?.results || []
 
-  const videos = results
-    .filter(p => p.videos?.video_list) // solo pins con video_list
-    .map(p => {
-      const vList = p.videos.video_list
+  // 📊 Stats para debug
+  const stats = {
+    raw_results: results.length,
+    with_video_list: 0,
+    with_mp4: 0,
+    with_hls_only: 0,
+    no_video: 0,
+    keys_seen: new Set(),
+  }
 
-      // 🎯 SOLO MP4: probamos las claves de más calidad a menos, ignorando HLS
-      // (V_EXP4 es 720p MP4, V_720P también, etc.)
-      const mp4Url =
-        vList.V_EXP4?.url ||      // MP4 720p (preferido)
-        vList.V_720P?.url ||      // MP4 720p
-        vList.V_480P?.url ||      // MP4 480p
-        vList.V_360P?.url ||      // MP4 360p
-        vList.V_270P?.url ||      // MP4 270p (extra)
-        null
+  const videos = []
+  for (const p of results) {
+    const vList = p.videos?.video_list
+    if (!vList) { stats.no_video++; continue }
 
-      // ❌ Si no hay MP4, devolvemos null y luego lo filtramos
-      if (!mp4Url) return null
+    stats.with_video_list++
+    // Guardar qué keys trae (para debug)
+    for (const k of Object.keys(vList)) stats.keys_seen.add(k)
 
-      // 🚫 Descartar cualquier .m3u8 que se haya colado
-      if (mp4Url.includes('.m3u8')) return null
+    const extracted = extractVideo(p)
+    if (!extracted) { stats.no_video++; continue }
 
-      // Detectar calidad real por la URL o por la clave
-      let quality = 'unknown'
-      if (mp4Url.includes('720') || vList.V_EXP4 || vList.V_720P) quality = '720p'
-      else if (mp4Url.includes('480') || vList.V_480P) quality = '480p'
-      else if (mp4Url.includes('360') || vList.V_360P) quality = '360p'
+    if (extracted.type === 'mp4') stats.with_mp4++
+    else stats.with_hls_only++
 
-      return {
-        id: p.id,
-        title: p.grid_title || p.title || null,
-        description: p.description || null,
-        video: mp4Url,
-        video_type: 'mp4', // siempre mp4
-        quality,
-        thumbnail: p.images?.orig?.url || null,
-        duration: p.videos?.duration || null,
-        link: 'https://www.pinterest.com/pin/' + p.id,
-        pinner: p.pinner?.full_name || null,
-        username: p.pinner?.username || null,
-        likes: p.reaction_counts?.['1'] || 0,
-      }
+    // Si onlyMp4=true, saltamos los HLS
+    if (onlyMp4 && extracted.type !== 'mp4') continue
+
+    videos.push({
+      id: p.id,
+      title: p.grid_title || p.title || null,
+      description: p.description || null,
+      video: extracted.url,
+      video_type: extracted.type, // 'mp4' | 'hls'
+      quality: extracted.quality,
+      source_key: extracted.key,   // útil para debug
+      thumbnail: p.images?.orig?.url || null,
+      duration: p.videos?.duration || null,
+      link: 'https://www.pinterest.com/pin/' + p.id,
+      pinner: p.pinner?.full_name || null,
+      username: p.pinner?.username || null,
+      likes: p.reaction_counts?.['1'] || 0,
     })
-    .filter(Boolean) // elimina los null (pines que solo tenían HLS)
+  }
 
-  return {
+  const response = {
     apiStatus: data?.resource_response?.status === 'success' ? 'success' : 'failed',
     code: status,
     total: videos.length,
     videos,
   }
+
+  if (debug) {
+    response.debug = {
+      raw_results: stats.raw_results,
+      with_video_list: stats.with_video_list,
+      with_mp4: stats.with_mp4,
+      with_hls_only: stats.with_hls_only,
+      no_video: stats.no_video,
+      keys_seen: [...stats.keys_seen],
+    }
+  }
+
+  return response
 }
 
 module.exports = function (app) {
   app.get('/search/pinterest-video', async (req, res) => {
     try {
-      const { q } = req.query
+      const { q, onlyMp4, debug } = req.query
       if (!q) return res.status(400).json({ status: false, message: 'Falta el parámetro ?q=' })
 
-      const result = await searchPinterestVideos(q)
+      const result = await searchPinterestVideos(q, {
+        onlyMp4: onlyMp4 === '1' || onlyMp4 === 'true',
+        debug: debug === '1' || debug === 'true',
+      })
+
       return res.json({ status: true, input: q, ...result })
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
