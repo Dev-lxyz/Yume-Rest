@@ -1,160 +1,181 @@
 const axios = require('axios')
 const cheerio = require('cheerio')
 
+const BASE = 'https://apkpure.net'
+const DL_BASE = 'https://d.apkpure.net'
+
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 11)',
+  'Referer': BASE
+}
+
+// 🔹 Extraer package desde URL o slug
+function extractPkg(input) {
+  if (!input) return ''
+  const m = input.match(/\/((?:com|org|net|io|co)\.[a-z0-9._]+)(?:\/|$|\?)/i)
+  return m ? m[1] : ''
+}
+
+// 🚀 Descarga / detalle desde slug o package
+async function apkDownload(slugOrPkg) {
+  // Si solo viene el package (ej: com.whatsapp), armamos la URL de búsqueda
+  // Si viene slug completo (ej: whatsapp-android/com.whatsapp), usamos directo
+  let url
+
+  if (slugOrPkg.startsWith('http')) {
+    url = slugOrPkg
+  } else if (slugOrPkg.includes('/')) {
+    url = `${BASE}/${slugOrPkg.replace(/^\/+/, '')}`
+  } else {
+    // Solo package → primero buscamos el slug real
+    const { data: searchHtml } = await axios.get(
+      `${BASE}/search?q=${encodeURIComponent(slugOrPkg)}`,
+      { headers: HEADERS, timeout: 10000 }
+    )
+    const $$ = cheerio.load(searchHtml)
+    const href =
+      $$('.search-brand-container a.top').attr('href') ||
+      $$('.apk-list .apk-item').first().attr('href') ||
+      ''
+    if (!href) throw new Error('App no encontrada')
+    url = href.startsWith('http') ? href : BASE + href
+  }
+
+  // 📥 Fetch de la página de detalle
+  const { data } = await axios.get(url, { headers: HEADERS, timeout: 15000 })
+  const $ = cheerio.load(data)
+
+  // 🎯 Datos desde JSON-LD (más confiable que el HTML)
+  let ld = {}
+  try {
+    const raw = $('script[type="application/ld+json"]').last().html()
+    const parsed = JSON.parse(raw)
+    ld = Array.isArray(parsed)
+      ? parsed.find(x => x['@type'] === 'MobileApplication') || {}
+      : parsed
+  } catch {}
+
+  // 📦 Datos generales
+  const packageName =
+    $('.details_sdk_box .ver-item, .details_sdk_box')
+      .text()
+      .match(/(?:com|org|net|io|co)\.[a-z0-9._]+/i)?.[0] ||
+    extractPkg(url)
+
+  const name =
+    $('h1.dt-appName').text().trim() ||
+    $('h1').first().text().trim() ||
+    ld.name ||
+    ''
+
+  const developer =
+    $('p.dt-developer a, .dt-developer').first().text().trim() ||
+    ld.publisher?.name ||
+    ''
+
+  const icon =
+    $('.apk_icon img, .icon img').first().attr('src') ||
+    $('link[rel="preload"][as="image"]').attr('href') ||
+    ''
+
+  const version =
+    $('.version').first().text().replace(/[^\d.]/g, '') ||
+    ld.version ||
+    ''
+
+  const size =
+    $('.dt-fileSize, .file-size').first().text().trim() ||
+    (ld.fileSize ? ld.fileSize : '') ||
+    'Unknown'
+
+  const updated =
+    $('.dt-updated, .update-date').first().text().trim() ||
+    ld.datePublished ||
+    ''
+
+  const androidReq =
+    $('.dt-androidReq, .android-required').first().text().trim() ||
+    ld.operatingSystem ||
+    ''
+
+  // ⭐ Rating
+  const rating =
+    ld.aggregateRating?.ratingValue ||
+    $('.rating-num, .average-rating').first().text().trim() ||
+    null
+
+  const ratingCount =
+    ld.aggregateRating?.ratingCount ||
+    $('.rating-count').first().text().trim() ||
+    null
+
+  // 👇 Descargas
+  const downloads =
+    ld.interactionStatistic?.userInteractionCount ||
+    $('.dt-downloads .num, .download-count').first().text().trim() ||
+    null
+
+  // 🖼️ Screenshots
+  const screenshots = (ld.screenshot || [])
+    .map(s => s.url)
+    .filter(Boolean)
+
+  // 🏷️ Categoría
+  const category =
+    $('.dt-cate a, .category a').first().text().trim() ||
+    ld.applicationCategory ||
+    ''
+
+  // 📝 Descripción
+  const description =
+    $('.translate-content, .description').first().text().trim() ||
+    ld.description ||
+    ''
+
+  // 🔗 Links de descarga
+  const apk_url = `${DL_BASE}/b/APK/${packageName}?version=latest`
+  const xapk_url = `${DL_BASE}/b/XAPK/${packageName}?version=latest`
+
+  return {
+    name,
+    package: packageName,
+    developer,
+    version,
+    size,
+    rating: rating ? parseFloat(rating) : null,
+    rating_count: ratingCount ? parseInt(String(ratingCount).replace(/\D/g, '')) : null,
+    downloads: downloads ? parseInt(String(downloads).replace(/\D/g, '')) : null,
+    updated,
+    android: androidReq,
+    category,
+    icon,
+    screenshots,
+    description: description.slice(0, 500),
+    page: url,
+    apk_url,
+    xapk_url
+  }
+}
+
+// 🚀 ENDPOINT
 module.exports = function (app) {
 
-  const UA = 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'
-  const BASE = 'https://apkpure.net'
-  const DL_BASE = 'https://d.apkpure.net'
-  const HEADERS = {
-    'User-Agent': UA,
-    'Referer': BASE
-  }
-
-  function extractPkg(href) {
-    const m = href?.match(/\/((?:com|org|net|io|co)\.[a-z0-9.]+)(?:\/|$)/i)
-    return m ? m[1] : ''
-  }
-
-  function parsePageData(data) {
-    try {
-      const m = data.match(/window\.apkpure\s*=\s*\{pageData:\s*(\{.*?\})\s*[,;]/s)
-      if (m) return JSON.parse(m[1])
-    } catch {}
-    return null
-  }
-
-  // =========================
-  // 🔎 SEARCH
-  // =========================
-  async function apkSearch(query, limit = 5) {
-    const { data } = await axios.get(`${BASE}/search?q=${encodeURIComponent(query)}`, {
-      headers: HEADERS,
-      timeout: 15000
-    })
-
-    const $ = cheerio.load(data)
-    const results = []
-    const seen = new Set()
-
-    $('.search-brand-container').each((_, el) => {
-      if (results.length >= limit) return false
-
-      const name = $(el).find('a.top').first().text().trim()
-      const dev = $(el).find('a.developer').first().text().trim()
-      const date = $(el).find('span.time').first().text().trim()
-      const icon = $(el).find('img.app-icon-img').first().attr('data-original') || ''
-      const href = $(el).find('a.top').attr('href') || ''
-
-      const pkg = extractPkg(href)
-      if (!name || !pkg || seen.has(pkg)) return
-
-      seen.add(pkg)
-
-      results.push({
-        name,
-        developer: dev,
-        package: pkg,
-        update: date,
-        icon,
-        url: href.startsWith('http') ? href : BASE + href,
-        download: `${DL_BASE}/b/APK/${pkg}?version=latest`
-      })
-    })
-
-    return results
-  }
-
-  // =========================
-  // 📥 DOWNLOAD / INFO
-  // =========================
-  async function apkInfo(pkgOrUrl) {
-    let pkg = pkgOrUrl.includes('apkpure')
-      ? extractPkg(pkgOrUrl)
-      : pkgOrUrl
-
-    const shortName = pkg.split('.').slice(-2).join('-')
-
-    const { data } = await axios.get(`${BASE}/${shortName}/${pkg}/download`, {
-      headers: HEADERS,
-      timeout: 15000
-    })
-
-    const $ = cheerio.load(data)
-    const pageData = parsePageData(data)
-
-    const name =
-      pageData?.versionName
-        ? $('title').text().split(' APK')[0].replace('Download ', '').trim()
-        : $('h1').first().text().trim()
-
-    const version =
-      pageData?.versionName ||
-      $('[class*="version"]').first().text().match(/[\d.]+/)?.[0] || ''
-
-    const size = $('[class*="size"]').first().text().trim()
-    const icon = $('img').first().attr('src') || ''
-    const dev = $('[class*="developer"]').first().text().trim()
-
-    return {
-      name,
-      developer: dev,
-      package: pkg,
-      version,
-      size,
-      icon,
-      download_apk: `${DL_BASE}/b/APK/${pkg}?version=latest`,
-      download_xapk: `${DL_BASE}/b/XAPK/${pkg}?version=latest`,
-      url: `${BASE}/${shortName}/${pkg}`
-    }
-  }
-
-  // =========================
-  // 🌐 ROUTES
-  // =========================
-
-  // 🔎 Buscar apps
-  app.get('/search/xd', async (req, res) => {
-    try {
-      const { q, limit } = req.query
-
-      if (!q) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta parámetro "q"'
-        })
-      }
-
-      const results = await apkSearch(q, parseInt(limit) || 5)
-
-      res.json({
-        status: true,
-        query: q,
-        total: results.length,
-        results
-      })
-
-    } catch (e) {
-      res.status(500).json({
-        status: false,
-        message: e.message
-      })
-    }
-  })
-
-  // 📥 Info + descarga
+  // GET /download/apkpure?slug=whatsapp-android/com.whatsapp
+  // GET /download/apkpure?package=com.whatsapp
+  // GET /download/apkpure?url=https://apkpure.net/...
   app.get('/download/apkpure', async (req, res) => {
     try {
-      const { url, pkg } = req.query
+      const { slug, package: pkg, url } = req.query
+      const query = url || slug || pkg
 
-      if (!url && !pkg) {
+      if (!query) {
         return res.status(400).json({
           status: false,
-          message: 'Pasa "url" o "pkg"'
+          error: 'Falta ?slug= o ?package= o ?url='
         })
       }
 
-      const result = await apkInfo(url || pkg)
+      const result = await apkDownload(query)
 
       res.json({
         status: true,
@@ -164,7 +185,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        message: e.message
+        error: e.message
       })
     }
   })
