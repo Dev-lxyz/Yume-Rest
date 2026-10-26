@@ -31,6 +31,6 @@
     "https-proxy-agent": "latest",
     "jsdom": "latest",
     "uuid": "^14.0.3",
-    "fluent-ffmpeg": "^2.1.2",
+    "fluent-ffmpeg": "^2.1.2"
   }
 }
