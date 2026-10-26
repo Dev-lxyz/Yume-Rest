@@ -12,9 +12,7 @@ let uptimeTimer  = null;
 let apiStartTime = null;
 let ADMIN_OPEN   = false;
 
-let FAVORITES = new Set(JSON.parse(localStorage.getItem('favs')||'[]'));
 let HISTORY   = JSON.parse(localStorage.getItem('history')||'[]');
-let FILTER_FAV = false;
 
 const REQ_LOG = [];
 let CLIENT_IP = '—';
@@ -87,7 +85,6 @@ document.addEventListener('DOMContentLoaded', () => {
     loaderProgress(90,'Renderizando…');
     renderAll();
     updateNotifBadge();
-    updateFavBadge();
     loaderDone();
     initKeyboard();
   }).catch(err=>{
@@ -283,7 +280,6 @@ html[data-theme=light] .header{background:rgba(255,255,255,.75);box-shadow:0 4px
   box-shadow:0 8px 20px rgba(139,92,246,.4);
 }
 .icon-btn.admin-btn.unlocked{background:linear-gradient(135deg,rgba(139,92,246,.2),rgba(34,211,238,.15));border-color:var(--bdr-hi);color:var(--acc-lt);}
-.icon-btn.fav-active{background:linear-gradient(135deg,rgba(251,191,36,.18),rgba(245,158,11,.1));border-color:rgba(251,191,36,.4);color:var(--warn-lt);}
 .icon-btn.profile-btn{color:var(--acc-lt);border-color:var(--bdr2);}
 .icon-btn.profile-btn:hover{background:linear-gradient(135deg,var(--acc2),var(--acc));}
 
@@ -297,7 +293,6 @@ html[data-theme=light] .header{background:rgba(255,255,255,.75);box-shadow:0 4px
   box-shadow:0 0 10px rgba(244,63,94,.5);
 }
 .notif-badge.show{display:flex;}
-.fav-badge{background:linear-gradient(135deg,var(--warn),var(--warn-lt));box-shadow:0 0 10px rgba(245,158,11,.5);}
 
 .layout{display:flex;margin-top:64px;min-height:calc(100vh - 64px);position:relative;z-index:1;}
 
@@ -714,11 +709,6 @@ html[data-theme=light] .sidebar{background:rgba(255,255,255,.65);}
   transform:translateY(-1px);
 }
 .ep:hover:not(.disabled)::before{transform:scaleY(1);}
-.ep.favorite{
-  border-color:rgba(251,191,36,.3);
-  background:linear-gradient(135deg,rgba(251,191,36,.04),transparent 60%);
-}
-.ep.favorite::before{background:linear-gradient(180deg,var(--warn),var(--warn-lt));transform:scaleY(1);}
 .ep.disabled{opacity:.35;pointer-events:none;}
 .ep.hidden{display:none;}
 .ep-head{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer;user-select:none;}
@@ -758,16 +748,6 @@ html[data-theme=light] .sidebar{background:rgba(255,255,255,.65);}
   background:rgba(34,211,238,.12);color:var(--acc2-lt);
   border:1px solid rgba(34,211,238,.25);flex-shrink:0;
 }
-.ep-fav{
-  width:26px;height:26px;border-radius:8px;
-  background:rgba(255,255,255,.02);
-  border:1px solid var(--bdr-soft);
-  color:var(--t3);cursor:pointer;
-  display:grid;place-items:center;font-size:11px;
-  transition:all .25s var(--ease);flex-shrink:0;
-}
-.ep-fav:hover{border-color:var(--warn);color:var(--warn-lt);transform:scale(1.1);}
-.ep-fav.on{background:linear-gradient(135deg,rgba(251,191,36,.15),rgba(245,158,11,.1));border-color:var(--warn);color:var(--warn-lt);box-shadow:0 0 12px rgba(251,191,36,.3);}
 .ep-chev{
   width:26px;height:26px;border-radius:8px;
   background:rgba(255,255,255,.02);
@@ -1411,7 +1391,6 @@ function injectShell(){
     <div class="pill pill-ok"><div class="pill-dot"></div><span id="status-text">Online</span></div>
     <button class="icon-btn" onclick="openCmdPalette()" title="Buscar (Ctrl+K)"><i class="fas fa-magnifying-glass"></i></button>
     <button class="icon-btn" onclick="openHistory()" title="Historial (Ctrl+H)"><i class="fas fa-clock-rotate-left"></i></button>
-    <button class="icon-btn" onclick="toggleFavFilter()" id="fav-btn" title="Favoritos"><i class="fas fa-star"></i><span class="notif-badge fav-badge" id="fav-badge">0</span></button>
     <button class="icon-btn" onclick="toggleTheme()" title="Tema"><i class="fas fa-circle-half-stroke"></i></button>
     <button class="icon-btn" onclick="goNotifs()" title="Notificaciones"><i class="fas fa-bell"></i><span class="notif-badge" id="notif-badge">0</span></button>
     <button class="icon-btn profile-btn" onclick="window.location.href='/profile'" title="Mi perfil"><i class="fas fa-user-circle"></i></button>
@@ -1424,7 +1403,6 @@ function injectShell(){
     <div>
       <div class="sb-label">Navegación</div>
       <button class="sb-item" id="nav-home" onclick="goHome()"><i class="fas fa-house"></i> Home</button>
-      <button class="sb-item" id="nav-favs" onclick="showFavorites()"><i class="fas fa-star"></i> Favoritos<span class="sb-badge" id="sb-fav-count">0</span></button>
       <button class="sb-item" id="nav-notifs" onclick="goNotifs()"><i class="fas fa-bell"></i> Notificaciones</button>
       <button class="sb-item" onclick="selectAll()"><i class="fas fa-layer-group"></i> All Endpoints<span class="sb-badge" id="sb-all-count">0</span></button>
       <a class="sb-item" href="/status" target="_blank"><i class="fas fa-circle-check"></i> Status</a>
@@ -1527,13 +1505,6 @@ function updateNotifBadge(){
   const n=NOTIFS.filter(x=>x.enabled!==false).length;
   b.textContent=n;b.classList.toggle('show',n>0);
 }
-function updateFavBadge(){
-  const b=$('fav-badge');if(!b)return;
-  const n=FAVORITES.size;
-  b.textContent=n;b.classList.toggle('show',n>0);
-  const sb=$('sb-fav-count');if(sb)sb.textContent=n;
-}
-function saveFavs(){localStorage.setItem('favs',JSON.stringify([...FAVORITES]));updateFavBadge();}
 function saveHistory(){
   HISTORY=HISTORY.slice(-100);
   localStorage.setItem('history',JSON.stringify(HISTORY));
@@ -1560,9 +1531,6 @@ function initKeyboard(){
     if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='h'){
       e.preventDefault(); openHistory(); return;
     }
-    if((e.ctrlKey||e.metaKey) && e.shiftKey && e.key.toLowerCase()==='f'){
-      e.preventDefault(); toggleFavFilter(); return;
-    }
     if(e.key==='Escape'){
       closeCmdPalette();
       closeHistory();
@@ -1573,36 +1541,6 @@ function initKeyboard(){
     }
   });
 }
-
-/* FAVORITES */
-window.toggleFavorite=function(ci,ei,isAll){
-  const key=(isAll?'a':'')+ci+'-'+ei;
-  if(FAVORITES.has(key)){FAVORITES.delete(key);toast('☆ Removido de favoritos');}
-  else{FAVORITES.add(key);toast('⭐ Añadido a favoritos');}
-  saveFavs();
-  const btn=$('fav-'+key);if(btn)btn.classList.toggle('on',FAVORITES.has(key));
-  const ep=$('ep-'+key);if(ep)ep.classList.toggle('favorite',FAVORITES.has(key));
-};
-window.toggleFavFilter=function(){
-  FILTER_FAV=!FILTER_FAV;
-  $('fav-btn')?.classList.toggle('fav-active',FILTER_FAV);
-  document.querySelectorAll('.ep').forEach(ep=>{
-    if(FILTER_FAV){
-      const key=ep.id.replace('ep-','');
-      ep.classList.toggle('hidden',!FAVORITES.has(key));
-    }else{
-      ep.classList.remove('hidden');
-    }
-  });
-  toast(FILTER_FAV?'⭐ Mostrando favoritos':'Mostrando todos');
-};
-window.showFavorites=function(){
-  hideAll();
-  const v=$('all-view');if(v)v.style.display='';
-  if(!FILTER_FAV)toggleFavFilter();
-  $('nav-favs')?.classList.add('active');
-  window.scrollTo({top:0,behavior:'smooth'});
-};
 
 /* HISTORY */
 window.openHistory=function(){
@@ -1682,7 +1620,6 @@ function buildCmdItems(q){
 
   const actions=[
     {icon:'fa-house',color:'#6366f1',title:'Ir a Home',sub:'goHome()',action:()=>goHome()},
-    {icon:'fa-star',color:'#f59e0b',title:'Mostrar favoritos',sub:'showFavorites()',action:()=>showFavorites()},
     {icon:'fa-bell',color:'#f59e0b',title:'Ir a Notificaciones',sub:'goNotifs()',action:()=>goNotifs()},
     {icon:'fa-clock-rotate-left',color:'#06b6d4',title:'Ver historial',sub:'openHistory()',action:()=>openHistory()},
     {icon:'fa-moon',color:'#a855f7',title:'Cambiar tema',sub:'toggleTheme()',action:()=>toggleTheme()},
@@ -1864,7 +1801,6 @@ function renderAdminContent(){
     <div class="admin-info-card"><div class="admin-info-key">Endpoints</div><div class="admin-info-val">${eps}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Activos</div><div class="admin-info-val ok">${active}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Categorías</div><div class="admin-info-val">${cats}</div></div>
-    <div class="admin-info-card"><div class="admin-info-key">Favoritos</div><div class="admin-info-val warn">${FAVORITES.size}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Requests sesión</div><div class="admin-info-val">${REQ_LOG.length}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Historial</div><div class="admin-info-val">${HISTORY.length}</div></div>
     <div class="admin-info-card"><div class="admin-info-key">Errores sesión</div><div class="admin-info-val ${errors?'warn':'ok'}">${errors}</div></div>
@@ -1876,7 +1812,6 @@ function renderAdminContent(){
   </div>
   <div class="admin-sec-title" style="margin-top:8px">Acciones rápidas</div>
   <div style="display:flex;gap:6px;flex-wrap:wrap">
-    <button class="btn-sm" onclick="exportFavs()"><i class="fas fa-star"></i> Exportar favoritos</button>
     <button class="btn-sm" onclick="exportHistory()"><i class="fas fa-clock-rotate-left"></i> Exportar historial</button>
     <button class="btn-sm" onclick="exportReqLog()"><i class="fas fa-file-export"></i> Exportar sesión</button>
   </div>
@@ -1932,7 +1867,6 @@ function renderAdminContent(){
   <div class="kbd-list">
     <div class="kbd-row"><span>Buscar / Command palette</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">K</span></div></div>
     <div class="kbd-row"><span>Historial</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">H</span></div></div>
-    <div class="kbd-row"><span>Filtro favoritos</span><div class="kbd-keys"><span class="kbd-key">Ctrl</span><span class="kbd-key">Shift</span><span class="kbd-key">F</span></div></div>
     <div class="kbd-row"><span>Búsqueda rápida</span><div class="kbd-keys"><span class="kbd-key">/</span></div></div>
     <div class="kbd-row"><span>Cerrar modales</span><div class="kbd-keys"><span class="kbd-key">Esc</span></div></div>
     <div class="kbd-row"><span>Navegar resultados</span><div class="kbd-keys"><span class="kbd-key">↑</span><span class="kbd-key">↓</span></div></div>
@@ -1946,10 +1880,6 @@ function renderAdminContent(){
 </div>`;
 }
 
-window.exportFavs=function(){
-  const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify([...FAVORITES],null,2)],{type:'application/json'})),download:'favorites-'+Date.now()+'.json'});
-  a.click();toast('⭐ Favoritos exportados');
-};
 window.exportReqLog=function(){
   const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([JSON.stringify(REQ_LOG,null,2)],{type:'application/json'})),download:'requests-session-'+Date.now()+'.json'});
   a.click();toast('📥 Sesión exportada');
@@ -2274,7 +2204,6 @@ function renderAll(){
   startUptime();measureLatency();
   $('nav-home')?.classList.add('active');
   const nv=$('notif-view');if(nv)nv.style.display='none';
-  updateFavBadge();
 }
 
 function renderSidebar(){
@@ -2342,7 +2271,6 @@ function buildEpBase(ep,ci,ei,isAll,catName){
   const prefix=isAll?'a':'';
   const key=prefix+ci+'-'+ei;
   const formId='form-'+(isAll?'all-':'')+ci+'-'+ei;
-  const isFav=FAVORITES.has(key);
   const userKey=getStoredApiKey();
 
   const dbEps=DB?.endpoints||{};
@@ -2395,14 +2323,13 @@ function buildEpBase(ep,ci,ei,isAll,catName){
 </div>`;
   }
 
-  return `<div class="ep${on?'':' disabled'}${isFav?' favorite':''}" id="ep-${key}">
+  return `<div class="ep${on?'':' disabled'}" id="ep-${key}">
   <div class="ep-head" ${on?'onclick="toggleEp(\''+key+'\')"':''}>
     <div class="ep-method ${method}">${method.toUpperCase()}</div>
     <div class="ep-info"><div class="ep-path">${esc(ep.path)}</div><div class="ep-name">${esc(ep.name||'')}</div></div>
     ${needsKey?`<span class="ep-lock" title="Requiere API key"><i class="fas fa-lock"></i></span>`:''}
     ${dbData?`<span class="ep-hits" title="${fmtN(dbData.count)} requests">${fmtN(dbData.count)}</span>`:''}
     <div class="ep-badge ${on?'on':'off'}">${on?'active':'offline'}</div>
-    ${on?`<button class="ep-fav${isFav?' on':''}" id="fav-${key}" title="Favorito" onclick="event.stopPropagation();toggleFavorite(${ci},${ei},${isAll})"><i class="fas fa-star"></i></button>`:''}
     ${on?`<button class="ep-chev" id="chev-${key}" onclick="event.stopPropagation();toggleEp('${key}')"><i class="fas fa-chevron-down"></i></button>`:''}
   </div>
   ${body}
@@ -2457,7 +2384,6 @@ window.filterAll=function(){
   });
 };
 
-/* Build URL con auto-key */
 function buildUrl(ci,ei,isAll){
   const ep=DATA.categories[ci].items[ei];
   const base=BASE+ep.path.split('?')[0];
@@ -2466,7 +2392,6 @@ function buildUrl(ci,ei,isAll){
   document.querySelectorAll('#form-'+prefix+ci+'-'+ei+' .ep-param').forEach(inp=>{
     const v=inp.value.trim();if(v)params.append(inp.getAttribute('data-param'),v);
   });
-  // Auto-append API key si el endpoint NO es público
   const apikey=getStoredApiKey();
   if(apikey && !isPublicEndpoint(ep.path) && !params.has('key')){
     params.append('key',apikey);
@@ -2494,7 +2419,6 @@ window.switchRespTab=function(key,tab){
   if(rw)rw.style.display=tab==='raw'?'':'none';
 };
 
-/* Execute */
 async function execute(ev,ci,ei,isAll){
   ev.preventDefault();
   const prefix=isAll?'a':'';
