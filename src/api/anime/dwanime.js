@@ -8,213 +8,220 @@ const HEADERS = {
   'Referer': BASE + '/'
 }
 
-// 🎬 Detectar idioma / calidad / episodios desde el título
-function parseTitle(title) {
-  const audio = []
-  if (/audio\s*latino/i.test(title)) audio.push('Latino')
-  if (/castellano/i.test(title)) audio.push('Castellano')
-  if (/sub\s*espa[ñn]ol/i.test(title)) audio.push('Sub Español')
-  if (!audio.length) audio.push('Desconocido')
-
-  const quality = []
-  if (/FHD/i.test(title)) quality.push('FHD')
-  if (/\bHD\b/.test(title)) quality.push('HD')
-  if (/HDL/i.test(title)) quality.push('HDL')
-  if (/HDTV/i.test(title)) quality.push('HDTV')
-
-  const eps = title.match(/\[(\d+)-(\d+)\]/) || []
-  const servers = title.match(/\[([^\]]*(?:Mega|Mediafire|Drive|Zippy|1fichier)[^\]]*)\]/i)
-
-  return {
-    audio,
-    quality: [...new Set(quality)],
-    episodes: eps.length ? { from: parseInt(eps[1]), to: parseInt(eps[2]) } : null,
-    servers: servers
-      ? servers[1].split('-').map(s => s.trim()).filter(Boolean)
-      : []
-  }
+// 🎬 Detectar calidad
+function guessQuality(label) {
+  const l = (label || '').toLowerCase()
+  if (l.includes('fhd') || l.includes('1080')) return 'FHD'
+  if (l.includes('hdl') || l.includes('720')) return 'HDL'
+  if (l.includes('hd')) return 'HD'
+  if (l.includes('sd')) return 'SD'
+  return null
 }
 
-// 🔍 Búsqueda en DW-Anime
-async function dwSearch(query, limit = 10) {
-  const { data } = await axios.get(`${BASE}/?s=${encodeURIComponent(query)}`, {
-    headers: HEADERS,
-    timeout: 15000
-  })
-
-  const $ = cheerio.load(data)
-  const results = []
-
-  // 📊 Info del header (opcional)
-  const found = $('.search-results-header p').text().match(/(\d+)/)
-  const totalFound = found ? parseInt(found[1]) : null
-
-  $('.search-results-grid .post-item').each((_, el) => {
-    if (results.length >= limit) return false
-
-    const $el = $(el)
-    const $link = $el.find('.post-title a').first()
-    const href = $link.attr('href') || ''
-    const title = $link.text().trim()
-
-    const img = $el.find('img.post-thumbnail')
-    const poster =
-      img.attr('src') ||
-      img.attr('data-src') ||
-      ''
-
-    // 📌 Categorías y tags desde las clases del <article>
-    const classes = ($el.attr('class') || '').split(/\s+/)
-    const categories = classes
-      .filter(c => c.startsWith('category-'))
-      .map(c => c.replace('category-', '').replace(/-/g, ' '))
-    const tags = classes
-      .filter(c => c.startsWith('tag-'))
-      .map(c => c.replace('tag-', '').replace(/-/g, ' '))
-
-    // 🔎 Extras desde el título
-    const meta = parseTitle(title)
-
-    if (!title || !href) return
-
-    results.push({
-      title,
-      url: href.startsWith('http') ? href : BASE + href,
-      slug: href.split('/').filter(Boolean).pop() || '',
-      poster,
-      categories,
-      tags,
-      ...meta
-    })
-  })
-
-  if (!results.length) throw new Error('No resultados')
-
-  return { totalFound, results }
-}
-
-// 🎬 Detalle de un anime (capítulos / servidores)
+// 🎯 Detalle completo (sin base64)
 async function dwDetail(slugOrUrl) {
   const url = slugOrUrl.startsWith('http')
     ? slugOrUrl
-    : `${BASE}/${slugOrUrl.replace(/^\/+/, '')}/`
+    : `${BASE}/${slugOrUrl.replace(/^\/+/, '').replace(/\/$/, '')}/`
 
   const { data } = await axios.get(url, { headers: HEADERS, timeout: 15000 })
   const $ = cheerio.load(data)
 
-  // 📝 Título
+  // 🏷️ Título
   const title =
-    $('h1.entry-title, h1.post-title, article h1').first().text().trim() ||
-    $('meta[property="og:title"]').attr('content') ||
-    ''
+    $('h1.featured-title').first().text().trim() ||
+    ($('meta[property="og:title"]').attr('content') || '').replace(/\s*-\s*Dw-anime\s*$/i, '')
 
   // 🖼️ Poster
   const poster =
+    $('img.featured-poster').attr('src') ||
     $('meta[property="og:image"]').attr('content') ||
-    $('.post-thumbnail img, .entry-content img').first().attr('src') ||
     ''
 
-  // 📄 Sinopsis
+  // 🖼️ Backdrop
+  const backdrop = (() => {
+    const style = $('.featured-hero').attr('style') || ''
+    const m = style.match(/url\(["']?([^"')]+)["']?\)/)
+    return m ? m[1] : null
+  })()
+
+  // 📝 Sinopsis
   const synopsis =
-    $('.entry-content p').first().text().trim() ||
+    $('.featured-synopsis-section .synopsis-text').first().text().trim() ||
     $('meta[name="description"]').attr('content') ||
     ''
 
-  // 📚 Capítulos (dentro de acordeones / tablas)
+  // ⭐ Rating / calidad
+  const rating = parseFloat($('.featured-rating-badge').text().replace(/[^\d.]/g, '')) || null
+  const qualityBadge = $('.featured-quality-badge').first().text().trim() || null
+
+  // 🌐 Idiomas
+  const languages = []
+  $('.languages-list .language-badge').each((_, el) => {
+    const lang = $(el).find('.lang-code').text().trim()
+    const flag = $(el).find('img.lang-flag').attr('src')
+    if (lang) languages.push({ language: lang, flag })
+  })
+
+  // 🎬 Trailer
+  const trailer = $('button.featured-trailer-btn').first().attr('data-trailer-url') || null
+
+  // 📌 Metadata
+  const meta = {}
+  $('.featured-content .wp-block-list li').each((_, li) => {
+    const text = $(li).text().trim()
+    const idx = text.indexOf(':')
+    if (idx > 0 && idx < 40) {
+      const key = text.slice(0, idx).trim().toLowerCase()
+      const value = text.slice(idx + 1).trim()
+      if (key && value) meta[key] = value
+    }
+  })
+
+  // 📂 Géneros
+  const genres = []
+  $('.post-tags .tag-list a.tag-item').each((_, a) => {
+    const name = $(a).text().trim()
+    const href = $(a).attr('href') || ''
+    if (name) genres.push({ name, url: href.startsWith('http') ? href : BASE + href })
+  })
+
+  // 📢 Avisos
+  const notices = []
+  $('.aviso').each((_, el) => {
+    notices.push({
+      type: ($(el).attr('class') || '').replace('aviso', '').trim() || 'default',
+      text: $(el).text().trim()
+    })
+  })
+
+  // 🔑 Contraseña
+  const password = $('#pw').first().text().trim() || null
+
+  // 📸 Screenshots
+  const screenshots = []
+  $('.galeria').each((_, el) => {
+    const raw = $(el).attr('data-imgs')
+    if (!raw) return
+    try {
+      const parsed = JSON.parse(raw)
+      parsed.forEach(img => { if (img.full) screenshots.push(img.full) })
+    } catch {}
+  })
+
+  // 🎞️ Capítulos (links crudos, sin decodificar)
   const chapters = []
-  $('.chapter-accordion, details').each((_, acc) => {
-    const groupTitle = $(acc).find('summary').text().trim()
+  $('details.chapter-accordion').each((_, acc) => {
+    const version = $(acc).find('summary').first().text().trim()
 
-    $(acc).find('tr, .chapter-row').each((_, row) => {
-      const $row = $(row)
-      const chapName = $row.find('.chapter-td, .chapter-name').text().trim()
+    $(acc).find('table.chapter-table tr').each((_, tr) => {
+      const $tr = $(tr)
+      const chapterLabel = $tr.find('td.chapter-td').text().trim()
+      const $links = $tr.find('td.chapter-links')
+      if (!chapterLabel) return
 
-      // 🔗 Links de servidores
+      let currentQuality = null
       const links = []
-      $row.find('a.srv, a[href]').each((_, a) => {
-        const href = $(a).attr('href')
-        const label = $(a).text().trim()
-        if (href && label && !href.startsWith('#')) {
+
+      $links.contents().each((_, node) => {
+        if (node.type === 'tag' && node.name === 'strong') {
+          currentQuality = $(node).text().replace(':', '').trim()
+          return
+        }
+        if (node.type === 'tag' && node.name === 'a') {
+          const $a = $(node)
+          const label = $a.text().trim()
+          const href = $a.attr('href') || ''
+          const classes = ($a.attr('class') || '').split(/\s+/)
+          const color = classes.find(c => c.startsWith('srv-'))?.replace('srv-', '') || null
+
           links.push({
             server: label,
-            url: href.startsWith('http') ? href : BASE + href
+            quality: currentQuality,
+            quality_short: guessQuality(currentQuality || label),
+            color,
+            url: href
           })
         }
       })
 
-      if (chapName || links.length) {
-        chapters.push({
-          group: groupTitle || null,
-          chapter: chapName || null,
-          links
-        })
-      }
+      chapters.push({
+        chapter: chapterLabel,
+        version: version || null,
+        links
+      })
     })
   })
 
-  // 🖼️ Galería de screenshots
-  const gallery = []
-  $('.galeria img, .gallery img').each((_, img) => {
-    const src = $(img).attr('data-full') || $(img).attr('src')
-    if (src) gallery.push(src)
+  const folders = chapters.filter(c => /carpeta/i.test(c.chapter))
+  const episodes = chapters.filter(c => !/carpeta/i.test(c.chapter))
+
+  // 📚 Relacionados
+  const related = []
+  $('.related-posts .post-item').each((_, el) => {
+    const $el = $(el)
+    const href = $el.find('.post-title a').attr('href') || ''
+    const name = $el.find('.post-title a').text().trim()
+    const img = $el.find('img.post-thumbnail').attr('src') || ''
+    const relRating = $el.find('.tmdb-badge-rating').text().replace(/[^\d.]/g, '')
+    if (name && href) {
+      related.push({
+        title: name,
+        url: href.startsWith('http') ? href : BASE + href,
+        poster: img,
+        rating: relRating ? parseFloat(relRating) : null
+      })
+    }
   })
+
+  // 🗓️ Fechas
+  let publishedAt = null, modifiedAt = null
+  try {
+    const ldRaw = $('script[type="application/ld+json"]').first().html()
+    const ld = JSON.parse(ldRaw)
+    const article = (ld['@graph'] || []).find(x => x['@type'] === 'Article')
+    publishedAt = article?.datePublished || null
+    modifiedAt = article?.dateModified || null
+  } catch {}
 
   return {
     title,
     slug: url.split('/').filter(Boolean).pop(),
     url,
     poster,
-    synopsis: synopsis.slice(0, 800),
-    chapters,
-    gallery
+    backdrop,
+    synopsis,
+    rating,
+    quality: qualityBadge,
+    languages,
+    trailer,
+    meta,
+    genres,
+    notices,
+    password,
+    screenshots,
+    published_at: publishedAt,
+    modified_at: modifiedAt,
+    total_episodes: episodes.length,
+    episodes,
+    folders,
+    related
   }
 }
 
 // 🚀 ENDPOINTS
 module.exports = function (app) {
 
-  // 🔍 /anime/search/dwanime?q=solo+leveling&limit=10
-  app.get('/anime/search/dwanime', async (req, res) => {
-    try {
-      const { q, limit = 10 } = req.query
-
-      if (!q) {
-        return res.status(400).json({
-          status: false,
-          error: 'Falta query ?q='
-        })
-      }
-
-      const { totalFound, results } = await dwSearch(q, parseInt(limit))
-
-      res.json({
-        status: true,
-        query: q,
-        total_found: totalFound,
-        total: results.length,
-        result: results
-      })
-
-    } catch (e) {
-      res.status(500).json({ status: false, error: e.message })
-    }
-  })
-
-  // 🎬 /anime/dwanime/detail?slug=solo-leveling
   app.get('/anime/dwanime/detail', async (req, res) => {
     try {
       const { slug, url } = req.query
       const target = url || slug
 
       if (!target) {
-        return res.status(400).json({
-          status: false,
-          error: 'Falta ?slug= o ?url='
-        })
+        return res.status(400).json({ status: false, error: 'Falta ?slug= o ?url=' })
       }
 
       const result = await dwDetail(target)
-
       res.json({ status: true, result })
 
     } catch (e) {
