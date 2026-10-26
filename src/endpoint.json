@@ -1726,6 +1726,7 @@
           "path": "/anime/genres/tioanime",
           "method": "GET",
           "status": true
+        },
         {
           "name": "𝗚𝗲𝗻𝗿𝗲 𝗧𝗶𝗼𝗮𝗻𝗶𝗺𝗲",
           "desc": "Busca géneros en tioanime'.",
