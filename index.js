@@ -436,7 +436,7 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash/docs.html')) })
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-app.get('/auth/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/perfil.html')) })
+app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
 
