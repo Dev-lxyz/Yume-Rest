@@ -9,17 +9,13 @@ const HEADERS = {
   'Referer': BASE
 }
 
-// 🔹 Extraer package desde URL o slug
 function extractPkg(input) {
   if (!input) return ''
   const m = input.match(/\/((?:com|org|net|io|co)\.[a-z0-9._]+)(?:\/|$|\?)/i)
   return m ? m[1] : ''
 }
 
-// 🚀 Descarga / detalle desde slug o package
 async function apkDownload(slugOrPkg) {
-  // Si solo viene el package (ej: com.whatsapp), armamos la URL de búsqueda
-  // Si viene slug completo (ej: whatsapp-android/com.whatsapp), usamos directo
   let url
 
   if (slugOrPkg.startsWith('http')) {
@@ -27,7 +23,6 @@ async function apkDownload(slugOrPkg) {
   } else if (slugOrPkg.includes('/')) {
     url = `${BASE}/${slugOrPkg.replace(/^\/+/, '')}`
   } else {
-    // Solo package → primero buscamos el slug real
     const { data: searchHtml } = await axios.get(
       `${BASE}/search?q=${encodeURIComponent(slugOrPkg)}`,
       { headers: HEADERS, timeout: 10000 }
