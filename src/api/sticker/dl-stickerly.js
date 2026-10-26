@@ -1,5 +1,5 @@
 const axios = require('axios')
-const { createApiKeyMiddleware } = require('./../../lib/apikey.js')
+const { createApiKeyMiddleware } = require('../../middleware.js')
 
 module.exports = function (app) {
 
