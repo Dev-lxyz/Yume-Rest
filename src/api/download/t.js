@@ -1,5 +1,5 @@
 /*
- * VidsSave Media Parser (v2 - bypass analyze_risk)
+ * VidsSave Media Parser
  * Base  : https://vidssave.com
  * Route : GET /download/vidssave
  *
@@ -11,8 +11,6 @@
 module.exports = function (app) {
   const axios = require('axios')
   const crypto = require('crypto')
-  const { wrapper } = require('axios-cookiejar-support')
-  const { CookieJar } = require('tough-cookie')
 
   const AES_KEYS = [
     '4c9b7d2e'.repeat(3) + '4c9b7d21',
@@ -20,48 +18,20 @@ module.exports = function (app) {
   ]
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
-  const BASE = 'https://vidssave.com'
 
-  // 🍪 Cookie jar compartido: acumula cookies de homepage + API
-  const jar = new CookieJar()
-  const client = wrapper(axios.create({
-    jar,
-    withCredentials: true,
-    timeout: 20000,
-    validateStatus: () => true
-  }))
-
-  // ─── Headers de navegador real (Chrome) ───
-  const HTML_HEADERS = {
-    'User-Agent': UA,
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-    'Accept-Encoding': 'gzip, deflate, br',
-    'sec-ch-ua': '"Chromium";v="125", "Not.A/Brand";v="24"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
-    'Sec-Fetch-Dest': 'document',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Site': 'none',
-    'Sec-Fetch-User': '?1',
-    'Upgrade-Insecure-Requests': '1'
-  }
-
-  const API_HEADERS = {
-    'User-Agent': UA,
-    'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+  const HEADERS = {
     'Content-Type': 'application/x-www-form-urlencoded',
-    'Origin': BASE,
-    'Referer': `${BASE}/`,
-    'sec-ch-ua': '"Chromium";v="125", "Not.A/Brand";v="24"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Site': 'same-origin',
-    'X-Requested-With': 'XMLHttpRequest'
+    'User-Agent': UA,
+    'Origin': 'https://vidssave.com',
+    'Referer': 'https://vidssave.com/',
+    'Accept': 'application/json, text/plain, */*'
   }
+
+  const client = axios.create({
+    timeout: 20000,
+    validateStatus: () => true,
+    headers: HEADERS
+  })
 
   // ─── Cache 10 min ───
   const cache = new Map()
@@ -73,32 +43,13 @@ module.exports = function (app) {
     if (Date.now() > item.exp) { cache.delete(key); return null }
     return item.data
   }
+
   function setCache(key, data) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
   // ═══════════════════════════════════════════════════════
-  //  SESIÓN: calienta vidssave.com para obtener cookies
-  // ═══════════════════════════════════════════════════════
-  let sessionWarmAt = 0
-  const SESSION_TTL = 8 * 60 * 1000
-
-  async function warmSession(force = false) {
-    if (!force && sessionWarmAt && (Date.now() - sessionWarmAt) < SESSION_TTL) return
-
-    // 1. Homepage: setea cookies de sesión / cf / analytics
-    await client.get(`${BASE}/`, { headers: HTML_HEADERS }).catch(() => {})
-
-    // 2. (Opcional) endpoint de analytics si existe, igual que en downr
-    await client.get(`${BASE}/api/analytics`, {
-      headers: { ...API_HEADERS, 'Accept': 'application/json, text/plain, */*' }
-    }).catch(() => {})
-
-    sessionWarmAt = Date.now()
-  }
-
-  // ═══════════════════════════════════════════════════════
-  //  DESENCRIPTAR PAYLOAD AES (igual que antes)
+  //  DESENCRIPTAR PAYLOAD AES
   // ═══════════════════════════════════════════════════════
   function decryptVidsSavePayload(cipherTextBase64) {
     const cipherBuffer = Buffer.from(String(cipherTextBase64).trim(), 'base64')
@@ -129,7 +80,10 @@ module.exports = function (app) {
     const units = ['B', 'KB', 'MB', 'GB']
     let i = 0
     let val = bytes
-    while (val >= 1024 && i < units.length - 1) { val /= 1024; i++ }
+    while (val >= 1024 && i < units.length - 1) {
+      val /= 1024
+      i++
+    }
     return `${val.toFixed(2)} ${units[i]}`
   }
 
@@ -143,12 +97,10 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════════════════
-  //  SCRAPER con reintento y cookies
+  //  SCRAPER
   // ═══════════════════════════════════════════════════════
   async function scrapeVidsSave(mediaUrl) {
     if (!mediaUrl) throw new Error('mediaUrl is required')
-
-    await warmSession()
 
     const payload = new URLSearchParams({
       hostname: 'vidssave.com',
@@ -158,44 +110,13 @@ module.exports = function (app) {
       link: mediaUrl
     }).toString()
 
-    // Obtener cookies actuales del jar
-    const cookies = await jar.getCookieString(BASE).catch(() => '')
-
-    let res = await client.post(
+    const res = await client.post(
       'https://api.vidssave.com/api/contentsite_api/media/parse',
       payload,
-      {
-        headers: {
-          ...API_HEADERS,
-          ...(cookies ? { 'Cookie': cookies } : {})
-        }
-      }
+      { headers: HEADERS }
     )
 
-    // 🔁 Si detectamos analyze_risk / bloqueo, forzamos refresh de sesión y reintentamos
-    let data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-
-    if (data?.status !== 1 && (
-      data?.status_code === 'analyze_risk' ||
-      data?.msg === 'analyze failed' ||
-      res.status === 403
-    )) {
-      await warmSession(true)
-      const freshCookies = await jar.getCookieString(BASE).catch(() => '')
-
-      res = await client.post(
-        'https://api.vidssave.com/api/contentsite_api/media/parse',
-        payload,
-        {
-          headers: {
-            ...API_HEADERS,
-            ...(freshCookies ? { 'Cookie': freshCookies } : {})
-          }
-        }
-      )
-
-      data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-    }
+    const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
 
     if (!data || data.status !== 1) {
       return {
@@ -245,14 +166,21 @@ module.exports = function (app) {
       const { url, filter, quality } = req.query
 
       if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
       }
 
       // ─── Cache ───
       const cacheKey = url
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({ status: true, cached: true, data: cached })
+        return res.json({
+          status: true,
+          cached: true,
+          data: cached
+        })
       }
 
       const started = Date.now()
@@ -299,10 +227,11 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
 
-  // 🔥 Precalentar sesión al arrancar
-  warmSession().catch(() => {})
 }
