@@ -83,12 +83,20 @@ module.exports = function (app) {
     return null
   }
 
+  // 🔑 helper: obtiene el id desde uri si no viene el campo id
+  function idFrom(obj) {
+    if (!obj) return null
+    if (obj.id) return obj.id
+    if (obj.uri) return obj.uri.split(':').pop()
+    return null
+  }
+
   // ═══════════════════════════════════════════
   //  Formatters
   // ═══════════════════════════════════════════
   function fmtTrack(t) {
     const albumOf = t.albumOfTrack || {}
-    const id = t.id || (t.uri ? t.uri.split(':').pop() : null)
+    const id = idFrom(t)
 
     return {
       title: t.name || null,
@@ -130,11 +138,14 @@ module.exports = function (app) {
       return fmtTrack(t)
     })
 
+    // 🔑 FIX: usar idFrom() para fallback a uri
+    const pid = idFrom(p)
+
     return {
-      id: p.id,
+      id: pid,
       name: p.name,
       uri: p.uri,
-      link: p.id ? `https://open.spotify.com/playlist/${p.id}` : null,
+      link: pid ? `https://open.spotify.com/playlist/${pid}` : null,
       description: p.description || null,
       owner: p.ownerV2?.data?.username || null,
       followers: typeof p.followers === 'number' ? p.followers : (p.followers?.totalCount || 0),
@@ -163,11 +174,14 @@ module.exports = function (app) {
     const rawTracks = a.tracksV2 ? a.tracksV2.items : (a.trackList ? a.trackList.items : [])
     const tracks = rawTracks.map(i => fmtTrack(i.track || i))
 
+    // 🔑 FIX: usar idFrom() para fallback a uri
+    const aid = idFrom(a)
+
     return {
-      id: a.id,
+      id: aid,
       name: a.name,
       uri: a.uri,
-      link: a.id ? `https://open.spotify.com/album/${a.id}` : null,
+      link: aid ? `https://open.spotify.com/album/${aid}` : null,
       artists: artistsName(a.artists?.items),
       releaseDate: formatDate(a.date),
       totalTracks: a.tracksV2?.totalCount || tracks.length,
@@ -252,7 +266,7 @@ module.exports = function (app) {
     // Sin detalle: devolver solo info básica
     if (!detail) {
       return rawItems.map(d => {
-        const id = d.id || (d.uri ? d.uri.split(':').pop() : null)
+        const id = idFrom(d)
         if (type === 'playlist') {
           return {
             type: 'playlist',
@@ -280,7 +294,7 @@ module.exports = function (app) {
 
     // Con detalle: fetch en paralelo (máx 5 concurrentes)
     const detailed = await mapWithConcurrency(rawItems, 5, async (d) => {
-      const id = d.id || (d.uri ? d.uri.split(':').pop() : null)
+      const id = idFrom(d)
       if (!id) return null
 
       try {
