@@ -4,18 +4,16 @@ const { CookieJar } = require('tough-cookie')
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
 
-// 🔥 Sesión global con cache de cookies (evita re-login en cada request)
+// 🔥 Sesión global con TTL
 let client = null
 let jar = null
 let sessionCreatedAt = 0
-const SESSION_TTL = 30 * 60 * 1000 // 30 min
+const SESSION_TTL = 30 * 60 * 1000
 
 async function getPinterestClient() {
   const now = Date.now()
-  // Reutiliza si existe y no ha expirado
-  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) {
-    return client
-  }
+  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) return client
+
   jar = new CookieJar()
   client = wrapper(axios.create({
     jar,
@@ -32,34 +30,65 @@ async function getPinterestClient() {
   return client
 }
 
-// 🎯 Extraer la mejor URL de video de un pin
+// 🎯 Clasificar URL: mp4 o hls
+function classifyUrl(url) {
+  if (!url) return null
+  const lower = url.toLowerCase()
+  if (lower.includes('.m3u8') || lower.includes('hlsv') || lower.includes('/hls/')) return 'hls'
+  // Cualquier otra cosa es MP4 (expMp4, /mc/, .mp4, /mp4/...)
+  return 'mp4'
+}
+
+// 🎯 Extraer calidad de la URL o del nombre de la key
+function extractQuality(key, url) {
+  // Buscar "720P", "1080p", "480", etc en el nombre de la key
+  const m = key.match(/(\d{3,4})P/i)
+  if (m) return parseInt(m[1]) + 'p'
+
+  // Buscar en la URL (ej: /720p/, _720_)
+  const u = url.match(/[/_](\d{3,4})p?[/_.]/i)
+  if (u) return parseInt(u[1]) + 'p'
+
+  // Mapas por nombre de key EXP
+  if (/EXP6/i.test(key)) return '1080p'
+  if (/EXP4/i.test(key)) return '720p'
+  if (/EXP3/i.test(key)) return '540p'
+
+  return 'auto'
+}
+
+// 🎬 Extrae MP4 (best) y HLS (best) de un pin
 function extractVideo(pin) {
   const vList = pin.videos?.video_list
-  if (!vList) return null
+  if (!vList || typeof vList !== 'object') return null
 
-  // Lista de keys MP4 conocidas (agregamos más por si Pinterest cambia)
-  const MP4_KEYS = ['V_EXP4', 'V_720P', 'V_540P', 'V_480P', 'V_360P', 'V_270P', 'V_240P']
-  // Lista de keys HLS conocidas
-  const HLS_KEYS = ['V_HLSV4', 'V_HLSV3_MOBILE', 'V_HLSV3', 'V_HLS']
+  const mp4s = []
+  const hlss = []
+  const seen = new Set()
 
-  // 1️⃣ Buscar MP4 (preferido)
-  for (const key of MP4_KEYS) {
-    const url = vList[key]?.url
-    if (url && !url.includes('.m3u8')) {
-      const quality = key.replace('V_', '').toLowerCase()
-      return { url, type: 'mp4', quality, key }
-    }
+  for (const [key, val] of Object.entries(vList)) {
+    const url = val?.url
+    if (!url || typeof url !== 'string' || seen.has(url)) continue
+    seen.add(url)
+
+    const type = classifyUrl(url)
+    const quality = extractQuality(key, url)
+    const score = parseInt(quality) || 0
+
+    const candidate = { url, key, quality, score }
+    if (type === 'hls') hlss.push(candidate)
+    else mp4s.push(candidate)
   }
 
-  // 2️⃣ Fallback: HLS (último recurso) — se devuelve con video_type: 'hls'
-  for (const key of HLS_KEYS) {
-    const url = vList[key]?.url
-    if (url) {
-      return { url, type: 'hls', quality: key === 'V_HLSV4' ? '720p' : 'mobile', key }
-    }
-  }
+  // Ordenar de mayor a menor calidad
+  mp4s.sort((a, b) => b.score - a.score)
+  hlss.sort((a, b) => b.score - a.score)
 
-  return null
+  const bestMp4 = mp4s[0] || null
+  const bestHls = hlss[0] || null
+
+  if (!bestMp4 && !bestHls) return null
+  return { mp4: bestMp4, hls: bestHls, allMp4: mp4s, allHls: hlss }
 }
 
 async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {}) {
@@ -101,7 +130,6 @@ async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {})
 
   const results = data?.resource_response?.data?.results || []
 
-  // 📊 Stats para debug
   const stats = {
     raw_results: results.length,
     with_video_list: 0,
@@ -117,26 +145,47 @@ async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {})
     if (!vList) { stats.no_video++; continue }
 
     stats.with_video_list++
-    // Guardar qué keys trae (para debug)
     for (const k of Object.keys(vList)) stats.keys_seen.add(k)
 
     const extracted = extractVideo(p)
     if (!extracted) { stats.no_video++; continue }
 
-    if (extracted.type === 'mp4') stats.with_mp4++
+    if (extracted.mp4) stats.with_mp4++
     else stats.with_hls_only++
 
-    // Si onlyMp4=true, saltamos los HLS
-    if (onlyMp4 && extracted.type !== 'mp4') continue
+    // Si onlyMp4 → saltamos pines sin MP4
+    if (onlyMp4 && !extracted.mp4) continue
+
+    const bestMp4 = extracted.mp4
+    const bestHls = extracted.hls
 
     videos.push({
       id: p.id,
       title: p.grid_title || p.title || null,
       description: p.description || null,
-      video: extracted.url,
-      video_type: extracted.type, // 'mp4' | 'hls'
-      quality: extracted.quality,
-      source_key: extracted.key,   // útil para debug
+
+      // 🎯 Video principal (MP4 si hay, si no HLS)
+      video: bestMp4?.url || bestHls?.url || null,
+      video_type: bestMp4 ? 'mp4' : 'hls',
+      quality: bestMp4?.quality || bestHls?.quality || null,
+
+      // 🔥 MP4 explícito
+      video_mp4: bestMp4?.url || null,
+      quality_mp4: bestMp4?.quality || null,
+      source_key_mp4: bestMp4?.key || null,
+
+      // 🔥 HLS explícito (por si el cliente lo necesita)
+      video_hls: bestHls?.url || null,
+      quality_hls: bestHls?.quality || null,
+      source_key_hls: bestHls?.key || null,
+
+      // 📊 Todas las variantes MP4 disponibles
+      mp4_variants: extracted.allMp4.map(v => ({
+        quality: v.quality,
+        url: v.url,
+        key: v.key,
+      })),
+
       thumbnail: p.images?.orig?.url || null,
       duration: p.videos?.duration || null,
       link: 'https://www.pinterest.com/pin/' + p.id,
