@@ -4,7 +4,6 @@ const fs = require('fs')
 const cors = require('cors')
 const path = require('path')
 const os = require('os')
-const si = require('systeminformation')
 const axios = require('axios')
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -24,7 +23,6 @@ app.use("/files", express.static(uploadDir))
 // EXPRESS SETTINGS
 // ** ** *** *** ** ** *** *** ***
 
-// https://fgsi.dpdns.org/api/proxy-fetch/:url....
 app.enable("trust proxy")
 app.set("json spaces", 2)
 app.use(express.json())
@@ -46,7 +44,6 @@ const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
 // ** ** *** *** ** ** *** *** ***
 const dbPath = path.join(__dirname, './src/database.json')
 
-// Plantilla inicial
 const initialDB = {
   total_requests: 0,
   users: {},
@@ -82,41 +79,6 @@ const userRequests = db.users || {}
 const endpointStats = db.endpoints || {}
 
 // ** ** *** *** ** ** *** *** ***
-// CACHE SISTEMA (5 segundos)
-// ** ** *** *** ** ** *** *** ***
-let systemCache = null
-let cacheTTL = 5000 // 5 segundos
-let lastCacheTime = 0
-
-async function getSystemInfo() {
-  const now = Date.now()
-  
-  // Si el cache es válido, devolverlo
-  if (systemCache && (now - lastCacheTime) < cacheTTL) {
-    return systemCache
-  }
-
-  // Cargar datos del sistema
-  const [mem, cpu, cpuSpeed, cpuTemp, disk, osInfo, net, processes] = await Promise.all([
-    si.mem(),
-    si.cpu(),
-    si.cpuCurrentSpeed(),
-    si.cpuTemperature(),
-    si.fsSize(),
-    si.osInfo(),
-    si.networkInterfaces(),
-    si.processes()
-  ])
-
-  systemCache = {
-    mem, cpu, cpuSpeed, cpuTemp, disk, osInfo, net, processes
-  }
-  lastCacheTime = now
-
-  return systemCache
-}
-
-// ** ** *** *** ** ** *** *** ***
 // FORMATEAR UPTIME
 // ** ** *** *** ** ** *** *** ***
 function formatUptime(seconds) {
@@ -130,7 +92,71 @@ function formatUptime(seconds) {
 }
 
 // ** ** *** *** ** ** *** *** ***
-// CONSOLA BONITA INICIO (solo chalk)
+// CACHE GEO + HELPERS
+// ** ** *** *** ** ** *** *** ***
+const geoCache = new Map()
+
+async function getCountry(ip) {
+  if (!ip || ip === 'unknown') return 'XX'
+  if (geoCache.has(ip)) return geoCache.get(ip)
+  try {
+    const { data } = await axios.get(`https://ipapi.co/${ip}/json/`, { timeout: 3000 })
+    const code = data.country_code || 'XX'
+    geoCache.set(ip, code)
+    return code
+  } catch {
+    geoCache.set(ip, 'XX')
+    return 'XX'
+  }
+}
+
+function formatDate(iso) {
+  if (!iso) return 'N/A'
+  const d = new Date(iso)
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+// ** ** *** *** ** ** *** *** ***
+// INFO DEL SISTEMA (solo módulo os)
+// ** ** *** *** ** ** *** *** ***
+function getSystemInfo() {
+  const cpus = os.cpus() || []
+  const totalMem = os.totalmem()
+  const freeMem = os.freemem()
+  const nets = os.networkInterfaces()
+
+  const networkList = Object.entries(nets).flatMap(([iface, addrs]) =>
+    (addrs || [])
+      .filter(a => a.family === 'IPv4' || a.family === 4)
+      .map(a => ({
+        iface,
+        ip4: a.address,
+        mac: a.mac,
+        internal: a.internal
+      }))
+  )
+
+  return {
+    hostname: os.hostname(),
+    platform: os.platform(),
+    arch: os.arch(),
+    type: os.type(),
+    release: os.release(),
+    uptime_os_seconds: os.uptime(),
+    cpu_model: cpus[0]?.model || 'Unknown',
+    cores: cpus.length,
+    cpu_speed_mhz: cpus[0]?.speed || 'N/A',
+    ram_total_gb: (totalMem / 1e9).toFixed(2),
+    ram_used_gb: ((totalMem - freeMem) / 1e9).toFixed(2),
+    ram_free_gb: (freeMem / 1e9).toFixed(2),
+    load_avg: os.loadavg().map(n => n.toFixed(2)),
+    network_interfaces: networkList
+  }
+}
+
+// ** ** *** *** ** ** *** *** ***
+// CONSOLA BONITA INICIO
 // ** ** *** *** ** ** *** *** ***
 console.log(chalk.magentaBright('\n❀ Iniciando API...\n'))
 console.log(chalk.cyanBright('=============================='))
@@ -219,14 +245,26 @@ app.use((req, res, next) => {
     const status = res.statusCode
     const method = req.method
     const path = req.originalUrl
+    const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
 
     if (!endpointStats[path]) {
-      endpointStats[path] = { count: 0, errors: 0, ms: 0, status: null }
+      endpointStats[path] = {
+        count: 0,
+        errors: 0,
+        ms: 0,
+        status: null,
+        method: null,
+        ip: null,
+        timestamp: null
+      }
     }
 
     endpointStats[path].count++
-    endpointStats[path].ms = ms // último tiempo
-    endpointStats[path].status = status // último status
+    endpointStats[path].ms = ms
+    endpointStats[path].status = status
+    endpointStats[path].method = method
+    endpointStats[path].ip = ip
+    endpointStats[path].timestamp = new Date().toISOString()
 
     if (status >= 400) endpointStats[path].errors++
 
@@ -283,7 +321,6 @@ fs.readdirSync(apiFolder).forEach(folder => {
         require(path.join(folderPath, file))(app)
         totalRoutes++
         totalEndpoints++
-        //console.log(chalk.bgYellow.black(` Loaded Route: ${file} `))
         console.log(
           chalk.bgBlue.white(`${chalk.bold.cyanBright('│')} `) + 
           chalk.yellowBright('Loaded Route') + 
@@ -314,7 +351,7 @@ console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
 
 // ** ** *** *** ** ** *** *** ***
-// STATUS ENDPOINT (OPTIMIZADO)
+// STATUS ENDPOINT (solo módulo os)
 // ** ** *** *** ** ** *** *** ***
 app.get('/status-page', async (req, res) => {
   const start = Date.now()
@@ -326,8 +363,7 @@ app.get('/status-page', async (req, res) => {
   let geo = {}
   try { geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data } catch { geo = { error: true } }
 
-  // Usar datos cacheados (se actualizan cada 5 segundos)
-  const { mem, cpu, cpuSpeed, cpuTemp, disk, osInfo, net, processes } = await getSystemInfo()
+  const sys = getSystemInfo()
 
   res.json({
     creator: settings.apiSettings.creator,
@@ -352,31 +388,52 @@ app.get('/status-page', async (req, res) => {
       }
     },
     system: {
-      hostname: os.hostname(),
-      platform: os.platform(),
-      arch: os.arch(),
-      os_distro: osInfo.distro,
-      release: osInfo.release,
-      uptime_os_seconds: os.uptime(),
-      cpu_model: cpu.brand,
-      cores: cpu.cores,
-      cpu_speed_ghz: cpuSpeed.avg,
-      cpu_temperature_celsius: cpuTemp.main || 'N/A',
-      ram_total_gb: (mem.total / 1e9).toFixed(2),
-      ram_used_gb: ((mem.total - mem.available) / 1e9).toFixed(2),
-      ram_free_gb: (mem.available / 1e9).toFixed(2),
-      disk_total_gb: (disk[0]?.size / 1e9).toFixed(2),
-      disk_used_gb: (disk[0]?.used / 1e9).toFixed(2),
-      disk_free_gb: (disk[0]?.available / 1e9).toFixed(2),
-      cpu_load_percent: cpuSpeed.avg ? cpuSpeed.avg * 10 : 'Unknown',
-      running_processes: processes.all,
-      network_interfaces: net.map(n => ({
-        iface: n.iface,
-        ip4: n.ip4,
-        mac: n.mac,
-        speed: n.speed
-      }))
+      hostname: sys.hostname,
+      platform: sys.platform,
+      arch: sys.arch,
+      os_type: sys.type,
+      release: sys.release,
+      uptime_os_seconds: sys.uptime_os_seconds,
+      cpu_model: sys.cpu_model,
+      cores: sys.cores,
+      cpu_speed_mhz: sys.cpu_speed_mhz,
+      ram_total_gb: sys.ram_total_gb,
+      ram_used_gb: sys.ram_used_gb,
+      ram_free_gb: sys.ram_free_gb,
+      load_avg: sys.load_avg,
+      network_interfaces: sys.network_interfaces
     }
+  })
+})
+
+// ** ** *** *** ** ** *** *** ***
+// TOP ENDPOINTS
+// ** ** *** *** ** ** *** *** ***
+app.get('/top-endpoints', async (req, res) => {
+  const start = Date.now()
+  const limit = Math.min(parseInt(req.query.limit) || 10, 50)
+
+  const entries = Object.entries(endpointStats)
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, limit)
+
+  const top = await Promise.all(entries.map(async ([path, s]) => ({
+    date: formatDate(s.timestamp),
+    endpoint: path,
+    method: s.method || 'N/A',
+    status: s.status,
+    response_time: `${s.ms} ms`,
+    country: await getCountry(s.ip),
+    requests: s.count,
+    errors: s.errors
+  })))
+
+  res.json({
+    status: 200,
+    total_endpoints: Object.keys(endpointStats).length,
+    showing: top.length,
+    latency: `${Date.now() - start}ms`,
+    top_endpoints: top
   })
 })
 
