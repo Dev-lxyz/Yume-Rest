@@ -1,4 +1,4 @@
-const database = require('./db.js')
+const database = require('../database/db.js')
 
 /**
  * Handler de salud para endpoints
