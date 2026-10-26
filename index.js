@@ -429,6 +429,30 @@ app.get('/top-endpoints', async (req, res) => {
 })
 
 // ** ** *** *** ** ** *** *** ***
+// TOP USERS (detallado)
+// ** ** *** *** ** ** *** *** ***
+app.get('/top-users', async (req, res) => {
+  const start = Date.now()
+  const limit = Math.min(parseInt(req.query.limit) || 10, 50)
+  const orderBy = req.query.order === 'usos' ? 'usos' : 'total'
+
+  const summary = auth.getUsersSummary()
+  const topUsers = auth.getTopUsersDetailed(limit, orderBy)
+
+  res.json({
+    status: 200,
+    total_users: summary.total,
+    enabled: summary.enabled,
+    disabled: summary.disabled,
+    total_requests: summary.total_requests,
+    showing: topUsers.length,
+    ordered_by: orderBy === 'usos' ? 'usos_hoy' : 'requests_total',
+    latency: `${Date.now() - start}ms`,
+    top_users: topUsers
+  })
+})
+
+// ** ** *** *** ** ** *** *** ***
 // PAGINAS
 // ** ** *** *** ** ** *** *** ***
 app.get('/public/favicon.ico', (req, res) => res.status(204))
@@ -436,7 +460,7 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash/docs.html')) })
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
+app.get('/auth/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
 

@@ -245,7 +245,7 @@ function removeAllowedIp(username, ip) {
 function isIpAllowed(user, ip) {
   if (!user) return false
   const list = Array.isArray(user.allowedIps) ? user.allowedIps : []
-  if (list.length === 0) return true // sin restricción
+  if (list.length === 0) return true
   return list.includes(normalizeIp(ip))
 }
 
@@ -254,6 +254,7 @@ function isIpAllowed(user, ip) {
 // ** ** *** *** ** ** *** *** ***
 const PUBLIC_ROUTES = [
   '/', '/docs', '/status', '/status-page', '/top-endpoints',
+  '/top-users',
   '/auth/login', '/auth/register', '/auth/logout',
   '/api/auth/register', '/api/auth/login',
   '/profile', '/public/favicon.ico', '/files', '/src'
@@ -296,7 +297,6 @@ function validateApiKey(req, res, next) {
 
   const userIp = getClientIp(req)
 
-  // 🔒 IP whitelist check
   if (!isIpAllowed(user, userIp)) {
     return res.status(403).json({
       status: 403,
@@ -386,7 +386,7 @@ async function createUser({ username, password, email = null, rateLimit = '1000/
     },
     stats: { limit: rateLimit, usos: 0, total: 0, solicitudes: '0/0', lastIp: null, lastActive: null },
     loginHistory: [],
-    allowedIps: [] // 🆕
+    allowedIps: []
   }
 
   users.push(user)
@@ -493,6 +493,40 @@ function getTopUsers(limit = 5) {
     }))
 }
 
+/**
+ * Versión extendida de getTopUsers con más info por usuario
+ * Ideal para /top-users
+ */
+function getTopUsersDetailed(limit = 10, orderBy = 'total') {
+  const users = loadUsers()
+  const field = orderBy === 'usos' ? 'usos' : 'total'
+
+  return users
+    .filter(u => u.stats && (u.stats.total || 0) > 0)
+    .sort((a, b) => (b.stats[field] || 0) - (a.stats[field] || 0))
+    .slice(0, limit)
+    .map((u, i) => ({
+      rank: i + 1,
+      username: u.username,
+      email: u.email || null,
+      avatar: u.avatar || null,
+      enabled: u.enabled !== false,
+      rateLimit: u.rateLimit || '1000/day',
+      requests: u.stats.total || 0,
+      usos: u.stats.usos || 0,
+      limit: u.stats.limit || u.rateLimit || 'unlimited',
+      solicitudes: u.stats.solicitudes || '0/0',
+      lastIp: u.stats.lastIp || null,
+      lastActive: u.stats.lastActive || null,
+      createdAt: u.createdAt || null,
+      country: u.registerInfo?.country || 'Unknown',
+      country_code: u.registerInfo?.country_code || 'XX',
+      city: u.registerInfo?.city || 'Unknown',
+      isp: u.registerInfo?.isp || 'Unknown',
+      allowedIps: Array.isArray(u.allowedIps) ? u.allowedIps.length : 0
+    }))
+}
+
 function getUsersSummary() {
   const users = loadUsers()
   return {
@@ -547,6 +581,7 @@ module.exports = {
 
   // Stats
   getTopUsers,
+  getTopUsersDetailed,
   getUsersSummary,
 
   // Path

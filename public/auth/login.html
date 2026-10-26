@@ -203,7 +203,7 @@ function setLoading(loading) {
   const key = localStorage.getItem('yume_apikey')
   if (key) {
     const go = confirm('Ya tienes una sesión guardada. ¿Ir al perfil?')
-    if (go) window.location.href = '/profile'
+    if (go) window.location.href = '/auth/profile'
   }
 })()
 
@@ -238,7 +238,7 @@ form.addEventListener('submit', async (e) => {
     localStorage.setItem('yume_username', data.user.username)
 
     // Redirigir
-    window.location.href = '/profile'
+    window.location.href = '/auth/profile'
 
   } catch (err) {
     showAlert(err.message || 'Error al iniciar sesión')
