@@ -8,28 +8,27 @@ const axios = require('axios')
 const app = express()
 const PORT = process.env.PORT || 3000
 
+const database = require('./database/db.js')
+const { getEndpointHealth, getTopIpsSummary } = require('./src/handler.js')
+
 require('./clear.js')
 const uploadDir = path.join(process.cwd(), "files")
 
-// Crear carpeta files si no existe
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir)
 }
 
-// Servir archivos estáticos
 app.use("/files", express.static(uploadDir))
 
 // ** ** *** *** ** ** *** *** ***
 // EXPRESS SETTINGS
 // ** ** *** *** ** ** *** *** ***
-
 app.enable("trust proxy")
 app.set("json spaces", 2)
 app.use(express.json())
 app.use(express.urlencoded({ extended: false }))
 app.use(cors())
 
-// Archivos estáticos
 app.use('/', express.static(path.join(__dirname, 'public')))
 app.use('/src', express.static(path.join(__dirname, 'src')))
 
@@ -40,34 +39,12 @@ const settingsPath = path.join(__dirname, './src/settings.json')
 const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
 
 // ** ** *** *** ** ** *** *** ***
-// DATABASE JSON AUTOMÁTICO
+// DATABASE (delegado a src/db.js)
 // ** ** *** *** ** ** *** *** ***
-const dbPath = path.join(__dirname, './src/database.json')
-
-const initialDB = {
-  total_requests: 0,
-  users: {},
-  endpoints: {}
-}
-
-let db
-
-if (!fs.existsSync(dbPath)) {
-  fs.writeFileSync(dbPath, JSON.stringify(initialDB, null, 2))
-  db = initialDB
-  console.log(chalk.green('✅ database.json creado automáticamente'))
-} else {
-  try {
-    db = JSON.parse(fs.readFileSync(dbPath, 'utf-8'))
-  } catch (err) {
-    console.log(chalk.red('🍚 Error leyendo database.json, recreando...'))
-    fs.writeFileSync(dbPath, JSON.stringify(initialDB, null, 2))
-    db = initialDB
-  }
-}
+const db = database.load()
 
 function saveDB() {
-  fs.writeFileSync(dbPath, JSON.stringify(db, null, 2))
+  database.save()
 }
 
 // ** ** *** *** ** ** *** *** ***
@@ -163,7 +140,6 @@ console.log(chalk.cyanBright('=============================='))
 console.log(chalk.cyanBright('        YUME REST API         '))
 console.log(chalk.cyanBright('==============================\n'))
 
-
 console.log(chalk.hex('#FFB6C1')(`
              ⢀ ⡤⢤⣀⣤⣀⡀                    
        ⢀⣠⢾⠞⢩⣧⡨⠿⠿⢿⡝⠯⠛⠶⣄                 
@@ -203,11 +179,9 @@ console.log(chalk.hex('#FFB6C1')(`
      ⠈⢧                   ⢳⡀        ⢀⡏
 \n`))
 
-
 // ** ** *** *** ** ** *** *** ***
 // RATE LIMIT POR IP + GUARDADO
 // ** ** *** *** ** ** *** *** ***
-
 app.use((req, res, next) => {
   const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
   const currentDate = new Date().toISOString().split('T')[0]
@@ -227,10 +201,10 @@ app.use((req, res, next) => {
   }
 
   userRequests[ip].count++
-  requestCount++
-  db.total_requests = requestCount
-  db.users = userRequests
-  saveDB()
+
+  // 🔥 incrementa total + IP y guarda automáticamente
+  requestCount = database.increment(ip)
+
   next()
 })
 
@@ -322,9 +296,9 @@ fs.readdirSync(apiFolder).forEach(folder => {
         totalRoutes++
         totalEndpoints++
         console.log(
-          chalk.bgBlue.white(`${chalk.bold.cyanBright('│')} `) + 
-          chalk.yellowBright('Loaded Route') + 
-          chalk.white(' : ') + 
+          chalk.bgBlue.white(`${chalk.bold.cyanBright('│')} `) +
+          chalk.yellowBright('Loaded Route') +
+          chalk.white(' : ') +
           chalk.bold.green(file)
         )
       }
@@ -346,12 +320,14 @@ console.log(v, chalk.cyan('🍜 API STATUS'))
 console.log(v, `Routers     : ${totalRoutes}`)
 console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoints}`)
 console.log(v, `Users       : ${Object.keys(userRequests).length}`)
+console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
+console.log(v, `Requests    : ${database.requests}`)
 console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
 
 // ** ** *** *** ** ** *** *** ***
-// STATUS ENDPOINT (solo módulo os)
+// STATUS ENDPOINT
 // ** ** *** *** ** ** *** *** ***
 app.get('/status-page', async (req, res) => {
   const start = Date.now()
@@ -368,7 +344,9 @@ app.get('/status-page', async (req, res) => {
   res.json({
     creator: settings.apiSettings.creator,
     uptime: uptimeFormatted,
-    requests: requestCount,
+    requests: database.requests,
+    unique_ips: database.getUniqueIps(),
+    my_requests: database.getIpCount(ip),
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
     users: Object.keys(userRequests).length,
@@ -407,11 +385,19 @@ app.get('/status-page', async (req, res) => {
 })
 
 // ** ** *** *** ** ** *** *** ***
-// TOP ENDPOINTS
+// TOP ENDPOINTS + TOP IPS
 // ** ** *** *** ** ** *** *** ***
 app.get('/top-endpoints', async (req, res) => {
   const start = Date.now()
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
+  const ipsLimit = Math.min(parseInt(req.query.ips) || 5, 30)
+
+  const tolerance = req.query.tolerance !== undefined
+    ? Math.min(Math.max(parseFloat(req.query.tolerance) || 0, 0), 1)
+    : 0
+
+  const health = getEndpointHealth(endpointStats, { tolerance })
+  const ipSummary = getTopIpsSummary(ipsLimit)
 
   const entries = Object.entries(endpointStats)
     .sort((a, b) => b[1].count - a[1].count)
@@ -428,11 +414,19 @@ app.get('/top-endpoints', async (req, res) => {
     errors: s.errors
   })))
 
-  res.json({
-    status: 200,
+  res.status(health.status).json({
+    status: health.status,
+    healthy: health.healthy,
+    message: health.message,
     total_endpoints: Object.keys(endpointStats).length,
     showing: top.length,
+    total_requests: database.requests,
+    total_errors: health.total_errors,
+    endpoints_with_errors: health.endpoints_with_errors,
+    error_ratio: `${health.error_ratio}%`,
+    tolerance: `${(tolerance * 100).toFixed(0)}%`,
     latency: `${Date.now() - start}ms`,
+    ips: ipSummary,
     top_endpoints: top
   })
 })
@@ -445,11 +439,9 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash/docs.html')) })
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-
 app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/perfil.html')) })
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
-
 
 app.use((req, res) => { res.status(404).sendFile(process.cwd() + "/public/404.html") })
 app.use((err, req, res, next) => {
