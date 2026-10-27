@@ -123,7 +123,7 @@ module.exports = function (app) {
     return {
       videoId: v.videoId,
       title: text(v.title),
-      url: `https://www.youtube.com/watch?v=${v.videoId}`,
+      url: `https://youtu.be/${v.videoId}`,
       duration: formatDuration(text(v.lengthText)),
       views: text(v.viewCountText),
       published: text(v.publishedTimeText),
