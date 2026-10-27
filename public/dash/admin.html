@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Admin · Yume API</title>
+<link rel="icon" href="/public/favicon.ico" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"/>
+<style>
+  :root {
+    --bg: #05060e; --bg1: #0a0c18; --card: #15151f; --card2: #1e1e2b;
+    --border: #23232f; --text: #e4e4eb; --muted: #8b8b9e;
+    --acc: #8b5cf6; --acc-lt: #a78bfa; --acc2: #22d3ee;
+    --ok: #10b981; --ok-lt: #34d399;
+    --warn: #f59e0b; --warn-lt: #fbbf24;
+    --err: #f43f5e; --err-lt: #fb7185;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 20% 0%, #1a0f1a 0%, var(--bg) 55%);
+    min-height: 100vh; color: var(--text); padding: 24px 16px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+
+  /* Topbar */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 24px; gap: 12px; flex-wrap: wrap;
+  }
+  .topbar .brand {
+    font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em;
+    background: linear-gradient(135deg, var(--acc), var(--acc2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .topbar .brand i { -webkit-text-fill-color: var(--acc-lt); }
+  .topbar .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* Login */
+  .login-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 40px 32px; max-width: 420px;
+    margin: 80px auto; text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .login-card .ico {
+    width: 72px; height: 72px; border-radius: 18px; margin: 0 auto 20px;
+    background: linear-gradient(135deg, var(--acc), var(--acc2));
+    display: grid; place-items: center; font-size: 28px; color: #fff;
+    box-shadow: 0 0 50px rgba(139,92,246,.5);
+  }
+  .login-card h2 { margin-bottom: 8px; font-size: 1.4rem; }
+  .login-card p { color: var(--muted); margin-bottom: 24px; font-size: 0.9rem; }
+  .login-card input {
+    width: 100%; padding: 12px 14px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px;
+    color: var(--text); font-size: 0.95rem; outline: none;
+    margin-bottom: 12px; transition: .2s;
+  }
+  .login-card input:focus { border-color: var(--acc); box-shadow: 0 0 0 3px rgba(139,92,246,.15); }
+  .login-err {
+    padding: 10px; border-radius: 8px; font-size: 0.85rem;
+    background: rgba(244,63,94,.1); border: 1px solid rgba(244,63,94,.3);
+    color: var(--err-lt); margin-bottom: 12px; display: none;
+  }
+  .login-err.show { display: block; }
+
+  /* Buttons */
+  .btn {
+    padding: 10px 18px; border: none; border-radius: 10px;
+    font-size: 0.9rem; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+    transition: .2s; white-space: nowrap;
+    text-decoration: none; color: var(--text);
+    background: transparent; border: 1px solid var(--border);
+  }
+  .btn:hover:not(:disabled) { border-color: var(--acc); color: var(--acc-lt); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--acc), var(--acc2));
+    color: #0a0a10; border: none;
+  }
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(139,92,246,.35);
+    color: #0a0a10;
+  }
+  .btn-danger { color: var(--err-lt); border-color: rgba(244,63,94,.3); }
+  .btn-danger:hover:not(:disabled) { background: rgba(244,63,94,.1); color: var(--err-lt); border-color: var(--err); }
+  .btn-warn { color: var(--warn-lt); border-color: rgba(245,158,11,.3); }
+  .btn-warn:hover:not(:disabled) { background: rgba(245,158,11,.1); color: var(--warn-lt); border-color: var(--warn); }
+  .btn-ok { color: var(--ok-lt); border-color: rgba(16,185,129,.3); }
+  .btn-ok:hover:not(:disabled) { background: rgba(16,185,129,.1); color: var(--ok-lt); border-color: var(--ok); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { padding: 6px 12px; font-size: 0.8rem; }
+
+  /* Tabs */
+  .tabs {
+    display: flex; gap: 6px; margin-bottom: 20px;
+    border-bottom: 1px solid var(--border); padding-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .tab {
+    padding: 9px 16px; border-radius: 10px; cursor: pointer;
+    background: transparent; border: 1px solid var(--border);
+    color: var(--muted); font-size: 0.85rem; font-weight: 600;
+    transition: .2s; display: inline-flex; align-items: center; gap: 7px;
+  }
+  .tab:hover { color: var(--text); border-color: rgba(139,92,246,.3); }
+  .tab.active {
+    background: linear-gradient(135deg, var(--acc), var(--acc2));
+    color: #0a0a10; border-color: transparent;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 24px; margin-bottom: 20px;
+  }
+  .card-title {
+    font-size: 1rem; font-weight: 700; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title i { color: var(--acc-lt); }
+
+  /* Stats */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .stat {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+  }
+  .stat .lbl {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--muted); margin-bottom: 6px;
+  }
+  .stat .val {
+    font-size: 1.5rem; font-weight: 800; color: var(--acc-lt);
+  }
+  .stat .val.ok { color: var(--ok-lt); }
+  .stat .val.warn { color: var(--warn-lt); }
+  .stat .val.err { color: var(--err-lt); }
+
+  /* Table */
+  .table-wrap {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th {
+    text-align: left; padding: 12px 14px;
+    font-size: 0.7rem; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--muted);
+    background: rgba(139,92,246,.05); border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(139,92,246,.04); }
+  td.mono { font-family: 'Courier New', monospace; font-size: 0.8rem; color: var(--acc-lt); }
+  td.ok { color: var(--ok-lt); font-weight: 600; }
+  td.err { color: var(--err-lt); font-weight: 600; }
+  td.warn { color: var(--warn-lt); font-weight: 600; }
+
+  /* Toggle */
+  .toggle-sw { position: relative; display: inline-block; width: 42px; height: 24px; }
+  .toggle-sw input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: #333344; border-radius: 24px; transition: .25s;
+  }
+  .toggle-slider::before {
+    content: ''; position: absolute; width: 18px; height: 18px;
+    left: 3px; top: 3px; background: #fff; border-radius: 50%;
+    transition: .25s cubic-bezier(.34,1.56,.64,1);
+  }
+  .toggle-sw input:checked + .toggle-slider {
+    background: linear-gradient(135deg, var(--ok), var(--ok-lt));
+    box-shadow: 0 0 12px rgba(16,185,129,.4);
+  }
+  .toggle-sw input:checked + .toggle-slider::before { transform: translateX(18px); }
+  .toggle-sw.disabled { opacity: 0.4; pointer-events: none; }
+
+  /* Form */
+  .field {
+    display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px;
+  }
+  .field label {
+    font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--muted);
+  }
+  .field input, .field select, .field textarea {
+    padding: 10px 14px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; color: var(--text); font-size: 0.9rem;
+    outline: none; transition: .2s; font-family: inherit;
+    width: 100%;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    border-color: var(--acc); box-shadow: 0 0 0 3px rgba(139,92,246,.15);
+  }
+  .field textarea { resize: vertical; min-height: 80px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
+
+  /* Alert */
+  .alert {
+    padding: 12px 16px; border-radius: 10px; font-size: 0.85rem;
+    margin-bottom: 16px; display: none;
+  }
+  .alert.show { display: block; }
+  .alert-error { background: rgba(244,63,94,.1); border: 1px solid rgba(244,63,94,.3); color: var(--err-lt); }
+  .alert-success { background: rgba(16,185,129,.1); border: 1px solid rgba(16,185,129,.3); color: var(--ok-lt); }
+  .alert-warn { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); color: var(--warn-lt); }
+
+  /* Search */
+  .search-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; background: var(--card2);
+    border: 1px solid var(--border); border-radius: 10px;
+    margin-bottom: 14px;
+  }
+  .search-bar i { color: var(--muted); }
+  .search-bar input {
+    flex: 1; background: none; border: none; outline: none;
+    color: var(--text); font-size: 0.9rem;
+  }
+
+  /* Section */
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* Loading */
+  .spinner {
+    display: inline-block; width: 12px; height: 12px;
+    border: 2px solid currentColor; border-top-color: transparent;
+    border-radius: 50%; animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Empty */
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
+  .empty i { font-size: 32px; opacity: .4; display: block; margin-bottom: 12px; }
+
+  /* Badge */
+  .badge {
+    display: inline-block; padding: 3px 8px; border-radius: 6px;
+    font-size: 0.7rem; font-weight: 700;
+  }
+  .badge-ok { background: rgba(16,185,129,.15); color: var(--ok-lt); }
+  .badge-err { background: rgba(244,63,94,.15); color: var(--err-lt); }
+  .badge-warn { background: rgba(245,158,11,.15); color: var(--warn-lt); }
+  .badge-method { background: rgba(34,211,238,.15); color: var(--acc2); font-family: monospace; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; z-index: 9999;
+    padding: 14px 20px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; font-size: 0.9rem; font-weight: 600;
+    box-shadow: 0 20px 60px rgba(0,0,0,.6);
+    transform: translateY(200%); opacity: 0; transition: .3s;
+    max-width: 340px;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.success { border-left: 4px solid var(--ok); }
+  .toast.error { border-left: 4px solid var(--err); }
+  .toast.warn { border-left: 4px solid var(--warn); }
+
+  /* Maintenance banner */
+  .maintenance-banner {
+    background: linear-gradient(135deg, rgba(245,158,11,.15), rgba(251,191,36,.05));
+    border: 1px solid rgba(245,158,11,.4);
+    border-radius: 12px; padding: 16px 20px; margin-bottom: 20px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .maintenance-banner i { color: var(--warn-lt); font-size: 20px; }
+  .maintenance-banner strong { color: var(--warn-lt); }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 9000;
+    background: rgba(0,0,0,.8); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px; max-width: 480px; width: 100%;
+    box-shadow: 0 20px 80px rgba(0,0,0,.8);
+  }
+  .modal h3 { margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView">
+  <div class="login-card">
+    <div class="ico"><i class="fas fa-shield-halved"></i></div>
+    <h2>Panel Admin</h2>
+    <p>Ingresa la contraseña de administrador</p>
+    <div id="loginErr" class="login-err"></div>
+    <input type="password" id="adminPw" placeholder="Password admin…" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"/>
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="doLogin()">
+      <i class="fas fa-unlock"></i> Ingresar
+    </button>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashView" class="wrap" style="display:none">
+  <div class="topbar">
+    <div class="brand"><i class="fas fa-shield-halved"></i> Admin Panel</div>
+    <div class="actions">
+      <a href="/" class="btn btn-sm"><i class="fas fa-house"></i> Home</a>
+      <a href="/docs" class="btn btn-sm"><i class="fas fa-book"></i> Docs</a>
+      <button class="btn btn-sm btn-danger" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Salir</button>
+    </div>
+  </div>
+
+  <div id="maintenanceBanner"></div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="overview" onclick="switchTab('overview')"><i class="fas fa-chart-bar"></i> Overview</div>
+    <div class="tab" data-tab="users" onclick="switchTab('users')"><i class="fas fa-users"></i> Usuarios</div>
+    <div class="tab" data-tab="endpoints" onclick="switchTab('endpoints')"><i class="fas fa-code"></i> Endpoints</div>
+    <div class="tab" data-tab="maintenance" onclick="switchTab('maintenance')"><i class="fas fa-tools"></i> Mantenimiento</div>
+  </div>
+
+  <!-- OVERVIEW -->
+  <div class="section active" id="tab-overview">
+    <div class="card">
+      <div class="card-title"><i class="fas fa-info-circle"></i> Estado del sistema</div>
+      <div class="stats-grid" id="overviewStats">
+        <div class="empty">Cargando…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- USERS -->
+  <div class="section" id="tab-users">
+    <div class="card">
+      <div class="card-title"><i class="fas fa-users"></i> Usuarios registrados</div>
+      <div class="search-bar">
+        <i class="fas fa-magnifying-glass"></i>
+        <input type="text" id="userSearch" placeholder="Buscar por username o email…" oninput="renderUsers()"/>
+        <button class="btn btn-sm" onclick="loadUsers()"><i class="fas fa-rotate"></i></button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Usuario</th>
+              <th>Email</th>
+              <th>País</th>
+              <th>Requests</th>
+              <th>Rate</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody">
+            <tr><td colspan="7"><div class="empty"><i class="fas fa-spinner spinner"></i></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ENDPOINTS -->
+  <div class="section" id="tab-endpoints">
+    <div class="card">
+      <div class="card-title"><i class="fas fa-code"></i> Endpoints (<span id="endpointCount">0</span>)</div>
+      <div class="search-bar">
+        <i class="fas fa-magnifying-glass"></i>
+        <input type="text" id="epSearch" placeholder="Buscar por path, nombre o categoría…" oninput="renderEndpoints()"/>
+        <button class="btn btn-sm" onclick="loadEndpoints()"><i class="fas fa-rotate"></i></button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Método</th>
+              <th>Path</th>
+              <th>Nombre</th>
+              <th>Categoría</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="endpointsBody">
+            <tr><td colspan="6"><div class="empty"><i class="fas fa-spinner spinner"></i></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAINTENANCE -->
+  <div class="section" id="tab-maintenance">
+    <div class="card">
+      <div class="card-title"><i class="fas fa-tools"></i> Modo mantenimiento</div>
+      <div class="alert" id="mtAlert"></div>
+      <div class="field">
+        <label>Mensaje personalizado</label>
+        <textarea id="mtMessage" placeholder="Servicio en mantenimiento…"></textarea>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-warn" onclick="setMaintenance(true)"><i class="fas fa-play"></i> Activar mantenimiento</button>
+        <button class="btn btn-ok" onclick="setMaintenance(false)"><i class="fas fa-stop"></i> Desactivar</button>
+      </div>
+      <div id="mtStatus" style="margin-top:20px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal cambio password -->
+<div class="modal-overlay" id="modalPassword">
+  <div class="modal">
+    <h3><i class="fas fa-key" style="color:var(--warn-lt)"></i> Cambiar contraseña</h3>
+    <div class="field">
+      <label>Nueva contraseña para <span id="pwUsername" style="color:var(--acc-lt)"></span></label>
+      <input type="password" id="newPassword" placeholder="Mínimo 6 caracteres"/>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modalPassword')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmPassword()"><i class="fas fa-check"></i> Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal cambio rate limit -->
+<div class="modal-overlay" id="modalRate">
+  <div class="modal">
+    <h3><i class="fas fa-gauge-high" style="color:var(--acc2)"></i> Cambiar rate limit</h3>
+    <div class="field">
+      <label>Rate limit para <span id="rateUsername" style="color:var(--acc-lt)"></span></label>
+      <input type="text" id="newRateLimit" placeholder="Ej: 1000/day, 100/hour, unlimited"/>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modalRate')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmRateLimit()"><i class="fas fa-check"></i> Guardar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let ADMIN_TOKEN = '';
+let STATE = { users: [], endpoints: [], info: null };
+
+// =================
+// AUTH
+// =================
+function getToken() {
+  return ADMIN_TOKEN || localStorage.getItem('yume_admin_token') || '';
+}
+
+async function doLogin() {
+  const pw = document.getElementById('adminPw').value.trim();
+  if (!pw) return;
+
+  const errEl = document.getElementById('loginErr');
+  errEl.classList.remove('show');
+
+  try {
+    const r = await fetch('/admin/info?admin=' + encodeURIComponent(pw));
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Credenciales inválidas');
+
+    ADMIN_TOKEN = pw;
+    localStorage.setItem('yume_admin_token', pw);
+    document.getElementById('loginView').style.display = 'none';
+    document.getElementById('dashView').style.display = '';
+    await refreshAll();
+    toast('Bienvenido, admin', 'success');
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.add('show');
+  }
+}
+
+function logout() {
+  if (!confirm('¿Cerrar sesión de admin?')) return;
+  ADMIN_TOKEN = '';
+  localStorage.removeItem('yume_admin_token');
+  location.reload();
+}
+
+// Auto-login
+window.addEventListener('DOMContentLoaded', async () => {
+  const saved = localStorage.getItem('yume_admin_token');
+  if (saved) {
+    ADMIN_TOKEN = saved;
+    try {
+      const r = await fetch('/admin/info?admin=' + encodeURIComponent(saved));
+      const d = await r.json();
+      if (r.ok && d.ok) {
+        document.getElementById('loginView').style.display = 'none';
+        document.getElementById('dashView').style.display = '';
+        await refreshAll();
+        return;
+      }
+    } catch {}
+    localStorage.removeItem('yume_admin_token');
+    ADMIN_TOKEN = '';
+  }
+});
+
+// =================
+// API
+// =================
+async function api(url, opts = {}) {
+  const sep = url.includes('?') ? '&' : '?';
+  const finalUrl = url + sep + 'admin=' + encodeURIComponent(getToken());
+  const res = await fetch(finalUrl, opts);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 403) {
+    if (data.error !== 'Endpoint disabled' && data.error !== 'Invalid admin token') {
+      // token inválido
+      if (data.error === 'Invalid admin token') {
+        localStorage.removeItem('yume_admin_token');
+        location.reload();
+        return { ok: false, data };
+      }
+    }
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+// =================
+// REFRESH ALL
+// =================
+async function refreshAll() {
+  await Promise.all([loadInfo(), loadUsers(), loadEndpoints(), loadMaintenance()]);
+}
+
+// =================
+// INFO / OVERVIEW
+// =================
+async function loadInfo() {
+  const { ok, data } = await api('/admin/info');
+  if (!ok) return;
+  STATE.info = data;
+  renderOverview();
+  renderMaintenanceBanner(data.maintenance);
+}
+
+function renderOverview() {
+  const el = document.getElementById('overviewStats');
+  const i = STATE.info;
+  if (!i) { el.innerHTML = '<div class="empty">Sin datos</div>'; return; }
+
+  const mt = i.maintenance;
+  const mtBadge = mt.enabled
+    ? `<span class="badge badge-warn">● ACTIVO</span>`
+    : `<span class="badge badge-ok">● Apagado</span>`;
+
+  el.innerHTML = `
+    <div class="stat"><div class="lbl">Usuarios totales</div><div class="val">${i.users.total}</div></div>
+    <div class="stat"><div class="lbl">Usuarios activos</div><div class="val ok">${i.users.enabled}</div></div>
+    <div class="stat"><div class="lbl">Usuarios bloqueados</div><div class="val err">${i.users.disabled}</div></div>
+    <div class="stat"><div class="lbl">Requests usuarios</div><div class="val">${i.users.total_requests.toLocaleString()}</div></div>
+    <div class="stat"><div class="lbl">Endpoints totales</div><div class="val">${i.endpoints.total}</div></div>
+    <div class="stat"><div class="lbl">Categorías</div><div class="val">${i.endpoints.categories}</div></div>
+    <div class="stat"><div class="lbl">Endpoints bloqueados</div><div class="val ${i.blocked_endpoints > 0 ? 'warn' : 'ok'}">${i.blocked_endpoints}</div></div>
+    <div class="stat"><div class="lbl">Mantenimiento</div><div class="val">${mtBadge}</div></div>
+    <div class="stat"><div class="lbl">Hostname</div><div class="val" style="font-size:.9rem;color:var(--text);font-family:monospace">${i.system.hostname}</div></div>
+    <div class="stat"><div class="lbl">OS</div><div class="val" style="font-size:.9rem;color:var(--text)">${i.system.type} ${i.system.release}</div></div>
+    <div class="stat"><div class="lbl">CPU</div><div class="val" style="font-size:.8rem;color:var(--text)">${i.system.cores} cores</div></div>
+    <div class="stat"><div class="lbl">RAM usada</div><div class="val" style="font-size:1.1rem;color:var(--text)">${i.system.ram_used_gb} / ${i.system.ram_total_gb} GB</div></div>
+  `;
+}
+
+function renderMaintenanceBanner(mt) {
+  const el = document.getElementById('maintenanceBanner');
+  if (!mt || !mt.enabled) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="maintenance-banner">
+      <i class="fas fa-exclamation-triangle"></i>
+      <div>
+        <strong>Modo mantenimiento ACTIVO</strong>
+        <div style="font-size:.85rem;color:var(--muted);margin-top:4px">${escapeHtml(mt.message)}</div>
+        <div style="font-size:.75rem;color:var(--muted);margin-top:4px">Desde: ${mt.since || '—'}</div>
+      </div>
+    </div>
+  `;
+}
+
+// =================
+// USERS
+// =================
+async function loadUsers() {
+  const { ok, data } = await api('/admin/users');
+  if (!ok) return;
+  STATE.users = data.users || [];
+  renderUsers();
+}
+
+function renderUsers() {
+  const q = (document.getElementById('userSearch').value || '').toLowerCase();
+  const filtered = STATE.users.filter(u =>
+    !q || u.username?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q)
+  );
+
+  const tbody = document.getElementById('usersBody');
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty"><i class="fas fa-user-slash"></i>Sin usuarios</div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(u => `
+    <tr>
+      <td><strong>${escapeHtml(u.username)}</strong></td>
+      <td>${escapeHtml(u.email || '—')}</td>
+      <td>${escapeHtml(u.registerInfo?.country || '—')}</td>
+      <td class="${u.stats?.total > 0 ? 'ok' : ''}">${(u.stats?.total || 0).toLocaleString()}</td>
+      <td class="warn">${escapeHtml(String(u.rateLimit || '—'))}</td>
+      <td>${u.enabled
+        ? '<span class="badge badge-ok">● Activo</span>'
+        : '<span class="badge badge-err">● Bloqueado</span>'}</td>
+      <td>
+        <button class="btn btn-sm" onclick="toggleUser('${escapeAttr(u.username)}', ${!u.enabled})" title="${u.enabled ? 'Bloquear' : 'Activar'}">
+          <i class="fas ${u.enabled ? 'fa-ban' : 'fa-check'}"></i>
+        </button>
+        <button class="btn btn-sm" onclick="openPasswordModal('${escapeAttr(u.username)}')" title="Cambiar contraseña">
+          <i class="fas fa-key"></i>
+        </button>
+        <button class="btn btn-sm" onclick="openRateModal('${escapeAttr(u.username)}', '${escapeAttr(String(u.rateLimit || ''))}')" title="Cambiar rate limit">
+          <i class="fas fa-gauge-high"></i>
+        </button>
+        <button class="btn btn-sm btn-danger" onclick="deleteUser('${escapeAttr(u.username)}')" title="Borrar cuenta">
+          <i class="fas fa-trash"></i>
+        </button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function toggleUser(username, enabled) {
+  const { ok, data } = await api(`/admin/users/${encodeURIComponent(username)}/toggle`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled })
+  });
+  if (ok) {
+    toast(`${enabled ? '✓ Activado' : '✗ Bloqueado'}: ${username}`, enabled ? 'success' : 'warn');
+    loadUsers();
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+async function deleteUser(username) {
+  if (!confirm(`¿Borrar PERMANENTEMENTE la cuenta "${username}"?`)) return;
+  if (!confirm('Confirmación final. Esta acción no se puede deshacer.')) return;
+  const { ok, data } = await api(`/admin/users/${encodeURIComponent(username)}`, { method: 'DELETE' });
+  if (ok) {
+    toast(`🗑 Cuenta ${username} eliminada`, 'success');
+    loadUsers();
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+// Password modal
+let passwordTarget = '';
+function openPasswordModal(username) {
+  passwordTarget = username;
+  document.getElementById('pwUsername').textContent = username;
+  document.getElementById('newPassword').value = '';
+  document.getElementById('modalPassword').classList.add('open');
+}
+async function confirmPassword() {
+  const newPassword = document.getElementById('newPassword').value;
+  if (!newPassword || newPassword.length < 6) return toast('Mínimo 6 caracteres', 'error');
+  const { ok, data } = await api(`/admin/users/${encodeURIComponent(passwordTarget)}/password`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ newPassword })
+  });
+  if (ok) {
+    toast(`🔑 Contraseña de ${passwordTarget} actualizada`, 'success');
+    closeModal('modalPassword');
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+// Rate modal
+let rateTarget = '';
+function openRateModal(username, current) {
+  rateTarget = username;
+  document.getElementById('rateUsername').textContent = username;
+  document.getElementById('newRateLimit').value = current || '';
+  document.getElementById('modalRate').classList.add('open');
+}
+async function confirmRateLimit() {
+  const rateLimit = document.getElementById('newRateLimit').value.trim();
+  if (!rateLimit) return toast('Escribe un rate limit', 'error');
+  const { ok, data } = await api(`/admin/users/${encodeURIComponent(rateTarget)}/rate-limit`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rateLimit })
+  });
+  if (ok) {
+    toast(`⚡ Rate limit de ${rateTarget} = ${rateLimit}`, 'success');
+    closeModal('modalRate');
+    loadUsers();
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+// =================
+// ENDPOINTS
+// =================
+async function loadEndpoints() {
+  const { ok, data } = await api('/admin/endpoints');
+  if (!ok) return;
+  STATE.endpoints = data.endpoints || [];
+  document.getElementById('endpointCount').textContent = STATE.endpoints.length;
+  renderEndpoints();
+}
+
+function renderEndpoints() {
+  const q = (document.getElementById('epSearch').value || '').toLowerCase();
+  const filtered = STATE.endpoints.filter(e =>
+    !q || e.path.toLowerCase().includes(q) || (e.name || '').toLowerCase().includes(q) || e.category.toLowerCase().includes(q)
+  );
+
+  const tbody = document.getElementById('endpointsBody');
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty"><i class="fas fa-code"></i>Sin endpoints</div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(e => `
+    <tr>
+      <td><span class="badge badge-method">${e.method}</span></td>
+      <td class="mono">${escapeHtml(e.path)}</td>
+      <td>${escapeHtml(e.name || '—')}</td>
+      <td>${escapeHtml(e.category)}</td>
+      <td>${e.status
+        ? '<span class="badge badge-ok">● Activo</span>'
+        : '<span class="badge badge-err">● Offline</span>'}</td>
+      <td>
+        <label class="toggle-sw">
+          <input type="checkbox" ${e.status ? 'checked' : ''} onchange="toggleEndpoint(${e.categoryIndex}, ${e.index}, this.checked)"/>
+          <span class="toggle-slider"></span>
+        </label>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function toggleEndpoint(categoryIndex, index, enabled) {
+  const { ok, data } = await api('/admin/endpoints/toggle', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ categoryIndex, index, enabled })
+  });
+  if (ok) {
+    toast(`${enabled ? '✓ Activado' : '✗ Desactivado'}: ${data.path}`, enabled ? 'success' : 'warn');
+    loadEndpoints();
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+// =================
+// MAINTENANCE
+// =================
+async function loadMaintenance() {
+  const { ok, data } = await api('/admin/maintenance');
+  if (!ok) return;
+  document.getElementById('mtMessage').value = data.message || '';
+  renderMaintenanceStatus(data);
+}
+
+function renderMaintenanceStatus(mt) {
+  const el = document.getElementById('mtStatus');
+  if (mt.enabled) {
+    el.innerHTML = `
+      <div class="alert alert-warn show">
+        <strong>⚠ Mantenimiento ACTIVO</strong><br>
+        Todos los endpoints (excepto admin, status y auth) devuelven <code>503</code>.<br>
+        <small>Desde: ${mt.since || '—'}</small>
+      </div>
+    `;
+  } else {
+    el.innerHTML = `
+      <div class="alert alert-success show">
+        <strong>✓ Sistema operativo normal</strong><br>
+        Todos los endpoints están accesibles.
+      </div>
+    `;
+  }
+}
+
+async function setMaintenance(enabled) {
+  const message = document.getElementById('mtMessage').value.trim() || 'Servicio en mantenimiento. Vuelve pronto.';
+  if (enabled && !confirm('¿Activar modo mantenimiento? Todos los endpoints (excepto admin) quedarán bloqueados.')) return;
+
+  const { ok, data } = await api('/admin/maintenance', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled, message })
+  });
+
+  if (ok) {
+    toast(enabled ? '🛠 Mantenimiento activado' : '✓ Mantenimiento desactivado', enabled ? 'warn' : 'success');
+    renderMaintenanceStatus(data);
+    renderMaintenanceBanner(data);
+    loadInfo();
+  } else {
+    toast(data.error || 'Error', 'error');
+  }
+}
+
+// =================
+// UI HELPERS
+// =================
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+function toast(msg, type = 'success') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast ' + type; }, 3000);
+}
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+}
+function escapeAttr(s) { return escapeHtml(s); }
+</script>
+</body>
+</html>

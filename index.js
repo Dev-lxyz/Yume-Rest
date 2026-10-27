@@ -11,6 +11,7 @@ const PORT = process.env.PORT || 3000
 const database = require('./database/db.js')
 const { getEndpointHealth, getTopIpsSummary } = require('./src/handler.js')
 const auth = require('./database/users.js')
+const adminState = require('./src/admin/state.js')
 
 require('./clear.js')
 const uploadDir = path.join(process.cwd(), "files")
@@ -271,6 +272,48 @@ app.use((req, res, next) => {
 app.use(auth.createApiKeyMiddleware())
 
 // ** ** *** *** ** ** *** *** ***
+// MANTENIMIENTO + ENDPOINTS BLOQUEADOS
+// ** ** *** *** ** ** *** *** ***
+app.use((req, res, next) => {
+  // Admin siempre puede pasar (aunque esté en mantenimiento)
+  if (req.path.startsWith('/admin')) return next()
+
+  // Endpoint bloqueado individualmente desde el panel admin
+  const blocked = adminState.isEndpointDisabled(req.path)
+  if (blocked) {
+    return res.status(403).json({
+      status: 403,
+      creator: settings.apiSettings.creator,
+      error: 'Endpoint disabled',
+      path: req.path
+    })
+  }
+
+  // Modo mantenimiento
+  const m = adminState.getMaintenance()
+  if (!m.enabled) return next()
+
+  // Rutas exentas durante mantenimiento (para que se pueda usar la API básica)
+  const exempt = [
+    '/status-page', '/top-endpoints', '/top-users',
+    '/auth/login', '/auth/register', '/profile',
+    '/admin',
+    '/public/favicon.ico', '/files', '/src'
+  ]
+  if (exempt.some(r => req.path === r || req.path.startsWith(r + '/'))) {
+    return next()
+  }
+
+  return res.status(503).json({
+    status: 503,
+    creator: settings.apiSettings.creator,
+    maintenance: true,
+    message: m.message,
+    since: m.since
+  })
+})
+
+// ** ** *** *** ** ** *** *** ***
 // CARGAR RUTAS DINÁMICAS
 // ** ** *** *** ** ** *** *** ***
 let totalRoutes = 0
@@ -312,6 +355,8 @@ console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoi
 console.log(v, `Users       : ${auth.getUsersSummary().total}`)
 console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
 console.log(v, `Requests    : ${database.requests}`)
+console.log(v, `Maintenance : ${adminState.getMaintenance().enabled ? 'ON' : 'OFF'}`)
+console.log(v, `Admin Panel : http://localhost:${PORT}/admin`)
 console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
@@ -330,6 +375,7 @@ app.get('/status-page', async (req, res) => {
   try { geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data } catch { geo = { error: true } }
 
   const sys = getSystemInfo()
+  const m = adminState.getMaintenance()
 
   res.json({
     creator: settings.apiSettings.creator,
@@ -340,6 +386,10 @@ app.get('/status-page', async (req, res) => {
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
     users: auth.getUsersSummary().total,
+    maintenance: {
+      enabled: m.enabled,
+      since: m.since
+    },
     date: new Date().toISOString(),
     latency: Date.now() - start + "ms",
     version: settings.version,
@@ -460,9 +510,14 @@ app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.
 app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash/docs.html')) })
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-app.get('/auth/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
+app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
+
+// Admin panel
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'dash', 'admin.html'))
+})
 
 app.use((req, res) => { res.status(404).sendFile(process.cwd() + "/public/404.html") })
 app.use((err, req, res, next) => {
