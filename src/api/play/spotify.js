@@ -18,7 +18,7 @@ module.exports = function (app) {
   }
 
   const SPOTIDOWN_BASE = 'https://spotidown.app'
-  const NEXUS_BASE = 'https://nexus-light-zhc4.onrender.com'
+  const NEXUS_BASE = 'https://nexus-light-od8q.onrender.com'
   const SPOTSAVER_BASE = 'https://spotsaver.net'
 
   const cache = new Map()
