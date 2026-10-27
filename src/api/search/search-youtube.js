@@ -1,6 +1,7 @@
 /*
- * YouTube Search
- * Route : GET /search/yts
+ * YouTube Search (Innertube)
+ * Base  : https://www.youtube.com
+ * Route : GET /search/youtube
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
@@ -10,11 +11,24 @@
 module.exports = function (app) {
   const axios = require('axios')
 
+  const YT = 'https://www.youtube.com'
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
-  // Cache simple 2 min por query+limit
+  const FALLBACK = {
+    key: 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+    version: '2.20261002.10.00'
+  }
+
+  const client = axios.create({
+    timeout: 30000,
+    validateStatus: s => s < 600,
+    transformResponse: [v => v],
+    maxRedirects: 5
+  })
+
+  // ─── Cache 5 min ───
   const cache = new Map()
-  const CACHE_TTL = 2 * 60 * 1000
+  const CACHE_TTL = 5 * 60 * 1000
 
   function getCache(key) {
     const item = cache.get(key)
@@ -27,204 +41,194 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  function safeJson(d) {
-    if (typeof d === 'string') {
-      try { return JSON.parse(d) } catch { return null }
-    }
-    return d
-  }
+  // ─── Config (API key + client version) ───
+  let configCache = { key: null, version: null, at: 0 }
 
-  // Formatea la fecha a "27/10/2026 • 3:45 PM"
-  function formatDate(text) {
-    if (!text) return null
-
-    // Si es "Hace X horas/minutos/días" → devolver tal cual
-    if (/^hace\s/i.test(text) || /^hace/i.test(text)) return text
-
-    // Intentar parsear formatos tipo "27 oct 2026" o "Oct 27, 2026"
-    const months = {
-      ene: 0, jan: 0,
-      feb: 1,
-      mar: 2,
-      abr: 3, apr: 3,
-      may: 4,
-      jun: 5,
-      jul: 6,
-      ago: 7, aug: 7,
-      sep: 8,
-      oct: 9,
-      nov: 10,
-      dic: 11, dec: 11
+  async function getConfig() {
+    if (configCache.key && Date.now() - configCache.at < 30 * 60 * 1000) {
+      return configCache
     }
 
-    // "27 oct 2026" o "27 oct. 2026"
-    let m = text.match(/^(\d{1,2})\s+([a-záéíóú]+)\.?\s+(\d{4})$/i)
-    if (m) {
-      const day = String(m[1]).padStart(2, '0')
-      const mon = months[m[2].toLowerCase().slice(0, 3)]
-      const year = m[3]
-      if (mon !== undefined) {
-        return `${day}/${String(mon + 1).padStart(2, '0')}/${year}`
-      }
-    }
-
-    // "Oct 27, 2026"
-    m = text.match(/^([a-záéíóú]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/i)
-    if (m) {
-      const day = String(m[2]).padStart(2, '0')
-      const mon = months[m[1].toLowerCase().slice(0, 3)]
-      const year = m[3]
-      if (mon !== undefined) {
-        return `${day}/${String(mon + 1).padStart(2, '0')}/${year}`
-      }
-    }
-
-    // Si no matchea, devolver tal cual
-    return text
-  }
-
-  // Obtiene la descripción completa de un video
-  async function getDescription(videoId) {
     try {
-      const { data } = await axios.get(`https://www.youtube.com/watch?v=${videoId}`, {
-        headers: {
-          'User-Agent': UA,
-          'Accept-Language': 'es-PE,es;q=0.9'
-        },
-        timeout: 8000
+      const res = await client.get(YT + '/?hl=en', {
+        headers: { 'User-Agent': UA, 'Cookie': 'CONSENT=YES+1; SOCS=CAI' }
       })
 
-      const html = typeof data === 'string' ? data : String(data)
+      const html = typeof res.data === 'string' ? res.data : String(res.data)
+      const key = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1]
+      const version = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/)?.[1]
 
-      const descMatch =
-        html.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/) ||
-        html.match(/"attributedDescription":\{"content":"((?:[^"\\]|\\.)*)"/)
-
-      if (descMatch) {
-        return descMatch[1]
-          .replace(/\\n/g, '\n')
-          .replace(/\\r/g, '\r')
-          .replace(/\\"/g, '"')
-          .replace(/\\\//g, '/')
-          .replace(/\\\\/g, '\\')
+      configCache = {
+        key: key || FALLBACK.key,
+        version: version || FALLBACK.version,
+        at: Date.now()
       }
 
-      // Fallback: meta description
-      const metaMatch = html.match(/<meta\s+name="description"\s+content="([^"]+)"/)
-      if (metaMatch) return metaMatch[1]
-
-      return null
+      return configCache
     } catch {
-      return null
+      configCache = { ...FALLBACK, at: Date.now() }
+      return configCache
+    }
+  }
+
+  // ─── Texto helper ───
+  const text = (o) => (o ? o.simpleText || (o.runs ? o.runs.map(r => r.text).join('') : null) : null) || null
+
+  // ─── Recoger videoRenderers ───
+  function collect(node, out) {
+    if (Array.isArray(node)) {
+      for (const n of node) collect(n, out)
+      return
+    }
+    if (!node || typeof node !== 'object') return
+    if (node.videoRenderer) out.push(node.videoRenderer)
+    for (const k in node) {
+      if (k !== 'videoRenderer') collect(node[k], out)
+    }
+  }
+
+  // ─── Formatear video ───
+  function mapVideo(v) {
+    const owner = v.ownerText && v.ownerText.runs ? v.ownerText.runs[0] : null
+    const path = owner?.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || null
+    const snippet = v.detailedMetadataSnippets && v.detailedMetadataSnippets[0]
+      ? text(v.detailedMetadataSnippets[0].snippetText)
+      : null
+
+    return {
+      videoId: v.videoId,
+      title: text(v.title),
+      url: `https://www.youtube.com/watch?v=${v.videoId}`,
+      duration: text(v.lengthText),
+      views: text(v.viewCountText),
+      published: text(v.publishedTimeText),
+      description: snippet || text(v.descriptionSnippet),
+      channel: {
+        name: text(v.ownerText),
+        url: path ? YT + path : null,
+        verified: (v.ownerBadges || []).some(b => /VERIFIED/i.test((b.metadataBadgeRenderer || {}).style || ''))
+      },
+      thumbnail: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`
+    }
+  }
+
+  // ─── Extraer continuation token ───
+  function extractContinuation(data) {
+    const json = JSON.stringify(data)
+    const match = json.match(/"continuationCommand":\{"token":"([^"]+)"/)
+    return match ? match[1] : null
+  }
+
+  // ═══════════════════════════════════════════
+  //  SEARCH
+  // ═══════════════════════════════════════════
+  async function search(query, limit = 20, continuation = null) {
+    const cfg = await getConfig()
+
+    let body
+
+    if (continuation) {
+      // Búsqueda con token de continuación
+      body = {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: cfg.version,
+            hl: 'id',
+            gl: 'ID'
+          }
+        },
+        continuation
+      }
+    } else {
+      // Búsqueda inicial
+      body = {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: cfg.version,
+            hl: 'id',
+            gl: 'ID'
+          }
+        },
+        query,
+        params: 'EgIQAQ=='
+      }
+    }
+
+    const res = await client.post(
+      `${YT}/youtubei/v1/search?key=${cfg.key}&prettyPrint=false`,
+      body,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Youtube-Client-Name': '1',
+          'X-Youtube-Client-Version': cfg.version,
+          'User-Agent': UA
+        }
+      }
+    )
+
+    const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+    if (!data) throw new Error('Respuesta no JSON de YouTube')
+
+    const found = []
+    collect(data, found)
+
+    const seen = new Set()
+    const results = []
+
+    for (const v of found) {
+      if (!v.videoId || seen.has(v.videoId)) continue
+      seen.add(v.videoId)
+      results.push(mapVideo(v))
+      if (results.length >= limit) break
+    }
+
+    const nextContinuation = extractContinuation(data)
+
+    return {
+      query: query || null,
+      total: results.length,
+      results,
+      continuation: nextContinuation
     }
   }
 
   // ============================
-  //  GET /search/yts
+  //  GET /search/youtube
   // ============================
   app.get('/search/yts', async (req, res) => {
     try {
-      const { q, limit = 5, desc = '0' } = req.query
+      const { q, query, limit = 20, continuation } = req.query
+      const keyword = q || query
 
-      if (!q) {
-        return res.status(400).json({
-          status: false,
-          message: "❀ Falta el parámetro 'q'"
-        })
+      if (!keyword && !continuation) {
+        return res.json({ status: false, message: '❀ Falta parametro ?q= o ?continuation=' })
       }
 
-      const lim = Math.min(Math.max(parseInt(limit) || 5, 1), 20)
-      const withDesc = String(desc) === '1'
-      const cacheKey = `${q}|${lim}|${withDesc}`
+      const lim = Math.min(Math.max(parseInt(limit) || 20, 1), 50)
+      const cacheKey = `${keyword || ''}::${lim}::${continuation || 'first'}`
 
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          query: q,
-          limit: lim,
-          total: cached.length,
-          result: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
+      const data = await search(keyword, lim, continuation)
 
-      const { data } = await axios.get('https://www.youtube.com/results', {
-        params: { search_query: q },
-        headers: {
-          'User-Agent': UA,
-          'Accept-Language': 'es-PE,es;q=0.9'
-        },
-        timeout: 10000
-      })
-
-      const html = typeof data === 'string' ? data : String(data)
-      const match = html.match(/var ytInitialData = (.*?);<\/script>/)
-      if (!match) throw new Error('No se pudo obtener data')
-
-      const json = safeJson(match[1])
-      if (!json) throw new Error('JSON inválido en ytInitialData')
-
-      const videos =
-        json.contents
-          ?.twoColumnSearchResultsRenderer
-          ?.primaryContents
-          ?.sectionListRenderer
-          ?.contents?.[0]
-          ?.itemSectionRenderer
-          ?.contents || []
-
-      // Cortar ANTES de mapear para no procesar lo que no se usa
-      const sliced = videos
-        .filter(v => v.videoRenderer)
-        .slice(0, lim)
-
-      const result = sliced.map(v => {
-        const r = v.videoRenderer
-
-        let views = r.viewCountText?.simpleText || ''
-        views = views.replace(/ vistas?/i, '').trim()
-
-        return {
-          Id: r.videoId,
-          title: r.title?.runs?.[0]?.text || '',
-          author: r.ownerText?.runs?.[0]?.text || '',
-          url: 'https://youtu.be/' + r.videoId,
-          duration: r.lengthText?.simpleText || '0:00',
-          views: views,
-          date: formatDate(r.publishedTimeText?.simpleText || ''),
-          date_raw: r.publishedTimeText?.simpleText || '',
-          thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || '',
-          description: null
-        }
-      })
-
-      // Si se pidió descripción, obtenerlas en paralelo
-      if (withDesc) {
-        await Promise.all(result.map(async item => {
-          item.description = await getDescription(item.Id)
-        }))
-      }
-
-      setCache(cacheKey, result)
+      setCache(cacheKey, data)
 
       res.json({
         status: true,
         cached: false,
-        query: q,
-        limit: lim,
-        total: result.length,
-        result,
+        data,
         time_ms: Date.now() - started
       })
 
-    } catch (e) {
-      res.status(500).json({
-        status: false,
-        message: e.message
-      })
+    } catch (err) {
+      res.json({ status: false, message: err.message })
     }
   })
 
