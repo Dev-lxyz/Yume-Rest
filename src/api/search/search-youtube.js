@@ -1,13 +1,3 @@
-/*
- * YouTube Search (Innertube)
- * Base  : https://www.youtube.com
- * Route : GET /search/youtube
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
@@ -41,7 +31,6 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // ─── Config (API key + client version) ───
   let configCache = { key: null, version: null, at: 0 }
 
   async function getConfig() {
@@ -50,7 +39,7 @@ module.exports = function (app) {
     }
 
     try {
-      const res = await client.get(YT + '/?hl=en', {
+      const res = await client.get(YT + '/?hl=es', {
         headers: { 'User-Agent': UA, 'Cookie': 'CONSENT=YES+1; SOCS=CAI' }
       })
 
@@ -71,10 +60,47 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Texto helper ───
   const text = (o) => (o ? o.simpleText || (o.runs ? o.runs.map(r => r.text).join('') : null) : null) || null
 
-  // ─── Recoger videoRenderers ───
+  // ─── Asegurar formato de duración: MM:SS o HH:MM:SS ───
+  function formatDuration(raw) {
+    if (!raw) return null
+    let s = String(raw).trim()
+
+    // Ya tiene formato correcto (con ":")
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) return s
+
+    // Formato con punto (ej: "42.07" → "42:07")
+    const dot = s.match(/^(\d+)\.(\d+)$/)
+    if (dot) {
+      const min = dot[1]
+      const sec = String(dot[2]).padStart(2, '0')
+      // Si min >= 60, convertir a H:MM:SS
+      if (parseInt(min, 10) >= 60) {
+        const h = Math.floor(parseInt(min, 10) / 60)
+        const m = String(parseInt(min, 10) % 60).padStart(2, '0')
+        return `${h}:${m}:${sec}`
+      }
+      return `${min}:${sec}`
+    }
+
+    // Solo números (segundos o minutos)
+    if (/^\d+$/.test(s)) {
+      const n = parseInt(s, 10)
+      // Si es mayor a 3600, asumir segundos; si es menor, asumir minutos
+      if (n >= 60) {
+        const h = Math.floor(n / 3600)
+        const m = Math.floor((n % 3600) / 60)
+        const sec = n % 60
+        if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+        return `${m}:${String(sec).padStart(2, '0')}`
+      }
+      return `0:${String(n).padStart(2, '0')}`
+    }
+
+    return s
+  }
+
   function collect(node, out) {
     if (Array.isArray(node)) {
       for (const n of node) collect(n, out)
@@ -87,7 +113,6 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Formatear video ───
   function mapVideo(v) {
     const owner = v.ownerText && v.ownerText.runs ? v.ownerText.runs[0] : null
     const path = owner?.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || null
@@ -99,7 +124,7 @@ module.exports = function (app) {
       videoId: v.videoId,
       title: text(v.title),
       url: `https://www.youtube.com/watch?v=${v.videoId}`,
-      duration: text(v.lengthText),
+      duration: formatDuration(text(v.lengthText)),
       views: text(v.viewCountText),
       published: text(v.publishedTimeText),
       description: snippet || text(v.descriptionSnippet),
@@ -112,43 +137,37 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Extraer continuation token ───
   function extractContinuation(data) {
     const json = JSON.stringify(data)
     const match = json.match(/"continuationCommand":\{"token":"([^"]+)"/)
     return match ? match[1] : null
   }
 
-  // ═══════════════════════════════════════════
-  //  SEARCH
-  // ═══════════════════════════════════════════
   async function search(query, limit = 20, continuation = null) {
     const cfg = await getConfig()
 
     let body
 
     if (continuation) {
-      // Búsqueda con token de continuación
       body = {
         context: {
           client: {
             clientName: 'WEB',
             clientVersion: cfg.version,
-            hl: 'id',
-            gl: 'ID'
+            hl: 'es',   // ← español
+            gl: 'ES'    // ← España
           }
         },
         continuation
       }
     } else {
-      // Búsqueda inicial
       body = {
         context: {
           client: {
             clientName: 'WEB',
             clientVersion: cfg.version,
-            hl: 'id',
-            gl: 'ID'
+            hl: 'es',
+            gl: 'ES'
           }
         },
         query,
@@ -164,7 +183,8 @@ module.exports = function (app) {
           'Content-Type': 'application/json',
           'X-Youtube-Client-Name': '1',
           'X-Youtube-Client-Version': cfg.version,
-          'User-Agent': UA
+          'User-Agent': UA,
+          'Accept-Language': 'es-ES,es;q=0.9'
         }
       }
     )
@@ -195,9 +215,6 @@ module.exports = function (app) {
     }
   }
 
-  // ============================
-  //  GET /search/youtube
-  // ============================
   app.get('/search/yts', async (req, res) => {
     try {
       const { q, query, limit = 20, continuation } = req.query
