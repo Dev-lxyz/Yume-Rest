@@ -5,6 +5,7 @@ const axios = require('axios')
 const chalk = require('chalk')
 
 const settingsPath = path.join(process.cwd(), 'src', 'settings.json')
+const endpointsPath = path.join(process.cwd(), 'src', 'endpoints.json')
 const usersPath = path.join(__dirname, 'users.json')
 
 if (!fs.existsSync(usersPath)) {
@@ -47,6 +48,65 @@ function getClientIp(req) {
 
 function normalizeIp(ip) {
   return String(ip || '').replace(/^::ffff:/, '').trim()
+}
+
+// ** ** *** *** ** ** *** *** ***
+// CACHE DE ENDPOINTS CONOCIDOS
+// Solo pedir key si la ruta existe en endpoints.json
+// ** ** *** *** ** ** *** *** ***
+let _endpointPathsCache = null
+let _endpointPathsCacheTime = 0
+const ENDPOINT_CACHE_TTL = 5000 // 5s
+
+function loadKnownEndpointPaths() {
+  const now = Date.now()
+  if (_endpointPathsCache && (now - _endpointPathsCacheTime) < ENDPOINT_CACHE_TTL) {
+    return _endpointPathsCache
+  }
+
+  const paths = new Set()
+  const paramPaths = [] // paths con :param
+
+  try {
+    const data = JSON.parse(fs.readFileSync(endpointsPath, 'utf8'))
+    data.categories?.forEach(cat => {
+      cat.items?.forEach(ep => {
+        if (!ep.path) return
+        const cleanPath = ep.path.split('?')[0]
+        if (cleanPath.includes(':')) {
+          // Convertir a regex
+          const regex = new RegExp(
+            '^' + cleanPath.replace(/:[^/]+/g, '[^/]+').replace(/\//g, '\\/') + '$'
+          )
+          paramPaths.push(regex)
+        } else {
+          paths.add(cleanPath)
+        }
+      })
+    })
+  } catch {
+    // endpoints.json no existe o está mal → no bloquear nada
+  }
+
+  _endpointPathsCache = { paths, paramPaths }
+  _endpointPathsCacheTime = now
+  return _endpointPathsCache
+}
+
+function isKnownEndpoint(pathname) {
+  if (!pathname) return false
+  const { paths, paramPaths } = loadKnownEndpointPaths()
+  if (paths.has(pathname)) return true
+  for (const regex of paramPaths) {
+    if (regex.test(pathname)) return true
+  }
+  return false
+}
+
+// Invalidar caché (para cuando admin modifica endpoints.json)
+function invalidateEndpointsCache() {
+  _endpointPathsCache = null
+  _endpointPathsCacheTime = 0
 }
 
 // ** ** *** *** ** ** *** *** ***
@@ -320,16 +380,46 @@ function validateApiKey(req, res, next) {
   next()
 }
 
+/**
+ * Middleware de apikey
+ *
+ * LÓGICA:
+ * 1. Si `force=true` → SIEMPRE valida (para endpoints sensibles)
+ * 2. Si `requireApikey=false` → pasa todo
+ * 3. Si es ruta pública → pasa
+ * 4. Si es /admin o /api/auth/* → pasa (tienen su propia auth interna)
+ * 5. Si la ruta NO existe en endpoints.json → pasa (irá al 404)
+ * 6. Si la ruta existe como endpoint → valida key
+ */
 function createApiKeyMiddleware(options = {}) {
   const { force = false } = options
+
   return (req, res, next) => {
+    // Ya autenticado (auth global previa o force interno)
     if (req.user) return next()
-    if (!force) {
-      const settings = loadSettings()
-      if (!settings || !settings.apiSettings) return next()
-      if (settings.apiSettings.requireApikey === false) return next()
-      if (isPublicRoute(req)) return next()
+
+    // Modo forzado
+    if (force) {
+      return validateApiKey(req, res, next)
     }
+
+    // Settings
+    const settings = loadSettings()
+    if (!settings || !settings.apiSettings) return next()
+    if (settings.apiSettings.requireApikey === false) return next()
+
+    // Rutas públicas
+    if (isPublicRoute(req)) return next()
+
+    // Admin y auth tienen su propia lógica
+    const p = req.path || ''
+    if (p === '/admin' || p.startsWith('/admin/')) return next()
+    if (p.startsWith('/api/auth/')) return next()
+
+    // 🔑 CLAVE: si la ruta NO es un endpoint conocido → dejar pasar al 404
+    if (!isKnownEndpoint(p)) return next()
+
+    // Ruta de endpoint real → validar key
     return validateApiKey(req, res, next)
   }
 }
@@ -493,10 +583,6 @@ function getTopUsers(limit = 5) {
     }))
 }
 
-/**
- * Versión extendida de getTopUsers con más info por usuario
- * Ideal para /top-users
- */
 function getTopUsersDetailed(limit = 10, orderBy = 'total') {
   const users = loadUsers()
   const field = orderBy === 'usos' ? 'usos' : 'total'
@@ -568,6 +654,10 @@ module.exports = {
   isValidIp,
   normalizeIp,
   MAX_ALLOWED_IPS,
+
+  // Endpoints conocidos (para saber si pedir key o no)
+  isKnownEndpoint,
+  invalidateEndpointsCache,
 
   // Getters
   loadUsers,
