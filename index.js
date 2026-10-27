@@ -267,7 +267,6 @@ app.use((req, res, next) => {
 
 // ** ** *** *** ** ** *** *** ***
 // MIDDLEWARE GLOBAL DE APIKEY
-// (respeta PUBLIC_ROUTES + requireApikey del settings)
 // ** ** *** *** ** ** *** *** ***
 app.use(auth.createApiKeyMiddleware())
 
@@ -279,7 +278,8 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/admin')) return next()
 
   // Endpoint bloqueado individualmente desde el panel admin
-  const blocked = adminState.isEndpointDisabled(req.path)
+  let blocked = false
+  try { blocked = adminState.isEndpointDisabled?.(req.path) || false } catch {}
   if (blocked) {
     return res.status(403).json({
       status: 403,
@@ -290,18 +290,28 @@ app.use((req, res, next) => {
   }
 
   // Modo mantenimiento
-  const m = adminState.getMaintenance()
+  let m = { enabled: false }
+  try { m = adminState.getMaintenance?.() || { enabled: false } } catch {}
   if (!m.enabled) return next()
 
-  // Rutas exentas durante mantenimiento (para que se pueda usar la API básica)
+  // Rutas exentas durante mantenimiento
   const exempt = [
     '/status-page', '/top-endpoints', '/top-users',
     '/auth/login', '/auth/register', '/profile',
-    '/admin',
+    '/admin', '/maintenance',
     '/public/favicon.ico', '/files', '/src'
   ]
   if (exempt.some(r => req.path === r || req.path.startsWith(r + '/'))) {
     return next()
+  }
+
+  // 🎨 Content negotiation: navegador → HTML, API → JSON
+  const preferred = req.accepts(['json', 'html'])
+
+  if (preferred === 'html') {
+    return res.status(503).sendFile(
+      path.join(__dirname, 'public', 'maintenance.html')
+    )
   }
 
   return res.status(503).json({
@@ -348,6 +358,12 @@ const h = chalk.blueBright('╭────────────────�
 const t = chalk.blueBright('╰────────────────────────────···')
 const v = chalk.blueBright('│')
 
+let maintenanceStatus = 'OFF'
+try {
+  const mt = adminState.getMaintenance?.()
+  if (mt?.enabled) maintenanceStatus = 'ON'
+} catch {}
+
 console.log('\n' + h)
 console.log(v, chalk.cyan('🍜 API STATUS'))
 console.log(v, `Routers     : ${totalRoutes}`)
@@ -355,7 +371,7 @@ console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoi
 console.log(v, `Users       : ${auth.getUsersSummary().total}`)
 console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
 console.log(v, `Requests    : ${database.requests}`)
-console.log(v, `Maintenance : ${adminState.getMaintenance().enabled ? 'ON' : 'OFF'}`)
+console.log(v, `Maintenance : ${maintenanceStatus}`)
 console.log(v, `Admin Panel : http://localhost:${PORT}/admin`)
 console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
@@ -375,7 +391,7 @@ app.get('/status-page', async (req, res) => {
   try { geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data } catch { geo = { error: true } }
 
   const sys = getSystemInfo()
-  const m = adminState.getMaintenance()
+  const m = adminState.getMaintenance?.() || { enabled: false, since: null }
 
   res.json({
     creator: settings.apiSettings.creator,
@@ -507,22 +523,30 @@ app.get('/top-users', async (req, res) => {
 // ** ** *** *** ** ** *** *** ***
 app.get('/public/favicon.ico', (req, res) => res.status(204))
 app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.html')) })
-app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash/docs.html')) })
+app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash', 'docs.html')) })
 app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/profile.html')) })
-app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/login.html')) })
-app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth/register.html')) })
+app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'profile.html')) })
+app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'login.html')) })
+app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'register.html')) })
+
+// Maintenance page (accesible directo también)
+app.get('/maintenance', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'maintenance.html'))
+})
 
 // Admin panel
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'dash', 'admin.html'))
 })
 
-app.use((req, res) => { res.status(404).sendFile(process.cwd() + "/public/404.html") })
+// ** ** *** *** ** ** *** *** ***
+// 404 + 500
+// ** ** *** *** ** ** *** *** ***
+app.use((req, res) => { res.status(404).sendFile(path.join(__dirname, 'public', '404.html')) })
 app.use((err, req, res, next) => {
   console.error(err.stack)
-  res.status(500).sendFile(process.cwd() + "/public/500.html")
+  res.status(500).sendFile(path.join(__dirname, 'public', '500.html'))
 })
 
 app.listen(PORT, () => {
