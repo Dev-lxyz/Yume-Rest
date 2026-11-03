@@ -1,6 +1,6 @@
 /*
- * Tunnel Proxy (cnv.cx / yt-dl.click)
- * Base  : https://dlXX.yt-dl.click
+ * Tunnel Downloader (con key desde cnv.cx)
+ * Base  : https://cnv.cx/v2
  * Route : GET /download/tunnel
  *
  * Author : febry.is-a.dev
@@ -10,14 +10,16 @@
 
 module.exports = function (app) {
   const axios = require('axios')
+  const { URL } = require('url')
 
+  const CNV = 'https://cnv.cx/v2'
   const FRAME = 'https://frame.y2meta-uk.com'
-  const UA = 'Mozilla/5.0 (Linux/Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
 
-  const client = axios.create({
-    timeout: 0,
+  const http = axios.create({
+    timeout: 30000,
     validateStatus: () => true,
-    maxRedirects: 10,
+    maxRedirects: 5,
     headers: {
       'User-Agent': UA,
       'Referer': FRAME + '/',
@@ -25,45 +27,76 @@ module.exports = function (app) {
     }
   })
 
-  // ============================
-  //  GET /download/tunnel
-  // ============================
+  // Extrae vid del tunnel URL
+  function extractVid(url) {
+    try {
+      const u = new URL(url)
+      return u.searchParams.get('vid') || null
+    } catch {
+      return null
+    }
+  }
+
+  async function getKey(videoId) {
+    const res = await http.get(`${CNV}/sanity/key?id=${videoId}`)
+    const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+    return data?.key || null
+  }
+
   app.get('/download/tunnel', async (req, res) => {
     try {
-      const { url, format } = req.query
+      const { url, format = 'mp4' } = req.query
 
       if (!url) {
         return res.status(400).json({ status: false, message: '❀ Falta parametro ?url=' })
       }
 
-      const fmt = String(format || 'mp4').toLowerCase()
-      if (!['mp3', 'mp4'].includes(fmt)) {
-        return res.status(400).json({ status: false, message: '❀ format debe ser mp3 o mp4' })
+      const fmt = String(format).toLowerCase()
+      const mimetype = fmt === 'mp3' ? 'audio/mpeg' : 'video/mp4'
+
+      // 1. Extraer vid del tunnel URL
+      const vid = extractVid(url)
+      if (!vid) {
+        return res.status(400).json({ status: false, message: '❀ Tunnel URL sin vid' })
       }
 
-      const mimetype = fmt === 'mp3' ? 'audio/mpeg' : 'video/mp4'
-      const filename = `tunnel_${Date.now()}.${fmt}`
+      // 2. Obtener key desde cnv.cx con ese vid
+      const key = await getKey(vid)
+      if (!key) {
+        return res.status(500).json({ status: false, message: '❀ No se pudo obtener key' })
+      }
 
-      // Stream directo con los headers que funcionan
-      const upstream = await client.get(url, { responseType: 'stream' })
+      // 3. Descargar el tunnel con la key
+      const dl = await axios.get(url, {
+        responseType: 'arraybuffer',
+        timeout: 0,
+        maxRedirects: 10,
+        validateStatus: () => true,
+        headers: {
+          'User-Agent': UA,
+          'Referer': FRAME + '/',
+          'Origin': FRAME,
+          'key': key
+        }
+      })
 
-      if (upstream.status >= 400) {
-        return res.status(upstream.status).json({
+      if (dl.status >= 400) {
+        return res.status(dl.status).json({
           status: false,
-          message: `Tunnel devolvió HTTP ${upstream.status}`
+          message: `❌ HTTP ${dl.status}`
         })
       }
 
+      const buffer = Buffer.from(dl.data)
+      const filename = `tunnel_${vid}_${Date.now()}.${fmt}`
+
       res.setHeader('Content-Type', mimetype)
+      res.setHeader('Content-Length', buffer.length)
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-      if (upstream.headers['content-length']) {
-        res.setHeader('Content-Length', upstream.headers['content-length'])
-      }
+      res.setHeader('X-Vid', vid)
+      res.setHeader('X-Key', key)
 
-      upstream.data.pipe(res)
-
-      upstream.data.on('error', () => { if (!res.writableEnded) res.end() })
-      res.on('close', () => { try { upstream.data.destroy() } catch {} })
+      res.send(buffer)
 
     } catch (err) {
       if (!res.headersSent) {

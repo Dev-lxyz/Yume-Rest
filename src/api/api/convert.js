@@ -1,6 +1,5 @@
 /*
- * Tunnel Downloader (con key desde cnv.cx)
- * Base  : https://cnv.cx/v2
+ * Tunnel Downloader (reconstruye URL + key desde cnv.cx)
  * Route : GET /download/tunnel
  *
  * Author : febry.is-a.dev
@@ -16,25 +15,46 @@ module.exports = function (app) {
   const FRAME = 'https://frame.y2meta-uk.com'
   const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
 
+  const TUNNEL_PARAMS = ['id', 'exp', 'sig', 'sec', 'iv', 'vid']
+
   const http = axios.create({
     timeout: 30000,
     validateStatus: () => true,
     maxRedirects: 5,
-    headers: {
-      'User-Agent': UA,
-      'Referer': FRAME + '/',
-      'Origin': FRAME
-    }
+    headers: { 'User-Agent': UA, 'Referer': FRAME + '/', 'Origin': FRAME }
   })
 
-  // Extrae vid del tunnel URL
-  function extractVid(url) {
-    try {
-      const u = new URL(url)
-      return u.searchParams.get('vid') || null
-    } catch {
-      return null
+  // Reconstruye tunnel URL desde req.query (porque los & separan params)
+  function rebuildTunnelUrl(req) {
+    const { url } = req.query
+    if (!url) return null
+
+    let parsed
+    try { parsed = new URL(url) } catch { return null }
+
+    // Si ya trae vid → está completa
+    if (parsed.searchParams.get('vid')) return url
+
+    // Si es tunnel host → reconstruir con params sueltos
+    if (parsed.hostname.includes('yt-dl.click')) {
+      const params = new URLSearchParams()
+      for (const k of TUNNEL_PARAMS) {
+        const v = req.query[k]
+        if (v !== undefined) params.set(k, String(v))
+      }
+
+      // id puede venir en la URL original
+      const idFromUrl = parsed.searchParams.get('id')
+      if (idFromUrl) params.set('id', idFromUrl)
+
+      return `https://${parsed.hostname}${parsed.pathname}?${params.toString()}`
     }
+
+    return url
+  }
+
+  function extractVid(url) {
+    try { return new URL(url).searchParams.get('vid') || null } catch { return null }
   }
 
   async function getKey(videoId) {
@@ -45,29 +65,31 @@ module.exports = function (app) {
 
   app.get('/download/tunnel', async (req, res) => {
     try {
-      const { url, format = 'mp4' } = req.query
+      const tunnelUrl = rebuildTunnelUrl(req)
 
-      if (!url) {
+      if (!tunnelUrl) {
         return res.status(400).json({ status: false, message: '❀ Falta parametro ?url=' })
       }
 
-      const fmt = String(format).toLowerCase()
+      const fmt = String(req.query.format || 'mp4').toLowerCase()
       const mimetype = fmt === 'mp3' ? 'audio/mpeg' : 'video/mp4'
 
-      // 1. Extraer vid del tunnel URL
-      const vid = extractVid(url)
+      const vid = extractVid(tunnelUrl)
       if (!vid) {
-        return res.status(400).json({ status: false, message: '❀ Tunnel URL sin vid' })
+        return res.status(400).json({
+          status: false,
+          message: '❀ Tunnel URL sin vid',
+          received_url: tunnelUrl,
+          hint: 'URL-encodea la URL completa del tunnel (?url=' + encodeURIComponent('https://dlXX.yt-dl.click/tunnel?id=...&vid=...'))
+        })
       }
 
-      // 2. Obtener key desde cnv.cx con ese vid
       const key = await getKey(vid)
       if (!key) {
         return res.status(500).json({ status: false, message: '❀ No se pudo obtener key' })
       }
 
-      // 3. Descargar el tunnel con la key
-      const dl = await axios.get(url, {
+      const dl = await axios.get(tunnelUrl, {
         responseType: 'arraybuffer',
         timeout: 0,
         maxRedirects: 10,
