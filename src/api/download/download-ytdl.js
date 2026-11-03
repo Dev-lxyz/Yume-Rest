@@ -1,16 +1,28 @@
+/*
+ * YouTube Downloader (d.ymcdn.org)
+ * Base  : https://d.ymcdn.org
+ * Route : GET /download/ytdl3
+ *
+ * Author : febry.is-a.dev
+ * GitHub : vandebry10-star
+ * * Do not remove the creator's watermark, please respect the creator.
+ */
+
 module.exports = function (app) {
   const axios = require('axios')
 
-  const API = 'https://api.ytultra.com/ikool/youtube/download'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-
-  const AUDIO_RE = /kbps|audio only|audio-only|\.m4a\]|\.mp3\]|\.aac\]|\.weba\]|weba|opus/i
+  const UA = 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7271.123 Mobile Safari/537.36'
+  const REGEX_YT = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/
 
   const client = axios.create({
     timeout: 30000,
-    validateStatus: () => true,
+    validateStatus: s => s < 600,
+    transformResponse: [v => v],
     maxRedirects: 5,
-    transformResponse: [v => v]
+    headers: {
+      'User-Agent': UA,
+      'Referer': 'https://id.ytmp3.mobi/'
+    }
   })
 
   // ─── Cache 10 min ───
@@ -36,214 +48,111 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  HELPERS
+  //  YTDL
   // ═══════════════════════════════════════════
-  function extractVideoId(url) {
-    const raw = String(url || '').trim()
-    if (/^[\w-]{11}$/.test(raw)) return raw
-    const m = raw.match(/youtu\.be\/([\w-]{11})|youtube\.com\/(?:embed\/|v\/|shorts\/|live\/)([\w-]{11})|[?&]v=([\w-]{11})/i)
-    return m ? (m[1] || m[2] || m[3] || null) : null
-  }
+  async function ytdl(url, format = 'mp3') {
+    const match = String(url).match(REGEX_YT)
+    if (!match) throw new Error('URL de YouTube inválida')
+    const videoId = match[1]
 
-  function isAudio(m) {
-    return AUDIO_RE.test(String(m?.format || ''))
-  }
+    const fmt = String(format).toLowerCase()
+    if (!['mp3', 'mp4'].includes(fmt)) {
+      throw new Error('Format debe ser mp3 o mp4')
+    }
 
-  function ext(m) {
-    return (String(m?.format || '').match(/\[\.(\w+)\]/i)?.[1] || 'mp4').toLowerCase()
-  }
+    // 1. Init
+    const initRes = await client.get('https://d.ymcdn.org/api/v1/init', {
+      params: { p: 'y', 23: '1llum1n471', _: Math.random() }
+    })
+    const init = safeJson(initRes.data)
+    if (!init?.convertURL) throw new Error('No se pudo iniciar el servidor')
 
-  function height(m) {
-    const q = String(m?.quality || '')
-    const n = q.match(/(\d{2,4})\s*p/i)
-    if (n) return parseInt(n[1], 10)
-    if (/4k/i.test(q)) return 2160
-    if (/2k/i.test(q)) return 1440
-    return 0
-  }
-
-  function sizeText(m) {
-    if (m?.sizeStr) return String(m.sizeStr)
-    const s = Number(m?.fileSize)
-    if (!Number.isFinite(s) || s < 0) return '-'
-    if (s >= 1073741824) return (s / 1073741824).toFixed(2) + ' GB'
-    if (s >= 1048576) return (s / 1048576).toFixed(2) + ' MB'
-    if (s >= 1024) return (s / 1024).toFixed(1) + ' KB'
-    return s + ' B'
-  }
-
-  function toMB(bytes) {
-    if (!bytes || isNaN(bytes)) return null
-    return +(Number(bytes) / 1024 / 1024).toFixed(2)
-  }
-
-  // ═══════════════════════════════════════════
-  //  SCRAPER
-  // ═══════════════════════════════════════════
-  async function scrape(url) {
-    const id = extractVideoId(url)
-    if (!id) throw new Error('URL/ID de YouTube inválido')
-
-    const res = await client.post(
-      API,
-      { url: `https://www.youtube.com/watch?v=${id}` },
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Origin': 'https://www.ytultra.com',
-          'Referer': 'https://www.ytultra.com/',
-          'User-Agent': UA
-        }
+    // 2. Convert
+    const convRes = await client.get(init.convertURL, {
+      params: { v: videoId, f: fmt, _: Math.random() }
+    })
+    const convert = safeJson(convRes.data)
+    if (!convert) throw new Error('Respuesta de conversión inválida')
+    if (!convert.downloadURL) throw new Error('No se devolvió URL de descarga')
+    if (!convert.progressURL) {
+      // Si no hay progressURL, ya está listo
+      return {
+        title: convert.title || null,
+        format: fmt,
+        download_url: convert.downloadURL,
+        videoId
       }
-    )
-
-    const body = safeJson(res.data)
-    if (!body || (String(body.code) !== '0000' && Number(body.code) !== 0)) {
-      throw new Error(body?.msg || body?.message || 'Error en scrape (code: ' + body?.code + ')')
     }
 
-    const data = body.data || {}
-    return {
-      id,
-      title: data.title || null,
-      duration: data.duration || 0,
-      thumbnail: data.imageUrl || null,
-      medias: data.medias || []
-    }
-  }
+    // 3. Polling progreso
+    let progress = 0
+    let title = convert.title || ''
+    let attempts = 0
+    const maxAttempts = 20
 
-  // ═══════════════════════════════════════════
-  //  FORMATEAR MEDIA
-  // ═══════════════════════════════════════════
-  function formatMedia(m) {
+    while (progress < 3 && attempts < maxAttempts) {
+      try {
+        const { data } = await client.get(convert.progressURL)
+        const status = safeJson(data)
+        if (!status) { attempts++; continue }
+        if (status.error > 0) throw new Error(`Error del servidor: ${status.error}`)
+        progress = status.progress || 0
+        if (status.title) title = status.title
+        if (progress < 3) {
+          attempts++
+          await new Promise(r => setTimeout(r, 250))
+        }
+      } catch (e) {
+        if (e.message.includes('Error del servidor')) throw e
+        attempts++
+        await new Promise(r => setTimeout(r, 250))
+      }
+    }
+
+    if (attempts >= maxAttempts) throw new Error('Tiempo agotado')
+
     return {
-      type: isAudio(m) ? 'audio' : 'video',
-      quality: m.quality || null,
-      height: height(m) || null,
-      format: m.format || null,
-      ext: ext(m),
-      fileSize: m.fileSize || null,
-      size_mb: toMB(m.fileSize),
-      size_formatted: sizeText(m),
-      locked: m.locked === true,
-      url: m.url || null
+      title,
+      format: fmt,
+      download_url: convert.downloadURL,
+      videoId
     }
   }
 
   // ============================
-  //  GET /download/ytdl
+  //  GET /download/ytdl3
   // ============================
-  app.get('/download/ytdl', async (req, res) => {
+  app.get('/download/youtube', async (req, res) => {
     try {
-      const { url, type, quality, all } = req.query
+      const { url, format = 'mp3' } = req.query
 
       if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
       }
 
-      if (!extractVideoId(url)) {
-        return res.json({ status: false, message: '❀ URL de YouTube inválida' })
+      const fmt = String(format).toLowerCase()
+      if (!['mp3', 'mp4'].includes(fmt)) {
+        return res.json({
+          status: false,
+          message: '❀ format debe ser mp3 o mp4'
+        })
       }
 
-      const showAll = String(all) === '1' || String(type) === 'all'
-
-      const cacheKey = `${url}::${type || 'all'}::${quality || 'any'}::${showAll}`
+      const cacheKey = `${url}::${fmt}`
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({ status: true, cached: true, data: cached })
+        return res.json({
+          status: true,
+          cached: true,
+          data: cached
+        })
       }
 
       const started = Date.now()
-      const raw = await scrape(url)
-
-      let medias = raw.medias.map(formatMedia)
-
-      // ─── Modo ALL: devuelve TODOS los medias sin filtros ───
-      if (showAll) {
-        // Ordenar: videos por height desc, audios después
-        const videos = medias.filter(m => m.type === 'video').sort((a, b) => (b.height || 0) - (a.height || 0))
-        const audios = medias.filter(m => m.type === 'audio')
-        medias = [...videos, ...audios]
-
-        const data = {
-          id: raw.id,
-          title: raw.title,
-          duration: raw.duration,
-          duration_formatted: raw.duration ? `${Math.floor(raw.duration / 60)}:${String(raw.duration % 60).padStart(2, '0')}` : null,
-          thumbnail: raw.thumbnail,
-          mode: 'all',
-          total: medias.length,
-          total_videos: videos.length,
-          total_audios: audios.length,
-          medias
-        }
-
-        setCache(cacheKey, data)
-
-        return res.json({
-          status: true,
-          cached: false,
-          data,
-          time_ms: Date.now() - started
-        })
-      }
-
-      // ─── Filtros normales ───
-      if (type === 'video' || type === 'audio') {
-        medias = medias.filter(m => m.type === type)
-      }
-
-      if (quality) {
-        const q = String(quality).toLowerCase().replace(/p$/, '')
-        const filtered = medias.filter(m => {
-          const mq = String(m.quality || '').toLowerCase().replace(/p$/, '')
-          return mq === q || String(m.height) === q
-        })
-
-        if (!filtered.length) {
-          return res.json({
-            status: false,
-            message: `❀ Calidad "${quality}" no disponible`,
-            available: {
-              video: [...new Set(medias.filter(m => m.type === 'video').map(m => m.quality))],
-              audio: [...new Set(medias.filter(m => m.type === 'audio').map(m => m.quality))]
-            }
-          })
-        }
-
-        medias = filtered
-      }
-
-      // ─── Separar y ordenar ───
-      const videos = medias
-        .filter(m => m.type === 'video')
-        .sort((a, b) => (b.height || 0) - (a.height || 0))
-
-      const audios = medias.filter(m => m.type === 'audio')
-
-      const locked = videos.filter(v => v.locked).map(v => v.quality)
-
-      const bestVideo = videos.find(v => !v.locked && v.url) || null
-      const bestAudio = audios.find(a => !a.locked && a.url) || null
-
-      const data = {
-        id: raw.id,
-        title: raw.title,
-        duration: raw.duration,
-        duration_formatted: raw.duration ? `${Math.floor(raw.duration / 60)}:${String(raw.duration % 60).padStart(2, '0')}` : null,
-        thumbnail: raw.thumbnail,
-        mode: 'filtered',
-        total_videos: videos.length,
-        total_audios: audios.length,
-        video: videos,
-        audio: audios,
-        locked_qualities: locked.length ? locked : null,
-        best: {
-          video: bestVideo,
-          audio: bestAudio
-        }
-      }
+      const data = await ytdl(url, fmt)
 
       setCache(cacheKey, data)
 
@@ -255,7 +164,10 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
 
