@@ -1,0 +1,201 @@
+import fetch from 'node-fetch'
+import axios from 'axios'
+
+const THUMB_URL = 'https://raw.githubusercontent.com/Dev-lxyz/file/main/files/q1vs5.jpeg'
+const FRAME = 'https://frame.y2meta-uk.com'
+const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+
+let cachedB64 = null
+async function getB64() {
+  if (cachedB64) return cachedB64
+  const buf = await fetch(THUMB_URL).then(r => r.buffer())
+  cachedB64 = buf.toString('base64')
+  return cachedB64
+}
+
+const sessions = new Map()
+const SESSION_TTL = 5 * 60 * 1000
+
+function getSession(chatId) {
+  let s = sessions.get(chatId)
+  if (!s || Date.now() - s.ts > SESSION_TTL) {
+    s = { results: null, video: null, options: null, ts: Date.now() }
+    sessions.set(chatId, s)
+  }
+  return s
+}
+
+// ─── Descarga del link de la API usando los headers del scraper ───
+async function downloadWithHeaders(url) {
+  const dl = await axios.get(url, {
+    responseType: 'arraybuffer',
+    headers: {
+      'User-Agent': UA,
+      'Referer': FRAME + '/',
+      'Origin': FRAME
+    },
+    timeout: 180000,
+    maxRedirects: 5
+  })
+  return Buffer.from(dl.data)
+}
+
+export default {
+  command: ['ytsearch', 'search', 'yts'],
+  category: 'downloads',
+  description: 'Buscar videos de YouTube.',
+  run: async ({ msg, sock, args, usedPrefix, command }) => {
+    const session = getSession(msg.chat)
+    const first = args?.[0]
+    const isNumber = first && /^\d+$/.test(first)
+
+    // ─── CASO 1: Selección de CALIDAD → descarga con headers ───
+    if (session.video && session.options && isNumber) {
+      const allOpts = [
+        ...session.options.mp4.map(q => ({ ...q, kind: 'mp4' })),
+        ...session.options.mp3.map(q => ({ ...q, kind: 'mp3' }))
+      ]
+      const idx = parseInt(first, 10) - 1
+      if (idx < 0 || idx >= allOpts.length) {
+        return msg.reply(`《✧》 Opción inválida. Elige un número entre 1 y ${allOpts.length}.`)
+      }
+      const opt = allOpts[idx]
+      const label = opt.kind === 'mp4' ? `video ${opt.quality}` : `audio ${opt.quality}`
+
+      await msg.reply(`᮫*🍢 Descargando ${label}...*`)
+
+      try {
+        const buffer = await downloadWithHeaders(opt.url)
+        const sizeMB = (buffer.byteLength / 1024 / 1024).toFixed(2)
+
+        if (opt.kind === 'mp4') {
+          await sock.sendMessage(msg.chat, {
+            video: buffer,
+            mimetype: 'video/mp4',
+            fileName: opt.filename,
+            caption: `✅ *${session.video.title}*\n\n📹 Calidad: ${opt.quality}\n📦 Tamaño: ${sizeMB} MB`
+          }, { quoted: msg })
+        } else {
+          await sock.sendMessage(msg.chat, {
+            audio: buffer,
+            mimetype: 'audio/mpeg',
+            fileName: opt.filename,
+            ptt: false
+          }, { quoted: msg })
+          await msg.reply(`✅ *${session.video.title}*\n\n🎵 Calidad: ${opt.quality}\n📦 Tamaño: ${sizeMB} MB`)
+        }
+        sessions.delete(msg.chat)
+      } catch (e) {
+        msg.reply(`《✧》 Error al descargar: ${e.message}`)
+      }
+      return
+    }
+
+    // ─── CASO 2: Selección de VIDEO → muestra calidades ───
+    if (session.results && !session.video && isNumber) {
+      const idx = parseInt(first, 10) - 1
+      if (idx < 0 || idx >= session.results.length) {
+        return msg.reply(`《✧》 Opción inválida. Elige un número entre 1 y ${session.results.length}.`)
+      }
+      const video = session.results[idx]
+      await msg.reply('᮫*🍢 Obteniendo opciones de descarga...*')
+
+      try {
+        const res = await fetch(`https://nexus-light-od8q.onrender.com/download/youtube?url=${encodeURIComponent(video.url)}`)
+        const json = await res.json()
+        if (!json.status || !json.data) {
+          return msg.reply('《✧》 No se pudieron obtener las opciones de descarga.')
+        }
+
+        session.video = { ...video, title: json.data.title || video.title }
+        session.options = { mp4: json.data.mp4 || [], mp3: json.data.mp3 || [] }
+        session.ts = Date.now()
+
+        const lines = []
+        session.options.mp4.forEach((q, i) => {
+          lines.push(`*${i + 1}.* 🎬 Video — ${q.quality} (mp4)`)
+        })
+        session.options.mp3.forEach((q, i) => {
+          lines.push(`*${session.options.mp4.length + i + 1}.* 🎵 Audio — ${q.quality} (mp3)`)
+        })
+
+        const caption = `*${session.video.title}*\n\n📥 *Opciones de descarga:*\n\n${lines.join('\n')}\n\n> Responde con *${usedPrefix}${command} <número>* para descargar.`
+
+        const b64 = await getB64()
+        await sock.relayMessage(msg.chat, {
+          extendedTextMessage: {
+            text: caption,
+            matchedText: 'https://youtu.be/',
+            description: 'Selecciona una calidad',
+            title: '𖹭  ׄ  ְ 🧋 𝐘𝐨𝐮𝐓𝐮𝐛𝐞 - 𝐃𝐨𝐰𝐧𝐥𝐨𝐚𝐝 ✩',
+            previewType: 'shadow',
+            jpegThumbnail: b64,
+            contextInfo: {
+              quotedMessage: msg.message,
+              participant: msg.sender,
+              stanzaId: msg.id,
+              remoteJid: msg.chat
+            }
+          }
+        }, { quoted: msg })
+      } catch (e) {
+        msg.reply(`《✧》 Error: ${e.message}`)
+      }
+      return
+    }
+
+    // ─── CASO 3: Sin argumentos ───
+    if (!first) {
+      return msg.reply('🍹 Por favor, ingrese el título de un vídeo.')
+    }
+
+    // ─── CASO 4: Nueva búsqueda ───
+    try {
+      await msg.reply('᮫*🍢 Buscando videos de Youtube.*')
+      const query = args.join(' ')
+      const res = await fetch(`${api.url}/search/yts?q=${encodeURIComponent(query)}`)
+      const json = await res.json()
+
+      if (!json.status || !json.data?.results?.length) {
+        return msg.reply('《✧》 No se encontraron resultados.')
+      }
+
+      const results = json.data.results
+      session.results = results
+      session.video = null
+      session.options = null
+      session.ts = Date.now()
+
+      const caption = results.map((v, i) =>
+        `*${i + 1}.* *${v.title}*
+
+> ⴵ *Duración ›* ${v.duration || 'N/A'}
+> ❖ *Subido ›* ${v.published || 'N/A'}
+> ✿ *Vistas ›* ${v.views || 'N/A'}
+> ☘︎ *Canal ›* ${v.channel?.name || 'N/A'}${v.channel?.verified ? ' ✓' : ''}
+> ❒ *Url ›* ${v.url}`.trim()
+      ).join('\n\n╾۪〬─ ┄۫╌ ׄ┄┈۪ ─〬 ׅ┄╌ ۫┈ ─ׄ─۪〬 ┈ ┄۫╌ ─ׄ〬╼\n\n') +
+      `\n\n> Responde con *${usedPrefix}${command} <número>* para elegir un video.`
+
+      const b64 = await getB64()
+      await sock.relayMessage(msg.chat, {
+        extendedTextMessage: {
+          text: caption,
+          matchedText: 'https://youtu.be/',
+          description: 'Selecciona un video',
+          title: '𖹭  ׄ  ְ 🧋 𝐘𝐨𝐮𝐓𝐮𝐛𝐞 - 𝐒𝐞𝐚𝐫𝐜𝐡 ✩',
+          previewType: 'shadow',
+          jpegThumbnail: b64,
+          contextInfo: {
+            quotedMessage: msg.message,
+            participant: msg.sender,
+            stanzaId: msg.id,
+            remoteJid: msg.chat
+          }
+        }
+      }, { quoted: msg })
+    } catch (e) {
+      msg.reply(`> An unexpected error occurred while executing command *${usedPrefix + command}*. Please try again or contact support if the issue persists.\n> [Error: *${e.message}*]`)
+    }
+  }
+}
