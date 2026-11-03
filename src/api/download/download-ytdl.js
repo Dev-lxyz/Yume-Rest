@@ -1,18 +1,9 @@
-/*
- * YouTube Downloader (d.ymcdn.org)
- * Base  : https://d.ymcdn.org
- * Route : GET /download/ytdl3
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
 
-  const UA = 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7271.123 Mobile Safari/537.36'
-  const REGEX_YT = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/
+  const CNV = 'https://cnv.cx/v2'
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
+  const FRAME = 'https://frame.y2meta-uk.com'
 
   const client = axios.create({
     timeout: 30000,
@@ -21,7 +12,8 @@ module.exports = function (app) {
     maxRedirects: 5,
     headers: {
       'User-Agent': UA,
-      'Referer': 'https://id.ytmp3.mobi/'
+      'Referer': FRAME + '/',
+      'Origin': FRAME
     }
   })
 
@@ -47,114 +39,109 @@ module.exports = function (app) {
     return d
   }
 
-  // ═══════════════════════════════════════════
-  //  YTDL
-  // ═══════════════════════════════════════════
-  async function ytdl(url, format = 'mp3') {
-    const match = String(url).match(REGEX_YT)
-    if (!match) throw new Error('URL de YouTube inválida')
-    const videoId = match[1]
+  function extractVideoId(url) {
+    const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/)
+    return m ? m[1] : null
+  }
 
-    const fmt = String(format).toLowerCase()
-    if (!['mp3', 'mp4'].includes(fmt)) {
-      throw new Error('Format debe ser mp3 o mp4')
-    }
+  async function getKey(videoId) {
+    const res = await client.get(`${CNV}/sanity/key?id=${videoId}`)
+    const data = safeJson(res.data)
+    return data?.key || null
+  }
 
-    // 1. Init
-    const initRes = await client.get('https://d.ymcdn.org/api/v1/init', {
-      params: { p: 'y', 23: '1llum1n471', _: Math.random() }
-    })
-    const init = safeJson(initRes.data)
-    if (!init?.convertURL) throw new Error('No se pudo iniciar el servidor')
-
-    // 2. Convert
-    const convRes = await client.get(init.convertURL, {
-      params: { v: videoId, f: fmt, _: Math.random() }
-    })
-    const convert = safeJson(convRes.data)
-    if (!convert) throw new Error('Respuesta de conversión inválida')
-    if (!convert.downloadURL) throw new Error('No se devolvió URL de descarga')
-    if (!convert.progressURL) {
-      // Si no hay progressURL, ya está listo
-      return {
-        title: convert.title || null,
-        format: fmt,
-        download_url: convert.downloadURL,
-        videoId
-      }
-    }
-
-    // 3. Polling progreso
-    let progress = 0
-    let title = convert.title || ''
-    let attempts = 0
-    const maxAttempts = 20
-
-    while (progress < 3 && attempts < maxAttempts) {
-      try {
-        const { data } = await client.get(convert.progressURL)
-        const status = safeJson(data)
-        if (!status) { attempts++; continue }
-        if (status.error > 0) throw new Error(`Error del servidor: ${status.error}`)
-        progress = status.progress || 0
-        if (status.title) title = status.title
-        if (progress < 3) {
-          attempts++
-          await new Promise(r => setTimeout(r, 250))
+  async function convert(key, videoId, format, videoQuality, audioBitrate) {
+    const res = await client.post(
+      `${CNV}/converter`,
+      new URLSearchParams({
+        link: `https://youtu.be/${videoId}`,
+        format,
+        audioBitrate: String(audioBitrate),
+        videoQuality: String(videoQuality),
+        filenameStyle: 'pretty',
+        vCodec: 'h264'
+      }).toString(),
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'accept': '*/*',
+          'key': key
         }
-      } catch (e) {
-        if (e.message.includes('Error del servidor')) throw e
-        attempts++
-        await new Promise(r => setTimeout(r, 250))
       }
-    }
-
-    if (attempts >= maxAttempts) throw new Error('Tiempo agotado')
-
+    )
+    const data = safeJson(res.data)
     return {
-      title,
-      format: fmt,
-      download_url: convert.downloadURL,
-      videoId
+      url: data?.url || null,
+      filename: data?.filename || null,
+      status: data?.status || null
     }
   }
 
-  // ============================
-  //  GET /download/ytdl3
-  // ============================
+  async function getTitle(videoId) {
+    try {
+      const res = await client.get(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`
+      )
+      const data = safeJson(res.data)
+      return data?.title || 'Unknown'
+    } catch {
+      return 'Unknown'
+    }
+  }
+
   app.get('/download/youtube', async (req, res) => {
     try {
-      const { url, format = 'mp3' } = req.query
+      const { url } = req.query
 
       if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
-        })
+        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
       }
 
-      const fmt = String(format).toLowerCase()
-      if (!['mp3', 'mp4'].includes(fmt)) {
-        return res.json({
-          status: false,
-          message: '❀ format debe ser mp3 o mp4'
-        })
+      const videoId = extractVideoId(url)
+      if (!videoId) {
+        return res.json({ status: false, message: '❀ Video ID inválido' })
       }
 
-      const cacheKey = `${url}::${fmt}`
-      const cached = getCache(cacheKey)
+      const cached = getCache(videoId)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
-      const data = await ytdl(url, fmt)
 
-      setCache(cacheKey, data)
+      // Título + key en paralelo
+      const [title, key] = await Promise.all([getTitle(videoId), getKey(videoId)])
+      if (!key) throw new Error('No se pudo obtener key')
+
+      const mp4Qualities = [1080, 720, 360, 240, 144]
+      const mp3Qualities = [320, 256, 128]
+
+      // Convertir todas las calidades en paralelo
+      const [mp4, mp3] = await Promise.all([
+        Promise.all(
+          mp4Qualities.map(async q => {
+            const { url: u, filename, status } = await convert(key, videoId, 'mp4', q, 128).catch(() => ({ url: null, filename: null, status: null }))
+            return { quality: `${q}p`, format: 'mp4', url: u, filename, status }
+          })
+        ),
+        Promise.all(
+          mp3Qualities.map(async q => {
+            const { url: u, filename, status } = await convert(key, videoId, 'mp3', 720, q).catch(() => ({ url: null, filename: null, status: null }))
+            return { quality: `${q}kbps`, format: 'mp3', url: u, filename, status }
+          })
+        )
+      ])
+
+      const data = {
+        videoId,
+        title,
+        mp4,
+        mp3,
+        total_mp4: mp4.filter(m => m.url).length,
+        total_mp3: mp3.filter(m => m.url).length
+      }
+
+      setCache(videoId, data)
 
       res.json({
         status: true,
@@ -164,10 +151,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
   })
 
