@@ -22,17 +22,20 @@ function formatBytes(bytes) {
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  'Referer': 'https://latanime.org/'
+  'Referer': 'https://latanime.org/', // <-- ESTE, no el de Nexus
+  'Accept': 'application/json, text/plain, */*',
+  'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+  'X-Requested-With': 'XMLHttpRequest'
 }
 
 // ─── Search ───
 async function searchLatanime(query) {
   const searchUrl = `https://latanime.org/api/search?q=${encodeURIComponent(query)}`
   const apiHeaders = {
-    'User-Agent': HEADERS['User-Agent'],
-    'Accept': 'application/json, text/plain, */*',
-    'X-Requested-With': 'XMLHttpRequest',
-    'Referer': 'https://latanime.org/'
+  'User-Agent': HEADERS['User-Agent'],
+  'Accept': 'application/json, text/plain, */*',
+  'X-Requested-With': 'XMLHttpRequest',
+  'Referer': 'https://latanime.org/' // <-- no Nexus
   }
 
   let results = []

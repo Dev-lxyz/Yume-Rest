@@ -166,7 +166,7 @@ module.exports = function (app) {
       if (!query) {
         return res.status(400).json({
           status: false,
-          error: 'Falta ?slug= o ?package= o ?url='
+          message: 'Falta parámetros como ?slug= o ?package= o ?url='
         })
       }
 
@@ -180,7 +180,7 @@ module.exports = function (app) {
     } catch (e) {
       res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })

@@ -11,7 +11,6 @@ const PORT = process.env.PORT || 3000
 const database = require('./database/db.js')
 const { getEndpointHealth, getTopIpsSummary } = require('./src/handler.js')
 const auth = require('./database/users.js')
-const adminState = require('./src/admin/state.js')
 
 require('./clear.js')
 const uploadDir = path.join(process.cwd(), "files")
@@ -271,59 +270,6 @@ app.use((req, res, next) => {
 app.use(auth.createApiKeyMiddleware())
 
 // ** ** *** *** ** ** *** *** ***
-// MANTENIMIENTO + ENDPOINTS BLOQUEADOS
-// ** ** *** *** ** ** *** *** ***
-app.use((req, res, next) => {
-  // Admin siempre puede pasar (aunque esté en mantenimiento)
-  if (req.path.startsWith('/admin')) return next()
-
-  // Endpoint bloqueado individualmente desde el panel admin
-  let blocked = false
-  try { blocked = adminState.isEndpointDisabled?.(req.path) || false } catch {}
-  if (blocked) {
-    return res.status(403).json({
-      status: 403,
-      creator: settings.apiSettings.creator,
-      error: 'Endpoint disabled',
-      path: req.path
-    })
-  }
-
-  // Modo mantenimiento
-  let m = { enabled: false }
-  try { m = adminState.getMaintenance?.() || { enabled: false } } catch {}
-  if (!m.enabled) return next()
-
-  // Rutas exentas durante mantenimiento
-  const exempt = [
-    '/status-page', '/top-endpoints', '/top-users',
-    '/auth/login', '/auth/register', '/profile',
-    '/admin', '/maintenance',
-    '/public/favicon.ico', '/files', '/src'
-  ]
-  if (exempt.some(r => req.path === r || req.path.startsWith(r + '/'))) {
-    return next()
-  }
-
-  // 🎨 Content negotiation: navegador → HTML, API → JSON
-  const preferred = req.accepts(['json', 'html'])
-
-  if (preferred === 'html') {
-    return res.status(503).sendFile(
-      path.join(__dirname, 'public', 'maintenance.html')
-    )
-  }
-
-  return res.status(503).json({
-    status: 503,
-    creator: settings.apiSettings.creator,
-    maintenance: true,
-    message: m.message,
-    since: m.since
-  })
-})
-
-// ** ** *** *** ** ** *** *** ***
 // CARGAR RUTAS DINÁMICAS
 // ** ** *** *** ** ** *** *** ***
 let totalRoutes = 0
@@ -358,12 +304,6 @@ const h = chalk.blueBright('╭────────────────�
 const t = chalk.blueBright('╰────────────────────────────···')
 const v = chalk.blueBright('│')
 
-let maintenanceStatus = 'OFF'
-try {
-  const mt = adminState.getMaintenance?.()
-  if (mt?.enabled) maintenanceStatus = 'ON'
-} catch {}
-
 console.log('\n' + h)
 console.log(v, chalk.cyan('🍜 API STATUS'))
 console.log(v, `Routers     : ${totalRoutes}`)
@@ -371,8 +311,6 @@ console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoi
 console.log(v, `Users       : ${auth.getUsersSummary().total}`)
 console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
 console.log(v, `Requests    : ${database.requests}`)
-console.log(v, `Maintenance : ${maintenanceStatus}`)
-console.log(v, `Admin Panel : http://localhost:${PORT}/admin`)
 console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
@@ -391,7 +329,6 @@ app.get('/status-page', async (req, res) => {
   try { geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data } catch { geo = { error: true } }
 
   const sys = getSystemInfo()
-  const m = adminState.getMaintenance?.() || { enabled: false, since: null }
 
   res.json({
     creator: settings.apiSettings.creator,
@@ -402,10 +339,6 @@ app.get('/status-page', async (req, res) => {
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
     users: auth.getUsersSummary().total,
-    maintenance: {
-      enabled: m.enabled,
-      since: m.since
-    },
     date: new Date().toISOString(),
     latency: Date.now() - start + "ms",
     version: settings.version,
@@ -530,23 +463,13 @@ app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'register.html')) })
 
-// Maintenance page (accesible directo también)
-app.get('/maintenance', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'maintenance.html'))
-})
-
-// Admin panel
-app.get('/admin', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'dash', 'admin.html'))
-})
-
 // ** ** *** *** ** ** *** *** ***
 // 404 + 500
 // ** ** *** *** ** ** *** *** ***
-app.use((req, res) => { res.status(404).sendFile(path.join(__dirname, 'public', '404.html')) })
+app.use((req, res) => { res.status(404).sendFile(path.join(__dirname, 'public', 'code', '404.html')) })
 app.use((err, req, res, next) => {
   console.error(err.stack)
-  res.status(500).sendFile(path.join(__dirname, 'public', '500.html'))
+  res.status(500).sendFile(path.join(__dirname, 'public', 'code', '500.html'))
 })
 
 app.listen(PORT, () => {

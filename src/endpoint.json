@@ -3569,9 +3569,9 @@
           "status": true
         },
         {
-          "name": "𝗦𝘁𝗮𝘁𝘂𝘀 𝗣𝗶𝗻𝗴",
-          "desc": "status free api ping.",
-          "path": "/api/ping",
+          "name": "𝗦𝘁𝗮𝘁𝘂𝘀 𝗜𝗻𝗳𝗼",
+          "desc": "status api información.",
+          "path": "/api/info",
           "method": "GET",
           "status": true
         },
