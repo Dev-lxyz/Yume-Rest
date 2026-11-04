@@ -2,45 +2,96 @@ const { File } = require('megajs')
 
 module.exports = function (app) {
 
-  // Helper: reconstruir la URL de MEGA aunque el # se haya perdido
-  const rebuildMegaUrl = (raw) => {
-    if (!raw) return null
-    let url = decodeURIComponent(raw).trim()
+  /**
+   * Rescata la URL de MEGA desde cualquier texto.
+   * Acepta:
+   *   - https://mega.nz/file/ID#KEY
+   *   - https://mega.nz/#!ID!KEY
+   *   - Texto con la URL embebida (ej: mensaje de WhatsApp)
+   *   - URL sin # pero con la key separada (?key=...)
+   */
+  const extractMegaUrl = (text) => {
+    if (!text) return null
+    const clean = decodeURIComponent(text).trim()
 
-    // Formato nuevo: /file/ID#KEY  o  /file/ID (sin hash → buscar key en otro parámetro)
-    // Formato legacy: /#!ID!KEY
-    const legacy = url.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/)
+    // Formato legacy: #!ID!KEY
+    const legacy = clean.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/)
     if (legacy) return `https://mega.nz/#!${legacy[1]}!${legacy[2]}`
 
-    const modern = url.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)(?:#([A-Za-z0-9_-]+))?/)
-    if (modern) {
-      if (modern[2]) return `https://mega.nz/file/${modern[1]}#${modern[2]}`
-      return null // falta key
-    }
+    // Formato nuevo: /file/ID#KEY
+    const modern = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/)
+    if (modern) return `https://mega.nz/file/${modern[1]}#${modern[2]}`
+
+    // Formato nuevo sin # pero con ID y KEY separados por espacio/coma (rescatado de un mensaje)
+    // Ej: "https://mega.nz/file/ID KEY"
+    const loose = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)[\s,;]+([A-Za-z0-9_-]+)/)
+    if (loose) return `https://mega.nz/file/${loose[1]}#${loose[2]}`
+
+    // Solo /file/ID sin KEY → inválido
+    const justId = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)/)
+    if (justId) return `https://mega.nz/file/${justId[1]}` // sin key, se detecta abajo
+
     return null
   }
 
+  /**
+   * Une la URL base con una key separada (cuando el # se cortó).
+   */
+  const joinKey = (baseUrl, key) => {
+    if (!baseUrl || !key) return baseUrl
+    if (baseUrl.includes('#')) return baseUrl
+    if (baseUrl.includes('/file/') || baseUrl.includes('/folder/')) {
+      return `${baseUrl}#${key}`
+    }
+    // Legacy sin #
+    const idMatch = baseUrl.match(/mega\.nz\/([A-Za-z0-9_-]+)$/)
+    if (idMatch) return `https://mega.nz/#!${idMatch[1]}!${key}`
+    return baseUrl
+  }
+
+  /**
+   * Detecta si la URL tiene la clave para descifrar.
+   */
+  const hasKey = (url) => {
+    if (!url) return false
+    // Formato legacy: #!ID!KEY
+    if (/mega\.nz\/#![A-Za-z0-9_-]+![A-Za-z0-9_-]+/.test(url)) return true
+    // Formato nuevo: /file/ID#KEY
+    if (/mega\.nz\/(?:file|folder)\/[A-Za-z0-9_-]+#[A-Za-z0-9_-]+/.test(url)) return true
+    return false
+  }
+
   app.get('/download/mega', async (req, res) => {
-    // Acepta ?url=... o ?url=...&key=... (por si el # se corta)
-    const { url, key } = req.query
+    // Acepta ?url=, ?text=, ?key=
+    let { url, text, key } = req.query
+    const input = url || text
 
-    if (!url) {
-      return res.status(400).json({ status: false, message: 'Falta el parámetro url' })
-    }
-
-    // Si el usuario pasó la key por separado (porque el # se cortó)
-    let fullUrl = url
-    if (key && !url.includes('#')) {
-      fullUrl = `${url}#${key}`
-    }
-
-    const megaUrl = rebuildMegaUrl(fullUrl)
-
-    if (!megaUrl) {
+    if (!input) {
       return res.status(400).json({
         status: false,
-        message: 'URL de MEGA inválida o sin clave. Formatos aceptados: https://mega.nz/file/ID#KEY o https://mega.nz/#!ID!KEY',
-        hint: 'Si el # se corta, envía también ?key=TU_CLAVE'
+        message: 'Falta el parámetro url o text (pega el link completo de MEGA)'
+      })
+    }
+
+    // 1. Rescatar la URL de MEGA del texto
+    let megaUrl = extractMegaUrl(input)
+
+    // 2. Si vino key separada y la URL no tiene #, unirlas
+    if (megaUrl && key && !megaUrl.includes('#')) {
+      megaUrl = joinKey(megaUrl, key)
+    }
+
+    // 3. Verificar que la URL tenga la clave para descifrar
+    if (!megaUrl || !hasKey(megaUrl)) {
+      return res.status(400).json({
+        status: false,
+        message: 'No se pudo extraer la clave de descifrado de MEGA.',
+        hint: 'Pega el link COMPLETO (con el #). Ejemplos válidos:',
+        ejemplos: [
+          'https://mega.nz/file/ID#KEY',
+          'https://mega.nz/#!ID!KEY'
+        ],
+        recibido: input
       })
     }
 
@@ -59,25 +110,34 @@ module.exports = function (app) {
         }
       })
     } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
+      res.status(502).json({
+        status: false,
+        message: e.message,
+        url_usada: megaUrl
+      })
     }
   })
 
-  // Endpoint POST por si el usuario prefiere mandar body (evita problemas con #)
+  // POST para cuando el bot pueda enviar el body
   app.post('/download/mega', async (req, res) => {
-    const { url, key } = req.body || {}
-    if (!url) {
-      return res.status(400).json({ status: false, message: 'Falta el parámetro url' })
+    const { url, text, key } = req.body || {}
+    const input = url || text
+
+    if (!input) {
+      return res.status(400).json({ status: false, message: 'Falta url o text' })
     }
 
-    let fullUrl = url
-    if (key && !url.includes('#')) {
-      fullUrl = `${url}#${key}`
+    let megaUrl = extractMegaUrl(input)
+    if (megaUrl && key && !megaUrl.includes('#')) {
+      megaUrl = joinKey(megaUrl, key)
     }
 
-    const megaUrl = rebuildMegaUrl(fullUrl)
-    if (!megaUrl) {
-      return res.status(400).json({ status: false, message: 'URL de MEGA inválida o sin clave' })
+    if (!megaUrl || !hasKey(megaUrl)) {
+      return res.status(400).json({
+        status: false,
+        message: 'No se pudo extraer la clave',
+        recibido: input
+      })
     }
 
     try {
@@ -94,7 +154,7 @@ module.exports = function (app) {
         }
       })
     } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
+      res.status(502).json({ status: false, message: e.message, url_usada: megaUrl })
     }
   })
 }

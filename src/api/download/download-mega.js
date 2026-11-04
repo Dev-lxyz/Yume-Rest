@@ -1,160 +1,82 @@
-const { File } = require('megajs')
+const axios = require('axios');
 
 module.exports = function (app) {
-
-  /**
-   * Rescata la URL de MEGA desde cualquier texto.
-   * Acepta:
-   *   - https://mega.nz/file/ID#KEY
-   *   - https://mega.nz/#!ID!KEY
-   *   - Texto con la URL embebida (ej: mensaje de WhatsApp)
-   *   - URL sin # pero con la key separada (?key=...)
-   */
-  const extractMegaUrl = (text) => {
-    if (!text) return null
-    const clean = decodeURIComponent(text).trim()
-
-    // Formato legacy: #!ID!KEY
-    const legacy = clean.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/)
-    if (legacy) return `https://mega.nz/#!${legacy[1]}!${legacy[2]}`
-
-    // Formato nuevo: /file/ID#KEY
-    const modern = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/)
-    if (modern) return `https://mega.nz/file/${modern[1]}#${modern[2]}`
-
-    // Formato nuevo sin # pero con ID y KEY separados por espacio/coma (rescatado de un mensaje)
-    // Ej: "https://mega.nz/file/ID KEY"
-    const loose = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)[\s,;]+([A-Za-z0-9_-]+)/)
-    if (loose) return `https://mega.nz/file/${loose[1]}#${loose[2]}`
-
-    // Solo /file/ID sin KEY → inválido
-    const justId = clean.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)/)
-    if (justId) return `https://mega.nz/file/${justId[1]}` // sin key, se detecta abajo
-
-    return null
-  }
-
-  /**
-   * Une la URL base con una key separada (cuando el # se cortó).
-   */
-  const joinKey = (baseUrl, key) => {
-    if (!baseUrl || !key) return baseUrl
-    if (baseUrl.includes('#')) return baseUrl
-    if (baseUrl.includes('/file/') || baseUrl.includes('/folder/')) {
-      return `${baseUrl}#${key}`
+  // Función para extraer el handle y la key del link de MEGA
+  const parseMegaLink = (megaUrl) => {
+    // Formato nuevo: https://mega.nz/file/ID#KEY
+    const modernMatch = megaUrl.match(/mega\.nz\/(?:file|folder)\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/);
+    if (modernMatch) {
+      return { handle: modernMatch[1], key: modernMatch[2] };
     }
-    // Legacy sin #
-    const idMatch = baseUrl.match(/mega\.nz\/([A-Za-z0-9_-]+)$/)
-    if (idMatch) return `https://mega.nz/#!${idMatch[1]}!${key}`
-    return baseUrl
-  }
-
-  /**
-   * Detecta si la URL tiene la clave para descifrar.
-   */
-  const hasKey = (url) => {
-    if (!url) return false
-    // Formato legacy: #!ID!KEY
-    if (/mega\.nz\/#![A-Za-z0-9_-]+![A-Za-z0-9_-]+/.test(url)) return true
-    // Formato nuevo: /file/ID#KEY
-    if (/mega\.nz\/(?:file|folder)\/[A-Za-z0-9_-]+#[A-Za-z0-9_-]+/.test(url)) return true
-    return false
-  }
+    // Formato antiguo: https://mega.nz/#!ID!KEY
+    const legacyMatch = megaUrl.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/);
+    if (legacyMatch) {
+      return { handle: legacyMatch[1], key: legacyMatch[2] };
+    }
+    return null;
+  };
 
   app.get('/download/mega', async (req, res) => {
-    // Acepta ?url=, ?text=, ?key=
-    let { url, text, key } = req.query
-    const input = url || text
+    // El parámetro 'url' debe llegar con el '#' codificado como '%23' o vía POST.
+    const { url } = req.query;
 
-    if (!input) {
+    if (!url) {
+      return res.status(400).json({ status: false, message: 'Falta el parámetro url' });
+    }
+
+    const parsed = parseMegaLink(decodeURIComponent(url));
+    if (!parsed) {
       return res.status(400).json({
         status: false,
-        message: 'Falta el parámetro url o text (pega el link completo de MEGA)'
-      })
+        message: 'URL de MEGA inválida o formato no reconocido.',
+        hint: 'Formatos aceptados: https://mega.nz/file/ID#KEY o https://mega.nz/#!ID!KEY'
+      });
     }
 
-    // 1. Rescatar la URL de MEGA del texto
-    let megaUrl = extractMegaUrl(input)
-
-    // 2. Si vino key separada y la URL no tiene #, unirlas
-    if (megaUrl && key && !megaUrl.includes('#')) {
-      megaUrl = joinKey(megaUrl, key)
-    }
-
-    // 3. Verificar que la URL tenga la clave para descifrar
-    if (!megaUrl || !hasKey(megaUrl)) {
-      return res.status(400).json({
-        status: false,
-        message: 'No se pudo extraer la clave de descifrado de MEGA.',
-        hint: 'Pega el link COMPLETO (con el #). Ejemplos válidos:',
-        ejemplos: [
-          'https://mega.nz/file/ID#KEY',
-          'https://mega.nz/#!ID!KEY'
-        ],
-        recibido: input
-      })
-    }
+    const { handle, key } = parsed;
 
     try {
-      const file = File.fromURL(megaUrl)
-      await file.loadAttributes()
+      // Petición a la API de MEGA para obtener el enlace de descarga
+      const apiPayload = [{
+        'a': 'g',      // Acción: 'get'
+        'g': 1,        // Indica que es un archivo público
+        'n': handle    // El handle (ID) del archivo
+      }];
 
+      const { data } = await axios.post('https://g.api.mega.co.nz/cs', apiPayload, {
+        headers: { 'Content-Type': 'application/json' },
+        timeout: 15000
+      });
+
+      const fileInfo = data[0];
+
+      if (!fileInfo || !fileInfo.g) {
+        return res.status(502).json({
+          status: false,
+          message: 'La API de MEGA no devolvió un enlace de descarga válido.',
+          api_response: fileInfo
+        });
+      }
+
+      // fileInfo.g es el enlace directo al archivo cifrado en los servidores de MEGA
       res.json({
         status: true,
         data: {
-          name: file.name,
-          size: file.size,
-          size_formatted: (file.size / 1048576).toFixed(2) + ' MB',
-          download_url: file.downloadURL,
-          source: megaUrl
+          filename: fileInfo.at ? fileInfo.at.n : null, // El nombre del archivo
+          size_bytes: fileInfo.s,
+          size_formatted: (fileInfo.s / 1048576).toFixed(2) + ' MB',
+          download_url: fileInfo.g, // Enlace de descarga directo (archivo cifrado)
+          decryption_key: key,      // La clave para descifrar el archivo
+          source: decodeURIComponent(url)
         }
-      })
+      });
+
     } catch (e) {
-      res.status(502).json({
+      res.status(500).json({
         status: false,
-        message: e.message,
-        url_usada: megaUrl
-      })
+        message: 'Error al contactar la API de MEGA.',
+        error: e.message
+      });
     }
-  })
-
-  // POST para cuando el bot pueda enviar el body
-  app.post('/download/mega', async (req, res) => {
-    const { url, text, key } = req.body || {}
-    const input = url || text
-
-    if (!input) {
-      return res.status(400).json({ status: false, message: 'Falta url o text' })
-    }
-
-    let megaUrl = extractMegaUrl(input)
-    if (megaUrl && key && !megaUrl.includes('#')) {
-      megaUrl = joinKey(megaUrl, key)
-    }
-
-    if (!megaUrl || !hasKey(megaUrl)) {
-      return res.status(400).json({
-        status: false,
-        message: 'No se pudo extraer la clave',
-        recibido: input
-      })
-    }
-
-    try {
-      const file = File.fromURL(megaUrl)
-      await file.loadAttributes()
-      res.json({
-        status: true,
-        data: {
-          name: file.name,
-          size: file.size,
-          size_formatted: (file.size / 1048576).toFixed(2) + ' MB',
-          download_url: file.downloadURL,
-          source: megaUrl
-        }
-      })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message, url_usada: megaUrl })
-    }
-  })
-}
+  });
+};
