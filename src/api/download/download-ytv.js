@@ -3,6 +3,9 @@ module.exports = function (app) {
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36'
 
+  // ← Pon tu apikey de NeoXR aquí o en process.env.NEOXR_KEY
+  const NEOXR_KEY = process.env.NEOXR_KEY || 'russellxz'
+
   const client = axios.create({
     timeout: 30000,
     validateStatus: s => s < 600,
@@ -20,11 +23,15 @@ module.exports = function (app) {
     if (Date.now() > item.exp) { cache.delete(key); return null }
     return item.data
   }
+
   function setCache(key, data) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
+
   function safeJson(d) {
-    if (typeof d === 'string') { try { return JSON.parse(d) } catch { return null } }
+    if (typeof d === 'string') {
+      try { return JSON.parse(d) } catch { return null }
+    }
     return d
   }
 
@@ -42,16 +49,16 @@ module.exports = function (app) {
 
   async function fetchMetadata(id) {
     try {
-      const { data } = await client.get(
+      const { data: raw } = await client.get(
         `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`
       )
-      const parsed = safeJson(data)
+      const data = safeJson(raw) || raw
       return {
-        title: parsed?.title || 'YouTube Video',
-        author: parsed?.author_name || null,
-        thumbnail: parsed?.thumbnail_url || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-        width: parsed?.width || null,
-        height: parsed?.height || null
+        title: data.title,
+        author: data.author_name || null,
+        thumbnail: data.thumbnail_url,
+        width: data.width || null,
+        height: data.height || null
       }
     } catch {
       return {
@@ -86,19 +93,28 @@ module.exports = function (app) {
         },
         { headers, timeout: 20000 }
       )
-      const conv = safeJson(convRaw)
+      const conv = safeJson(convRaw) || convRaw
 
       if (!conv?.statusUrl) return null
 
       for (let i = 0; i < 25; i++) {
         await sleep(1500)
-        const { data } = await client.get(conv.statusUrl, { headers, timeout: 15000 })
-        const j = safeJson(data)
+        const { data: statusRaw } = await client.get(conv.statusUrl, {
+          headers, timeout: 15000
+        })
+        const data = safeJson(statusRaw) || statusRaw
 
-        if (j?.status === 'completed' && j?.downloadUrl) {
-          return { url: j.downloadUrl, quality: conv.selectedQuality || quality }
+        if (data?.status === 'completed' && data?.downloadUrl) {
+          return {
+            url: data.downloadUrl,
+            quality: conv.selectedQuality || quality,
+            filename: data.filename || null,
+            size: data.filesize || data.size || null,
+            extension: 'mp4'
+          }
         }
-        if (['failed', 'error'].includes(j?.status)) break
+
+        if (['failed', 'error'].includes(data?.status)) break
       }
       return null
     } catch {
@@ -107,54 +123,29 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  FUENTE 2: y2meta (cnv.cx)
+  //  FUENTE 2: NeoXR (misma que usa aio/v3)
   // ═══════════════════════════════════════════
-  async function convertViaY2Meta(videoId, quality) {
+  async function convertViaNeoxr(url, quality) {
     try {
-      const CNV = 'https://cnv.cx/v2'
-      const FRAME = 'https://frame.y2meta-uk.com'
-
-      const http = axios.create({
-        headers: {
-          'User-Agent': UA,
-          'Referer': FRAME + '/',
-          'Origin': FRAME
-        },
-        timeout: 25000,
-        validateStatus: () => true
-      })
-
-      const qualityNum = String(quality).replace(/p$/i, '') // "720p" -> "720"
-
-      // 1. Pedir key de sesión
-      const keyRes = await http.get(`${CNV}/sanity/key?id=${videoId}`)
-      const keyData = safeJson(keyRes.data)
-      if (!keyData?.key) return null
-
-      // 2. POST al converter
-      const payload = new URLSearchParams({
-        link: `https://youtu.be/${videoId}`,
-        format: 'mp4',
-        videoQuality: qualityNum,
-        audioBitrate: '128',
-        filenameStyle: 'pretty',
-        vCodec: 'h264'
-      }).toString()
-
-      const convRes = await http.post(`${CNV}/converter`, payload, {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'key': keyData.key
+      const { data: raw } = await client.get(
+        'https://api.neoxr.eu/api/ytmp4',
+        {
+          params: { url, quality, apikey: NEOXR_KEY },
+          headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+          timeout: 45000
         }
-      })
-      const data = safeJson(convRes.data)
+      )
+      const data = safeJson(raw) || raw
 
-      if (!data?.url) return null
+      if (!data?.status || !data?.data?.url) return null
 
       return {
-        url: data.url,
-        quality,
-        filename: data.filename || null
+        url: data.data.url,
+        quality: data.data.quality || quality,
+        filename: data.data.filename || null,
+        size: data.data.size || null,
+        extension: data.data.extension || 'mp4',
+        raw: data.data
       }
     } catch {
       return null
@@ -169,8 +160,8 @@ module.exports = function (app) {
     let source = 'convert1s'
 
     if (!result?.url) {
-      result = await convertViaY2Meta(id, quality)
-      source = 'y2meta'
+      result = await convertViaNeoxr(url, quality)
+      source = 'neoxr'
     }
 
     if (!result?.url) return null
@@ -185,12 +176,18 @@ module.exports = function (app) {
       const { url, quality = '720p' } = req.query
 
       if (!url) {
-        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
+        return res.json({
+          status: false,
+          message: '❀ Falta parametro ?url='
+        })
       }
 
       const id = extractVideoId(url)
       if (!id) {
-        return res.json({ status: false, message: '❀ URL de YouTube inválida' })
+        return res.json({
+          status: false,
+          message: '❀ URL de YouTube inválida'
+        })
       }
 
       const q = String(quality).toLowerCase().replace(/p$/, '') + 'p'
@@ -212,6 +209,7 @@ module.exports = function (app) {
 
       const started = Date.now()
 
+      // Metadata + descarga en paralelo
       const [metadata, download] = await Promise.all([
         fetchMetadata(id),
         getDownload(url, id, q)
@@ -226,17 +224,23 @@ module.exports = function (app) {
       }
 
       const data = {
+        platform: 'youtube',
         id,
         title: metadata.title,
         author: metadata.author,
         thumbnail: metadata.thumbnail,
-        url: `https://www.youtube.com/watch?v=${id}`,
-        format: 'mp4',
         type: 'video',
+        format: 'mp4',
         quality: download.quality || q,
-        filename: download.filename || null,
-        download_url: download.url,
-        source: download.source
+        url: download.url,
+        source: download.source,
+        raw: {
+          filename: download.filename || metadata.title,
+          quality: download.quality || q,
+          size: download.size || null,
+          extension: download.extension || 'mp4',
+          url: download.url
+        }
       }
 
       setCache(cacheKey, data)
