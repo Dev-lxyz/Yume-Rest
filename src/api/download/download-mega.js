@@ -15,6 +15,12 @@ const sha256 = (b) => crypto.createHash('sha256').update(b).digest()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const b64url = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
 
+function aesDecryptEcb(key, data) {
+  const d = crypto.createDecipheriv('aes-128-ecb', key, null)
+  d.setAutoPadding(false)
+  return Buffer.concat([d.update(data), d.final()])
+}
+
 function aesDecryptCbcZeroIv(key, data) {
   const d = crypto.createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, 0))
   d.setAutoPadding(false)
@@ -97,10 +103,12 @@ async function megaRequest(body) {
       try { data = await res.json() } catch { data = res.status }
 
       if (data === -3 || (Array.isArray(data) && data.length === 1 && data[0] === -3)) {
-        await sleep(700); continue
+        await sleep(700)
+        continue
       }
       if (data === -4 || (Array.isArray(data) && data.length === 1 && data[0] === -4)) {
-        await sleep(2500); continue
+        await sleep(2500)
+        continue
       }
       return data
     } catch (e) {
@@ -139,7 +147,7 @@ function getMime(filename) {
   return map[ext] || 'application/octet-stream'
 }
 
-async function getMegaInfo(link) {
+async function downloadMega(link) {
   const parsed = parseMegaLink(link)
   if (!parsed) throw new MEGAError('Link inválido. Usa: https://mega.nz/file/ID#KEY')
 
@@ -171,13 +179,9 @@ async function getMegaInfo(link) {
     } catch {}
   }
 
-  return { filename, size: info.s || 0, downloadUrl: info.g, aesKey, nonce }
-}
+  const size = info.s || 0
 
-async function downloadMega(link) {
-  const { filename, size, downloadUrl, aesKey, nonce } = await getMegaInfo(link)
-
-  const dlRes = await fetch(downloadUrl, { headers: { 'user-agent': UA } })
+  const dlRes = await fetch(info.g, { headers: { 'user-agent': UA } })
   if (!dlRes.ok) throw new MEGAError('HTTP ' + dlRes.status + ' al descargar')
 
   const encrypted = Buffer.from(await dlRes.arrayBuffer())
@@ -187,87 +191,44 @@ async function downloadMega(link) {
   return { filename, size, buffer: decrypted }
 }
 
-/* ============================================================
-   ENDPOINTS
-   ============================================================ */
+// ─── Endpoint Express ───
 module.exports = function (app) {
-  const handle = async (req, res) => {
-    const url = req.query.url || req.body?.url
-    const wantInfo = req.query.info === '1' || req.body?.info === true
-    const wantBase64 = req.query.base64 === '1' || req.body?.base64 === true
-
-    if (!url) {
-      return res.status(400).json({
-        status: false,
-        message: 'Falta el parámetro url',
-        examples: {
-          get_info: '/download/mega?url=https://mega.nz/file/ID%23KEY&info=1',
-          post: 'POST /download/mega {"url":"https://mega.nz/file/ID#KEY","info":true}'
-        }
-      })
-    }
-
-    if (!/mega\.nz/i.test(url)) {
-      return res.status(400).json({ status: false, message: 'URL de MEGA inválida', received: url })
-    }
-
-    if (!parseMegaLink(url)) {
-      return res.status(400).json({
-        status: false,
-        message: 'No se pudo extraer fileId/fileKey del link.',
-        received: url,
-        hint: 'Si el # se cortó, el cliente HTTP no envió la key. Usa POST o codifica el # como %23.',
-        valid_formats: ['https://mega.nz/file/ID#KEY', 'https://mega.nz/#!ID!KEY']
-      })
-    }
-
+  app.get('/download/mega', async (req, res) => {
     try {
-      if (wantInfo) {
-        const info = await getMegaInfo(url)
-        const sizeMb = (info.size / (1024 * 1024)).toFixed(2)
-        return res.json({
-          status: true,
-          data: {
-            filename: info.filename,
-            size_bytes: info.size,
-            size_formatted: `${sizeMb} MB`,
-            mime: getMime(info.filename),
-            source: url
-          }
+      const { url } = req.query
+
+      if (!url) {
+        return res.status(400).json({
+          status: false,
+          message: 'Falta el parámetro url',
+          example: '/download/mega?url=https://mega.nz/file/ID%23KEY'
         })
       }
 
-      const { filename, size, buffer } = await downloadMega(url)
-      const mime = getMime(filename)
+      const link = decodeURIComponent(url)
+
+      if (!parseMegaLink(link)) {
+        return res.status(400).json({
+          status: false,
+          message: 'Link inválido. Usa: https://mega.nz/file/ID#KEY',
+          received: link
+        })
+      }
+
+      const { filename, size, buffer } = await downloadMega(link)
       const sizeMb = (size / (1024 * 1024)).toFixed(2)
-
-      if (wantBase64) {
-        return res.json({
-          status: true,
-          data: {
-            filename,
-            size_bytes: size,
-            size_formatted: `${sizeMb} MB`,
-            mime,
-            base64: buffer.toString('base64'),
-            source: url
-          }
-        })
-      }
+      const mime = getMime(filename)
 
       res.setHeader('Content-Type', mime)
       res.setHeader('Content-Length', buffer.length)
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
       res.send(buffer)
+
     } catch (e) {
-      res.status(502).json({
+      res.status(500).json({
         status: false,
-        message: e.message || 'Error al procesar la descarga',
-        url_received: url
+        message: e.message || 'Error al procesar el link de MEGA'
       })
     }
-  }
-
-  app.get('/download/mega', handle)
-  app.post('/download/mega', handle)
+  })
 }
