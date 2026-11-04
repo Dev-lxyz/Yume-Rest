@@ -28,7 +28,7 @@
     "tough-cookie": "^6.0.2",
     "fast-xml-parser": "latest",
     "os": "latest",
-    "https-proxy-agent": "latest",
+    "megajs": "latest",
     "jsdom": "latest",
     "uuid": "^14.0.3"
   }
