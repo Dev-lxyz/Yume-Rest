@@ -3,9 +3,6 @@ module.exports = function (app) {
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36'
 
-  // ← Pon tu apikey de NeoXR aquí o en process.env.NEOXR_KEY
-  const NEOXR_KEY = process.env.NEOXR_KEY || 'russellxz'
-
   const client = axios.create({
     timeout: 30000,
     validateStatus: s => s < 600,
@@ -49,10 +46,9 @@ module.exports = function (app) {
 
   async function fetchMetadata(id) {
     try {
-      const { data: raw } = await client.get(
+      const { data } = await client.get(
         `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`
       )
-      const data = safeJson(raw) || raw
       return {
         title: data.title,
         author: data.author_name || null,
@@ -83,34 +79,34 @@ module.exports = function (app) {
         'Content-Type': 'application/json'
       }
 
-      const { data: convRaw } = await client.post(
+      const { data: conv } = await client.post(
         'https://hub.convert1s.com/api/download',
         {
           url,
           os: 'macos',
-          output: { type: 'video', format: 'mp4', quality },
+          output: {
+            type: 'video',
+            format: 'mp4',
+            quality
+          },
           audio: { bitrate: '320k' }
         },
         { headers, timeout: 20000 }
       )
-      const conv = safeJson(convRaw) || convRaw
 
       if (!conv?.statusUrl) return null
 
       for (let i = 0; i < 25; i++) {
         await sleep(1500)
-        const { data: statusRaw } = await client.get(conv.statusUrl, {
-          headers, timeout: 15000
+        const { data } = await client.get(conv.statusUrl, {
+          headers,
+          timeout: 15000
         })
-        const data = safeJson(statusRaw) || statusRaw
 
         if (data?.status === 'completed' && data?.downloadUrl) {
           return {
             url: data.downloadUrl,
-            quality: conv.selectedQuality || quality,
-            filename: data.filename || null,
-            size: data.filesize || data.size || null,
-            extension: 'mp4'
+            quality: conv.selectedQuality || quality
           }
         }
 
@@ -123,29 +119,61 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  FUENTE 2: NeoXR (misma que usa aio/v3)
+  //  FUENTE 2: ytmp3.mobi (fallback)
   // ═══════════════════════════════════════════
-  async function convertViaNeoxr(url, quality) {
+  async function convertViaYtmp3(videoId, quality) {
     try {
-      const { data: raw } = await client.get(
-        'https://api.neoxr.eu/api/ytmp4',
-        {
-          params: { url, quality, apikey: NEOXR_KEY },
-          headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-          timeout: 45000
-        }
-      )
-      const data = safeJson(raw) || raw
+      const cl = axios.create({
+        headers: {
+          'Origin': 'https://ytmp3.mobi',
+          'Referer': 'https://ytmp3.mobi/en8/',
+          'User-Agent': UA,
+          'Accept': '*/*'
+        },
+        timeout: 15000,
+        validateStatus: () => true
+      })
 
-      if (!data?.status || !data?.data?.url) return null
+      const { data: init } = await cl.get(
+        `https://a.ymcdn.org/api/v1/init?p=y&23=1llum1n471&_=${Date.now()}`
+      )
+      if (!init?.convertURL) return null
+
+      let { data } = await cl.get(
+        `${init.convertURL}&v=${videoId}&f=mp4&_=${Date.now()}`
+      )
+
+      let redirects = 0
+      while (data?.redirect > 0 && data?.redirectURL && redirects < 10) {
+        const res = await cl.get(
+          `${data.redirectURL}&v=${videoId}&f=mp4&_=${Date.now()}`
+        )
+        data = res.data
+        redirects++
+      }
+
+      if (!data || data.error) return null
+
+      let progress = 0
+      let downloadUrl = data.downloadURL
+
+      for (let i = 0; i < 20; i++) {
+        await sleep(2000)
+        if (!data.progressURL) break
+
+        const { data: status } = await cl.get(
+          `${data.progressURL}&_=${Date.now()}`
+        )
+        progress = status?.progress ?? 0
+        downloadUrl = status?.downloadURL || downloadUrl
+        if (progress >= 3) break
+      }
+
+      if (progress < 3 || !downloadUrl) return null
 
       return {
-        url: data.data.url,
-        quality: data.data.quality || quality,
-        filename: data.data.filename || null,
-        size: data.data.size || null,
-        extension: data.data.extension || 'mp4',
-        raw: data.data
+        url: downloadUrl.startsWith('//') ? `https:${downloadUrl}` : downloadUrl,
+        quality
       }
     } catch {
       return null
@@ -160,8 +188,8 @@ module.exports = function (app) {
     let source = 'convert1s'
 
     if (!result?.url) {
-      result = await convertViaNeoxr(url, quality)
-      source = 'neoxr'
+      result = await convertViaYtmp3(id, quality)
+      source = 'ytmp3'
     }
 
     if (!result?.url) return null
@@ -169,7 +197,7 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  GET /download/ytv
+  //  GET /download/ytv-2
   // ═══════════════════════════════════════════
   app.get('/download/ytv', async (req, res) => {
     try {
@@ -204,7 +232,11 @@ module.exports = function (app) {
       const cacheKey = `${id}::${q}`
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({ status: true, cached: true, data: cached })
+        return res.json({
+          status: true,
+          cached: true,
+          data: cached
+        })
       }
 
       const started = Date.now()
@@ -224,23 +256,16 @@ module.exports = function (app) {
       }
 
       const data = {
-        platform: 'youtube',
         id,
         title: metadata.title,
         author: metadata.author,
         thumbnail: metadata.thumbnail,
-        type: 'video',
+        url: `https://www.youtube.com/watch?v=${id}`,
         format: 'mp4',
+        type: 'video',
         quality: download.quality || q,
-        url: download.url,
-        source: download.source,
-        raw: {
-          filename: download.filename || metadata.title,
-          quality: download.quality || q,
-          size: download.size || null,
-          extension: download.extension || 'mp4',
-          url: download.url
-        }
+        download_url: download.url,
+        source: download.source
       }
 
       setCache(cacheKey, data)
@@ -253,7 +278,11 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      res.json({
+        status: false,
+        message: err.message
+      })
     }
   })
+
 }
