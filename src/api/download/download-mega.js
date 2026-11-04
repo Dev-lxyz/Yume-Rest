@@ -75,16 +75,8 @@ async function fetchMega(url) {
     throw new Error('La URL debe ser de mega.nz o mega.co.nz')
   }
 
-  const fileIdMatch = url.match(/\/file\/([a-zA-Z0-9_-]+)/)
-  if (!fileIdMatch) {
-    throw new Error('Solo se soportan URLs de archivo (/file/...). Las carpetas requieren más lógica.')
-  }
 
   const fileId = fileIdMatch[1]
-  const fileKey = url.includes('#') ? url.split('#')[1] : null
-  if (!fileKey) throw new Error('URL inválida: falta la clave después de #')
-
-  // Llamada a la API pública de Mega
   const { data } = await axios.post(
     'https://g.api.mega.co.nz/cs',
     [{ a: 'g', g: 1, p: fileId }],
