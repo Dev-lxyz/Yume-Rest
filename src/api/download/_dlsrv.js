@@ -554,7 +554,7 @@ module.exports = function (app) {
   })
 
   /* ---- AUDIO (quality opcional, random si falta) ---- */
-  app.get('/download/ytmp3-dlsrv', async (req, res) => {
+  app.get('/dlsrv', async (req, res) => {
     const { url, quality } = req.query
 
     if (!url) {
