@@ -1,12 +1,3 @@
-/*
- * YouTube Downloader (JSON o Directo con ?quality=)
- * Base  : https://cnv.cx/v2
- * Route : GET /download/youtube
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
 
 module.exports = function (app) {
   const axios = require('axios')
