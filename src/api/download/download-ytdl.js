@@ -19,7 +19,7 @@ module.exports = function (app) {
   })
 
   const cache = new Map()
-  const CACHE_TTL = 10 * 60 * 1000
+  const CACHE_TTL = 1 * 60 * 1000
 
   const MP4_QUALITIES = [1080, 720, 480, 360, 240, 144]
   const MP3_QUALITIES = [320, 256, 128]

@@ -20,15 +20,11 @@ module.exports = function (app) {
     if (Date.now() > item.exp) { cache.delete(key); return null }
     return item.data
   }
-
   function setCache(key, data) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
-
   function safeJson(d) {
-    if (typeof d === 'string') {
-      try { return JSON.parse(d) } catch { return null }
-    }
+    if (typeof d === 'string') { try { return JSON.parse(d) } catch { return null } }
     return d
   }
 
@@ -49,12 +45,13 @@ module.exports = function (app) {
       const { data } = await client.get(
         `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`
       )
+      const parsed = safeJson(data)
       return {
-        title: data.title,
-        author: data.author_name || null,
-        thumbnail: data.thumbnail_url,
-        width: data.width || null,
-        height: data.height || null
+        title: parsed?.title || 'YouTube Video',
+        author: parsed?.author_name || null,
+        thumbnail: parsed?.thumbnail_url || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        width: parsed?.width || null,
+        height: parsed?.height || null
       }
     } catch {
       return {
@@ -79,38 +76,29 @@ module.exports = function (app) {
         'Content-Type': 'application/json'
       }
 
-      const { data: conv } = await client.post(
+      const { data: convRaw } = await client.post(
         'https://hub.convert1s.com/api/download',
         {
           url,
           os: 'macos',
-          output: {
-            type: 'video',
-            format: 'mp4',
-            quality
-          },
+          output: { type: 'video', format: 'mp4', quality },
           audio: { bitrate: '320k' }
         },
         { headers, timeout: 20000 }
       )
+      const conv = safeJson(convRaw)
 
       if (!conv?.statusUrl) return null
 
       for (let i = 0; i < 25; i++) {
         await sleep(1500)
-        const { data } = await client.get(conv.statusUrl, {
-          headers,
-          timeout: 15000
-        })
+        const { data } = await client.get(conv.statusUrl, { headers, timeout: 15000 })
+        const j = safeJson(data)
 
-        if (data?.status === 'completed' && data?.downloadUrl) {
-          return {
-            url: data.downloadUrl,
-            quality: conv.selectedQuality || quality
-          }
+        if (j?.status === 'completed' && j?.downloadUrl) {
+          return { url: j.downloadUrl, quality: conv.selectedQuality || quality }
         }
-
-        if (['failed', 'error'].includes(data?.status)) break
+        if (['failed', 'error'].includes(j?.status)) break
       }
       return null
     } catch {
@@ -119,61 +107,54 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  FUENTE 2: ytmp3.mobi (fallback)
+  //  FUENTE 2: y2meta (cnv.cx)
   // ═══════════════════════════════════════════
-  async function convertViaYtmp3(videoId, quality) {
+  async function convertViaY2Meta(videoId, quality) {
     try {
-      const cl = axios.create({
+      const CNV = 'https://cnv.cx/v2'
+      const FRAME = 'https://frame.y2meta-uk.com'
+
+      const http = axios.create({
         headers: {
-          'Origin': 'https://ytmp3.mobi',
-          'Referer': 'https://ytmp3.mobi/en8/',
           'User-Agent': UA,
-          'Accept': '*/*'
+          'Referer': FRAME + '/',
+          'Origin': FRAME
         },
-        timeout: 15000,
+        timeout: 25000,
         validateStatus: () => true
       })
 
-      const { data: init } = await cl.get(
-        `https://a.ymcdn.org/api/v1/init?p=y&23=1llum1n471&_=${Date.now()}`
-      )
-      if (!init?.convertURL) return null
+      const qualityNum = String(quality).replace(/p$/i, '') // "720p" -> "720"
 
-      let { data } = await cl.get(
-        `${init.convertURL}&v=${videoId}&f=mp4&_=${Date.now()}`
-      )
+      // 1. Pedir key de sesión
+      const keyRes = await http.get(`${CNV}/sanity/key?id=${videoId}`)
+      const keyData = safeJson(keyRes.data)
+      if (!keyData?.key) return null
 
-      let redirects = 0
-      while (data?.redirect > 0 && data?.redirectURL && redirects < 10) {
-        const res = await cl.get(
-          `${data.redirectURL}&v=${videoId}&f=mp4&_=${Date.now()}`
-        )
-        data = res.data
-        redirects++
-      }
+      // 2. POST al converter
+      const payload = new URLSearchParams({
+        link: `https://youtu.be/${videoId}`,
+        format: 'mp4',
+        videoQuality: qualityNum,
+        audioBitrate: '128',
+        filenameStyle: 'pretty',
+        vCodec: 'h264'
+      }).toString()
 
-      if (!data || data.error) return null
+      const convRes = await http.post(`${CNV}/converter`, payload, {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'key': keyData.key
+        }
+      })
+      const data = safeJson(convRes.data)
 
-      let progress = 0
-      let downloadUrl = data.downloadURL
-
-      for (let i = 0; i < 20; i++) {
-        await sleep(2000)
-        if (!data.progressURL) break
-
-        const { data: status } = await cl.get(
-          `${data.progressURL}&_=${Date.now()}`
-        )
-        progress = status?.progress ?? 0
-        downloadUrl = status?.downloadURL || downloadUrl
-        if (progress >= 3) break
-      }
-
-      if (progress < 3 || !downloadUrl) return null
+      if (!data?.url) return null
 
       return {
-        url: downloadUrl.startsWith('//') ? `https:${downloadUrl}` : downloadUrl,
-        quality
+        url: data.url,
+        quality,
+        filename: data.filename || null
       }
     } catch {
       return null
@@ -188,8 +169,8 @@ module.exports = function (app) {
     let source = 'convert1s'
 
     if (!result?.url) {
-      result = await convertViaYtmp3(id, quality)
-      source = 'ytmp3'
+      result = await convertViaY2Meta(id, quality)
+      source = 'y2meta'
     }
 
     if (!result?.url) return null
@@ -197,25 +178,19 @@ module.exports = function (app) {
   }
 
   // ═══════════════════════════════════════════
-  //  GET /download/ytv-2
+  //  GET /download/ytv
   // ═══════════════════════════════════════════
   app.get('/download/ytv', async (req, res) => {
     try {
       const { url, quality = '720p' } = req.query
 
       if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
-        })
+        return res.json({ status: false, message: '❀ Falta parametro ?url=' })
       }
 
       const id = extractVideoId(url)
       if (!id) {
-        return res.json({
-          status: false,
-          message: '❀ URL de YouTube inválida'
-        })
+        return res.json({ status: false, message: '❀ URL de YouTube inválida' })
       }
 
       const q = String(quality).toLowerCase().replace(/p$/, '') + 'p'
@@ -232,16 +207,11 @@ module.exports = function (app) {
       const cacheKey = `${id}::${q}`
       const cached = getCache(cacheKey)
       if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+        return res.json({ status: true, cached: true, data: cached })
       }
 
       const started = Date.now()
 
-      // Metadata + descarga en paralelo
       const [metadata, download] = await Promise.all([
         fetchMetadata(id),
         getDownload(url, id, q)
@@ -264,6 +234,7 @@ module.exports = function (app) {
         format: 'mp4',
         type: 'video',
         quality: download.quality || q,
+        filename: download.filename || null,
         download_url: download.url,
         source: download.source
       }
@@ -278,11 +249,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, message: err.message })
     }
   })
-
 }
