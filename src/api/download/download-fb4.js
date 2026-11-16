@@ -29,7 +29,7 @@ const fb = async (url, { headers = {}, timeout = 45e3, binary = false } = {}) =>
       signal: controller.signal
     })
     const body = binary ? Buffer.from(await res.arrayBuffer()) : await res.text()
-    return { status: res.status, url: res.url, body, headers: res.headers }
+    return { status: res.status, url: res.url, body }
   } finally {
     clearTimeout(timer)
   }
@@ -67,25 +67,19 @@ const parseNum = v => {
 const fromTitle = (t, k) => parseNum(t?.match(new RegExp(`([\\d.,]+)\\s*(mil|k|m)?\\s*${k}`, 'i'))?.[0])
 const beforePost = (h, pid, re) => h.match(new RegExp(`${re.source}[\\s\\S]{0,8000}?"post_id":"${pid}"`))?.[1]
 
-// ─── Parse author (FIX) ───
+// ─── Parse author ───
 function parseAuthor(h, id) {
   const scope = id && h.includes(`"id":"${id}"`)
     ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 30e3)
     : h
 
-  // Nombre: múltiples patrones incluyendo el que sí funciona abajo
   const name =
     scope.match(/"owner":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
     scope.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
     h.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    // 🔧 FIX: patrón que sí usa el endpoint de abajo
-    scope.match(/"name":"((?:\\.|[^"\\])+)","id":"(\d+)"/)?.[1] ||
-    h.match(/"name":"((?:\\.|[^"\\])+)","id":"(\d+)"/)?.[1] ||
-    // 🔧 FIX: fallback con <a href>
-    h.match(/<a[^>]*href="\/([^/"]+)"[^>]*>([^<]+)<\/a>/)?.[2] ||
     h.match(/property="og:title" content="([^"]+)"/i)?.[1]?.split(/[|-]/)[0]?.trim()
 
-  // username
+  // 🔧 username: más patrones (owner.username, actor.username, top-level, etc.)
   const uname =
     scope.match(/"owner":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
     scope.match(/"actor":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
@@ -96,15 +90,14 @@ function parseAuthor(h, id) {
     h.match(/"actor":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
     h.match(/"username":"((?:\\.|[^"\\])+)"/)?.[1]
 
+  // 🔧 Fallback: sacar username del og:url o del link del owner
   const unameFromUrl =
     h.match(/property="og:url" content="https:\/\/www\.facebook\.com\/([^\/"]+)\//i)?.[1] ||
-    scope.match(/"profile_url":"https:\/\/www\.facebook\.com\/([^\/"]+)\//)?.[1] ||
-    h.match(/<a[^>]*href="\/([^/"?]+)"[^>]*>/)?.[1]
+    scope.match(/"profile_url":"https:\/\/www\.facebook\.com\/([^\/"]+)\//)?.[1]
 
   const uid =
     h.match(new RegExp(`facebook\\.com/(\\d+)/videos/[^"']*${id}`))?.[1] ||
-    scope.match(/"owner":\{"id":"(\d+)"/)?.[1] ||
-    h.match(/"name":"(?:\\.|[^"\\])+","id":"(\d+)"/)?.[1]
+    scope.match(/"owner":\{"id":"(\d+)"/)?.[1]
 
   const avatar =
     scope.match(/"owner":\{[^}]*"profile_picture":\{"uri":"((?:\\.|[^"\\])+)"/)?.[1]
@@ -169,6 +162,7 @@ function parseStats(h, id) {
     || h.match(/"post_id":"(\d+)"/)?.[1]
   const last = ogT?.split('|').pop()?.trim()
 
+  // 🔧 views: intenta numérico primero, luego texto tipo "1.2K reproducciones" / "1,2 mil"
   const viewsNum =
     +(h.match(/"(?:play|video_view|view)_count":(\d+)/)?.[1] || '') ||
     +(h.match(/"video_view_count":\{"count":(\d+)/)?.[1] || '') ||
@@ -322,53 +316,6 @@ function detectType(target) {
   return null
 }
 
-// ─── Helper: obtener tamaño en MB ───
-async function getSizeMB(videoUrl, referer) {
-  if (!videoUrl) return null
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 20e3)
-    try {
-      // HEAD primero
-      let res = await fetch(videoUrl, {
-        method: 'HEAD',
-        redirect: 'follow',
-        headers: {
-          ...HDR,
-          referer: referer || 'https://www.facebook.com/',
-          origin: 'https://www.facebook.com'
-        },
-        signal: controller.signal
-      })
-      let len = res.headers.get('content-length')
-
-      // Si HEAD no devuelve content-length, probar GET con Range
-      if (!len || Number(len) === 0) {
-        res = await fetch(videoUrl, {
-          method: 'GET',
-          redirect: 'follow',
-          headers: {
-            ...HDR,
-            referer: referer || 'https://www.facebook.com/',
-            origin: 'https://www.facebook.com',
-            range: 'bytes=0-0'
-          },
-          signal: controller.signal
-        })
-        const cr = res.headers.get('content-range') // ej: "bytes 0-0/12345678"
-        if (cr && cr.includes('/')) len = cr.split('/').pop()
-      }
-
-      if (len && Number(len) > 0) {
-        return (Number(len) / 1024 / 1024).toFixed(2)
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-  } catch {}
-  return null
-}
-
 // ─── Endpoints ───
 module.exports = function (app) {
 
@@ -388,11 +335,6 @@ module.exports = function (app) {
       const media = detectType(target)
       if (!media) return res.json({ status: false, message: 'Contenido no soportado' })
 
-      // 🔧 size solo si es video
-      const sizeMB = media.type === 'video'
-        ? await getSizeMB(media.url, target.url)
-        : null
-
       res.json({
         status: true,
         type: media.type,
@@ -411,8 +353,7 @@ module.exports = function (app) {
           comments: target.comments || 0,
           shares: target.shares || 0
         },
-        sourceUrl: target.sourceUrl || target.url,
-        size: sizeMB ? `${sizeMB} MB` : null
+        sourceUrl: target.sourceUrl || target.url
       })
 
     } catch (err) {
