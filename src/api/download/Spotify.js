@@ -94,7 +94,8 @@ module.exports = function (app) {
             : '-',
           thumbnail: track.thumbnail,
           previewUrl: track.previewUrl,
-          videoId
+          videoId,
+          dl: dlData.download.downloadUrl
         },
         download: dlData
       }
