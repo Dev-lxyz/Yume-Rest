@@ -206,12 +206,14 @@ module.exports = function (app) {
 
       res.json({
         status: true,
-        filename,
-        size,
-        sizeMb,
-        mimetype,
-        url: downloadUrl,
-        key
+        data: {
+          filename,
+          size,
+          sizeMb,
+          mimetype,
+          url: downloadUrl,
+          key
+        }
       })
 
     } catch (err) {

@@ -18,7 +18,6 @@ module.exports = function (app) {
     return d
   }
 
-  // ─── Video ───
   function extractVideo(html) {
     const patterns = [
       /"contentUrl"\s*:\s*"(https:\/\/v1\.pinimg\.com\/videos\/[^"]+\.mp4)"/,
@@ -34,7 +33,6 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Imagen ───
   function extractImage(html) {
     const patterns = [
       /"imageSpec_736x"\s*:\s*\{\s*"url"\s*:\s*"(https:\/\/i\.pinimg\.com\/736x\/[^"]+)"/,
@@ -90,7 +88,6 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Author (solo name, username, followers, pins) ───
   function extractAuthor(html) {
     const out = {
       name: null,
@@ -135,7 +132,6 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Likes ───
   function extractLikes(html) {
     const patterns = [
       /"aggregatedPinData"\s*:\s*\{[^}]*?"likeCount"\s*:\s*(\d+)/,
@@ -154,7 +150,6 @@ module.exports = function (app) {
     return 0
   }
 
-  // ─── Comentarios ───
   function extractComments(html) {
     const patterns = [
       /"aggregatedPinData"\s*:\s*\{[^}]*?"commentCount"\s*:\s*(\d+)/,
@@ -174,7 +169,28 @@ module.exports = function (app) {
     return 0
   }
 
-  // ─── Fecha ───
+  function extractViews(html) {
+    const patterns = [
+      /"aggregatedPinData"\s*:\s*\{[^}]*?"viewCount"\s*:\s*(\d+)/,
+      /"viewCount"\s*:\s*(\d+)/,
+      /"viewsCount"\s*:\s*(\d+)/,
+      /"view_count"\s*:\s*(\d+)/,
+      /"totalViews"\s*:\s*(\d+)/,
+      /"numViews"\s*:\s*(\d+)/,
+      /"views"\s*:\s*(\d+)/,
+      /"impressionCount"\s*:\s*(\d+)/,
+      /"impressions"\s*:\s*(\d+)/,
+      /"videoViewCount"\s*:\s*(\d+)/,
+      /"video_view_count"\s*:\s*(\d+)/,
+      /(\d+)\s*(?:views?|vistas?|reproducciones)/i
+    ]
+    for (const re of patterns) {
+      const m = html.match(re)
+      if (m) return parseInt(m[1], 10)
+    }
+    return 0
+  }
+
   function extractDate(html) {
     const patterns = [
       /"created_at"\s*:\s*"([^"]+)"/,
@@ -192,7 +208,6 @@ module.exports = function (app) {
     return null
   }
 
-  // ─── Formato: MM-DD-YYYY H:MM:SS AM/PM ───
   function formatDate(raw) {
     if (!raw) return '-'
     let d
@@ -231,7 +246,6 @@ module.exports = function (app) {
       .trim()
   }
 
-  // ─── Fetch ───
   async function fetchPinterest(url) {
     let res = await client.get(url, {
       headers: {
@@ -289,6 +303,7 @@ module.exports = function (app) {
       },
       likes: extractLikes(html),
       comments: extractComments(html),
+      views: extractViews(html),
       date: formatDate(rawDate),
       media: video || image,
       thumbnail: extractThumbnail(html) || image || null,
@@ -296,7 +311,6 @@ module.exports = function (app) {
     }
   }
 
-  //  GET /download/pinterest?url=
   app.get('/download/pinterest', async (req, res) => {
     try {
       const { url } = req.query
