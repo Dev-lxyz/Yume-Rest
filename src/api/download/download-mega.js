@@ -122,12 +122,28 @@ async function megaRequest(body) {
   throw new MEGAError('MEGA API retries exhausted' + (lastError ? ': ' + lastError.message : ''))
 }
 
-// ─── Parsear link ───
+// ─── Parsear link (tolerante a varios formatos) ───
 function parseMegaLink(link) {
-  let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
+  if (!link || typeof link !== 'string') return null
+
+  let s = link.trim()
+  // Decodificar si viene URL-encoded (ej: %23 por #)
+  try {
+    if (/%[0-9A-F]{2}/i.test(s)) s = decodeURIComponent(s)
+  } catch {}
+
+  // Formato clásico: mega.nz/file/ID#KEY
+  let m = s.match(/mega\.nz\/file\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/i)
   if (m) return { fileId: m[1], fileKey: m[2] }
-  m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
+
+  // Formato viejo: mega.nz/#!ID!KEY
+  m = s.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/i)
   if (m) return { fileId: m[1], fileKey: m[2] }
+
+  // Formato abreviado: ID#KEY (sin dominio)
+  m = s.match(/^([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)$/)
+  if (m) return { fileId: m[1], fileKey: m[2] }
+
   return null
 }
 
@@ -155,7 +171,12 @@ function getMime(filename) {
 // ─── Descargar archivo ───
 async function downloadMega(link) {
   const parsed = parseMegaLink(link)
-  if (!parsed) throw new MEGAError('Link inválido.')
+  if (!parsed) {
+    throw new MEGAError(
+      'Link inválido. Recibido: ' + JSON.stringify(link) +
+      '. Si tiene #, URL-encodealo (encodeURIComponent) o pasá id y key por separado.'
+    )
+  }
 
   const { fileId, fileKey } = parsed
   const keyBuf = Buffer.from(fileKey, 'base64url')
@@ -197,17 +218,29 @@ async function downloadMega(link) {
   return { filename, size, buffer: decrypted }
 }
 
-// ─── Endpoints ───
+// ─── Endpoint ───
 module.exports = function (app) {
 
   app.get('/download/mega', async (req, res) => {
     try {
-      const { url, raw } = req.query
+      let { url, key, id, raw } = req.query
+
+      // Caso A: url + key por separado (evita el problema del #)
+      //   /download/mega?url=https://mega.nz/file/ABC123&key=KEY_SECRETA
+      if (url && key && !url.includes('#')) {
+        url = `${url}#${key}`
+      }
+
+      // Caso B: id + key por separado (el más limpio)
+      //   /download/mega?id=ABC123&key=KEY_SECRETA
+      if (!url && id && key) {
+        url = `${id}#${key}`
+      }
 
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta el parámetro url (link de MEGA)'
+          error: 'Falta el link. Usá ?url=... (URL-encodeado) o ?url=...&key=... o ?id=...&key=... (el # es fragmento de URL y se corta antes de llegar al server).'
         })
       }
 
