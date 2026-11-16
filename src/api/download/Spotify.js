@@ -95,9 +95,9 @@ module.exports = function (app) {
           thumbnail: track.thumbnail,
           previewUrl: track.previewUrl,
           videoId,
-          dl: dlData.download.downloadUrl
+          dl: dlData?.downloadUrl || dlData?.mediaUrl || dlData?.url || null,
+        fileName: dlData?.filename || null
         },
-        download: dlData
       }
     } finally {
       clearTimeout(timer)
@@ -115,7 +115,7 @@ module.exports = function (app) {
       const data = await requestApi(url)
       res.json(data)
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      res.json({ status: false, message: err.message })
     }
   })
 }

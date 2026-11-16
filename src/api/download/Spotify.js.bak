@@ -85,6 +85,7 @@ module.exports = function (app) {
 
       return {
         status: true,
+        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         metadata: {
           title: track.title,
           artist: track.artist,
@@ -95,9 +96,9 @@ module.exports = function (app) {
           thumbnail: track.thumbnail,
           previewUrl: track.previewUrl,
           videoId
-          dl_
         },
-        download: dlData
+        dl: dlData?.downloadUrl || dlData?.mediaUrl || dlData?.url || null,
+        fileName: dlData?.filename || null
       }
     } finally {
       clearTimeout(timer)
