@@ -1,134 +1,164 @@
 module.exports = function (app) {
-  const axios = require('axios')
+  const SITE  = 'https://yt-to-mp3.net'
+  const API   = 'https://epsilon.epsiloncloud.org'
+  const UA    = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0'
+  const SLEEP = ms => new Promise(r => setTimeout(r, ms))
 
-  const ASAL = 'https://ytdownloader.tech'
-
-  const jantung = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36',
-    'Accept': '*/*',
-    'Accept-Language': 'id-ID,id;q=0.9',
-    'Sec-Ch-Ua': '"Chromium";v="147", "Not.A/Brand";v="8"',
-    'Sec-Ch-Ua-Mobile': '?1',
-    'Sec-Ch-Ua-Platform': '"Android"',
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Site': 'same-origin',
-    'Origin': ASAL,
-    'Referer': ASAL + '/'
+  function hdr(extra = {}) {
+    return {
+      'User-Agent': UA,
+      Accept: '*/*',
+      'Accept-Language': 'en-GB,en;q=0.9',
+      Origin: SITE,
+      Referer: SITE + '/',
+      ...extra
+    }
   }
 
-  const tidur  = ms => new Promise(r => setTimeout(r, ms))
-  const ukuran = b  => !b ? null : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB'
-  const waktu  = s  => !s ? null : Math.floor(s / 60) + '.' + String(s % 60).padStart(2, '0') + ' min'
+  async function get(url, { headers = hdr(), json = true, timeout = 60000 } = {}) {
+    const res = await fetch(url, {
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeout)
+    })
+    const body = json
+      ? await res.json().catch(() => null)
+      : await res.text()
+    return { status: res.status, body }
+  }
 
-  app.get('/download/yta', async (req, res) => {
-    const { url, quality, bitrate } = req.query
+  function decodeKey(key) {
+    return Buffer.from(key.split('').reverse().join(''), 'base64').toString('utf8')
+  }
 
-    if (!url) {
-      return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
+  async function scrapeHome() {
+    const { status, body } = await get(SITE, { json: false })
+    if (status !== 200) throw new Error(`Homepage HTTP ${status}`)
+
+    const encoded = body.match(/decodeKey\(['"]([^'"]+)['"]\)/)?.[1]
+    const jsPath  = body.match(/<script[^>]+src="([^"]+\.js)"/)?.[1]
+
+    if (!encoded) throw new Error('API key tidak ditemukan')
+    if (!jsPath)  throw new Error('JS bundle tidak ditemukan')
+
+    return {
+      apiKey: decodeKey(encoded),
+      jsPath: new URL(jsPath, SITE).href
+    }
+  }
+
+  async function scrapeEndpoints(jsPath) {
+    const { status, body } = await get(jsPath, { json: false })
+    if (status !== 200) throw new Error(`JS bundle HTTP ${status}`)
+
+    const atobs = [...body.matchAll(/atob\(["']([A-Za-z0-9+/=]+)["']\)/g)]
+      .map(m => { try { return Buffer.from(m[1], 'base64').toString('utf8') } catch { return '' } })
+
+    const endpoint = atobs.find(v => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v))
+    return { endpoint }
+  }
+
+  async function authInit(apiKey) {
+    const auth = await get(`${API}/api/v1/auth?api_key=${encodeURIComponent(apiKey)}&_=${Date.now()}`)
+    const a = auth.body
+    if (auth.status !== 200 || !a || Number(a.err) !== 0 || !a.key) {
+      throw new Error(`Auth gagal: ${JSON.stringify(a)}`)
     }
 
+    const init = await get(`${API}/api/v1/init?_=${Date.now()}`, {
+      headers: hdr({ Authorization: `Bearer ${a.key}` })
+    })
+    const i = init.body
+    if (init.status !== 200 || !i || Number(i.error) !== 0 || !i.convertURL) {
+      throw new Error(`Init gagal: ${JSON.stringify(i)}`)
+    }
+
+    return i.convertURL
+  }
+
+  async function convert(convertURL, id, format) {
+    let url = `${convertURL}&v=${id}&f=${format}&_=${Date.now()}`
+
+    for (let n = 0; n < 5; n++) {
+      const { status, body } = await get(url)
+      if (status === 429) throw new Error('HTTP 429: Rate limited')
+      if (status !== 200 || !body || Number(body.error) !== 0) {
+        throw new Error(`Convert gagal: ${JSON.stringify(body)}`)
+      }
+      if (body.redirect && body.redirectURL) {
+        url = `${body.redirectURL}&v=${id}&f=${format}&_=${Date.now()}`
+        continue
+      }
+      return body
+    }
+    throw new Error('Convert terlalu banyak redirect')
+  }
+
+  async function pollProgress(progressURL) {
+    for (let n = 0; n < 100; n++) {
+      const { status, body } = await get(`${progressURL}&_=${Date.now()}`)
+      if (status === 429) throw new Error('HTTP 429: Rate limited')
+      if (status !== 200 || !body || Number(body.error) !== 0) {
+        throw new Error(`Progress gagal: ${JSON.stringify(body)}`)
+      }
+      const progress = Number(body.progress) || 0
+      if (progress >= 3) return body.title || ''
+      await SLEEP(3000)
+    }
+    throw new Error('Progress timeout (5 menit)')
+  }
+
+  function videoId(url) {
+    const match = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([A-Za-z0-9_-]{11})/.exec(url)
+    if (match) return match[1]
+    if (/^[A-Za-z0-9_-]{11}$/.test(url)) return url
+    throw new Error('Link YouTube tidak dikenali')
+  }
+
+  async function ytmp3(link, format = 'mp3') {
+    if (!/^(mp3|mp4)$/.test(format)) throw new Error('Format harus mp3 atau mp4')
+
+    const id   = videoId(link)
+    const home = await scrapeHome()
+    await scrapeEndpoints(home.jsPath)
+
+    const convertURL = await authInit(home.apiKey)
+    const result     = await convert(convertURL, id, format)
+
+    let title = result.title || ''
+    if (result.progressURL) {
+      title = await pollProgress(result.progressURL) || title
+    }
+
+    if (!result.downloadURL) throw new Error('downloadURL tidak ditemukan')
+
+    return {
+      title,
+      id,
+      format,
+      download: result.downloadURL
+    }
+  }
+
+  app.get('/download/yta', async (req, res) => {
+    const { url } = req.query
+    if (!url) return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
+
     try {
-      if (!/(^|\/\/|\.)(youtube\.com|youtu\.be)\//i.test(url)) {
-        throw new Error('Eso no es un link de YouTube, pásame un link que sirva.')
-      }
+      const data = await ytmp3(url, 'mp3')
+      res.json({ status: true, data })
+    } catch (error) {
+      res.json({ status: false, error: error.message })
+    }
+  })
 
-      let meta = null
-      for (let coba = 0; coba < 3 && !meta; coba++) {
-        if (coba) await tidur(coba === 1 ? 2500 : 5000)
-        const r = await axios.post(ASAL + '/api/resolve', { url }, {
-          headers: { ...jantung, 'Content-Type': 'application/json' },
-          timeout: 60000, validateStatus: () => true
-        })
-        if (r.status === 200 && r.data?.videoId) meta = r.data
-        else if (r.status !== 503) throw new Error(r.data?.error || 'El servidor rechazó el resolve (' + r.status + ').')
-      }
-      if (!meta) throw new Error('El servidor está ocupado / no configurado, intenta de nuevo en un rato.')
+  app.get('/download/yt', async (req, res) => {
+    const { url } = req.query
+    if (!url) return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
 
-      const views = meta.prepared?.views || {}
-      const ttl   = meta.prepared?.ttlMs || 600000
-
-      const siapin = async (prepKey, body, maxPoll) => {
-        const v = views[prepKey]
-        if (v && v.job && (v.url || v.saveUrl || v.token)) return v
-
-        const start = await axios.post(ASAL + '/api/prepare', body, {
-          headers: { ...jantung, 'Content-Type': 'application/json' },
-          timeout: 60000, validateStatus: () => true
-        })
-        if (!start.data?.job) return null
-        if (start.data.status === 'ready') return start.data
-
-        for (let i = 0; i < maxPoll; i++) {
-          await tidur(3000)
-          const poll = await axios.get(ASAL + '/api/prepare?job=' + encodeURIComponent(start.data.job), {
-            headers: jantung, timeout: 30000, validateStatus: () => true
-          })
-          if (poll.status === 429) continue
-          if (poll.status === 404) return null
-          if (poll.data?.status === 'ready') return poll.data
-        }
-        return null
-      }
-
-      const linkDari = v => v?.url || (v?.saveUrl ? ASAL + v.saveUrl : null)
-
-      const videos  = (meta.video || []).slice().sort((a, b) => b.height - a.height)
-      const formats = []
-      for (const f of videos) {
-        const v = await siapin('video:' + f.height, { videoId: meta.videoId, formatId: f.formatId, media: 'video' }, 10)
-        formats.push({
-          height: f.height,
-          quality: f.formatId,
-          label: f.height + 'p',
-          size_bytes: f.sizeBytes || null,
-          size_label: ukuran(f.sizeBytes),
-          downloadUrl: linkDari(v)
-        })
-      }
-
-      const m4aView   = meta.m4a ? await siapin('m4a:'   + meta.m4a.formatId, { videoId: meta.videoId, formatId: meta.m4a.formatId, media: 'm4a' }, 16) : null
-      const audioView = meta.mp3 ? await siapin('audio:' + meta.mp3.formatId, { videoId: meta.videoId, formatId: meta.mp3.formatId, media: 'audio', title: meta.title, artist: meta.channel }, 16) : null
-
-      const br = ['128', '192', '320'].includes(String(bitrate)) ? String(bitrate) : '128'
-      const mp3Url = audioView?.token
-        ? ASAL + '/api/mp3?token=' + encodeURIComponent(audioView.token) + '&bitrate=' + br
-        : null
-
-      const qPick = quality ? String(quality).replace(/p$/i, '') : null
-      const pilih = (qPick && formats.find(f => String(f.height) === qPick)) || formats.find(f => f.downloadUrl) || formats[0]
-
-      if (!pilih?.downloadUrl && !mp3Url && !m4aView?.url) {
-        throw new Error('Todos los formatos fallaron en el servidor, intenta más tarde.')
-      }
-
-      res.json({
-        status: true,
-        data: {
-          id: meta.videoId,
-          url,
-          title: meta.title,
-          channel: meta.channel,
-          duration: meta.durationSeconds,
-          durationLabel: waktu(meta.durationSeconds),
-          thumbnail: 'https://i.ytimg.com/vi/' + meta.videoId + '/maxresdefault.jpg',
-          video: pilih
-            ? {
-                quality: pilih.quality,
-                label: pilih.label,
-                size_bytes: pilih.size_bytes,
-                size_label: pilih.size_label,
-                downloadUrl: pilih.downloadUrl
-              }
-            : null,
-          audio: {
-            mp3: { bitrate_kbps: Number(br), downloadUrl: mp3Url },
-            m4a: { bitrate_kbps: meta.m4a?.bitrateKbps || 128, downloadUrl: linkDari(m4aView) }
-          },
-          video_formats: formats,
-          ttl_ms: ttl
-        }
-      })
+    try {
+      const data = await ytmp3(url, 'mp4')
+      res.json({ status: true, data })
     } catch (error) {
       res.json({ status: false, error: error.message })
     }

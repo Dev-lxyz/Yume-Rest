@@ -1,164 +1,136 @@
 module.exports = function (app) {
   const axios = require('axios')
 
-  const UA = 'Mozilla/5.0 (Linux; Android 16; NX729J) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7271.123 Mobile Safari/537.36'
-  const REGEX_YT = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/
+  const ASAL = 'https://ytdownloader.tech'
 
-  const client = axios.create({
-    timeout: 30000,
-    validateStatus: s => s < 600,
-    transformResponse: [v => v],
-    maxRedirects: 5,
-    headers: {
-      'User-Agent': UA,
-      'Referer': 'https://id.ytmp3.mobi/'
-    }
-  })
-
-  // ─── Cache 10 min ───
-  const cache = new Map()
-  const CACHE_TTL = 10 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
+  const jantung = {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36',
+    'Accept': '*/*',
+    'Accept-Language': 'id-ID,id;q=0.9',
+    'Sec-Ch-Ua': '"Chromium";v="147", "Not.A/Brand";v="8"',
+    'Sec-Ch-Ua-Mobile': '?1',
+    'Sec-Ch-Ua-Platform': '"Android"',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'same-origin',
+    'Origin': ASAL,
+    'Referer': ASAL + '/'
   }
 
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
+  const tidur  = ms => new Promise(r => setTimeout(r, ms))
+  const ukuran = b  => !b ? null : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB'
+  const waktu  = s  => !s ? null : Math.floor(s / 60) + '.' + String(s % 60).padStart(2, '0') + ' min'
 
-  function safeJson(d) {
-    if (typeof d === 'string') {
-      try { return JSON.parse(d) } catch { return null }
-    }
-    return d
-  }
-
-  // ═══════════════════════════════════════════
-  //  YTDL
-  // ═══════════════════════════════════════════
-  async function ytdl(url, format = 'mp3') {
-    const match = String(url).match(REGEX_YT)
-    if (!match) throw new Error('URL de YouTube inválida')
-    const videoId = match[1]
-
-    const fmt = String(format).toLowerCase()
-    if (!['mp3', 'mp4'].includes(fmt)) {
-      throw new Error('Format debe ser mp3 o mp4')
-    }
-
-    // 1. Init
-    const initRes = await client.get('https://d.ymcdn.org/api/v1/init', {
-      params: { p: 'y', 23: '1llum1n471', _: Math.random() }
-    })
-    const init = safeJson(initRes.data)
-    if (!init?.convertURL) throw new Error('No se pudo iniciar el servidor')
-
-    // 2. Convert
-    const convRes = await client.get(init.convertURL, {
-      params: { v: videoId, f: fmt, _: Math.random() }
-    })
-    const convert = safeJson(convRes.data)
-    if (!convert) throw new Error('Respuesta de conversión inválida')
-    if (!convert.downloadURL) throw new Error('No se devolvió URL de descarga')
-    if (!convert.progressURL) {
-      // Si no hay progressURL, ya está listo
-      return {
-        title: convert.title || null,
-        format: fmt,
-        download_url: convert.downloadURL,
-        videoId
-      }
-    }
-
-    // 3. Polling progreso
-    let progress = 0
-    let title = convert.title || ''
-    let attempts = 0
-    const maxAttempts = 20
-
-    while (progress < 3 && attempts < maxAttempts) {
-      try {
-        const { data } = await client.get(convert.progressURL)
-        const status = safeJson(data)
-        if (!status) { attempts++; continue }
-        if (status.error > 0) throw new Error(`Error del servidor: ${status.error}`)
-        progress = status.progress || 0
-        if (status.title) title = status.title
-        if (progress < 3) {
-          attempts++
-          await new Promise(r => setTimeout(r, 250))
-        }
-      } catch (e) {
-        if (e.message.includes('Error del servidor')) throw e
-        attempts++
-        await new Promise(r => setTimeout(r, 250))
-      }
-    }
-
-    if (attempts >= maxAttempts) throw new Error('Tiempo agotado')
-
-    return {
-      title,
-      format: fmt,
-      download_url: convert.downloadURL,
-      videoId
-    }
-  }
-
-  // ============================
-  //  GET /download/youtube
-  // ============================
   app.get('/download/youtube/v2', async (req, res) => {
+    const { url, quality, bitrate } = req.query
+
+    if (!url) {
+      return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
+    }
+
     try {
-      const { url, format = 'mp3' } = req.query
+      if (!/(^|\/\/|\.)(youtube\.com|youtu\.be)\//i.test(url)) {
+        throw new Error('Eso no es un link de YouTube, pásame un link que sirva.')
+      }
 
-      if (!url) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url='
+      let meta = null
+      for (let coba = 0; coba < 3 && !meta; coba++) {
+        if (coba) await tidur(coba === 1 ? 2500 : 5000)
+        const r = await axios.post(ASAL + '/api/resolve', { url }, {
+          headers: { ...jantung, 'Content-Type': 'application/json' },
+          timeout: 60000, validateStatus: () => true
+        })
+        if (r.status === 200 && r.data?.videoId) meta = r.data
+        else if (r.status !== 503) throw new Error(r.data?.error || 'El servidor rechazó el resolve (' + r.status + ').')
+      }
+      if (!meta) throw new Error('El servidor está ocupado / no configurado, intenta de nuevo en un rato.')
+
+      const views = meta.prepared?.views || {}
+      const ttl   = meta.prepared?.ttlMs || 600000
+
+      const siapin = async (prepKey, body, maxPoll) => {
+        const v = views[prepKey]
+        if (v && v.job && (v.url || v.saveUrl || v.token)) return v
+
+        const start = await axios.post(ASAL + '/api/prepare', body, {
+          headers: { ...jantung, 'Content-Type': 'application/json' },
+          timeout: 60000, validateStatus: () => true
+        })
+        if (!start.data?.job) return null
+        if (start.data.status === 'ready') return start.data
+
+        for (let i = 0; i < maxPoll; i++) {
+          await tidur(3000)
+          const poll = await axios.get(ASAL + '/api/prepare?job=' + encodeURIComponent(start.data.job), {
+            headers: jantung, timeout: 30000, validateStatus: () => true
+          })
+          if (poll.status === 429) continue
+          if (poll.status === 404) return null
+          if (poll.data?.status === 'ready') return poll.data
+        }
+        return null
+      }
+
+      const linkDari = v => v?.url || (v?.saveUrl ? ASAL + v.saveUrl : null)
+
+      const videos  = (meta.video || []).slice().sort((a, b) => b.height - a.height)
+      const formats = []
+      for (const f of videos) {
+        const v = await siapin('video:' + f.height, { videoId: meta.videoId, formatId: f.formatId, media: 'video' }, 10)
+        formats.push({
+          height: f.height,
+          quality: f.formatId,
+          label: f.height + 'p',
+          size_bytes: f.sizeBytes || null,
+          size_label: ukuran(f.sizeBytes),
+          downloadUrl: linkDari(v)
         })
       }
 
-      const fmt = String(format).toLowerCase()
-      if (!['mp3', 'mp4'].includes(fmt)) {
-        return res.json({
-          status: false,
-          message: '❀ format debe ser mp3 o mp4'
-        })
+      const m4aView   = meta.m4a ? await siapin('m4a:'   + meta.m4a.formatId, { videoId: meta.videoId, formatId: meta.m4a.formatId, media: 'm4a' }, 16) : null
+      const audioView = meta.mp3 ? await siapin('audio:' + meta.mp3.formatId, { videoId: meta.videoId, formatId: meta.mp3.formatId, media: 'audio', title: meta.title, artist: meta.channel }, 16) : null
+
+      const br = ['128', '192', '320'].includes(String(bitrate)) ? String(bitrate) : '128'
+      const mp3Url = audioView?.token
+        ? ASAL + '/api/mp3?token=' + encodeURIComponent(audioView.token) + '&bitrate=' + br
+        : null
+
+      const qPick = quality ? String(quality).replace(/p$/i, '') : null
+      const pilih = (qPick && formats.find(f => String(f.height) === qPick)) || formats.find(f => f.downloadUrl) || formats[0]
+
+      if (!pilih?.downloadUrl && !mp3Url && !m4aView?.url) {
+        throw new Error('Todos los formatos fallaron en el servidor, intenta más tarde.')
       }
-
-      const cacheKey = `${url}::${fmt}`
-      const cached = getCache(cacheKey)
-      if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
-      }
-
-      const started = Date.now()
-      const data = await ytdl(url, fmt)
-
-      setCache(cacheKey, data)
 
       res.json({
         status: true,
-        cached: false,
-        data,
-        time_ms: Date.now() - started
+        data: {
+          id: meta.videoId,
+          url,
+          title: meta.title,
+          channel: meta.channel,
+          duration: meta.durationSeconds,
+          durationLabel: waktu(meta.durationSeconds),
+          thumbnail: 'https://i.ytimg.com/vi/' + meta.videoId + '/maxresdefault.jpg',
+          video: pilih
+            ? {
+                quality: pilih.quality,
+                label: pilih.label,
+                size_bytes: pilih.size_bytes,
+                size_label: pilih.size_label,
+                downloadUrl: pilih.downloadUrl
+              }
+            : null,
+          audio: {
+            mp3: { bitrate_kbps: Number(br), downloadUrl: mp3Url },
+            m4a: { bitrate_kbps: meta.m4a?.bitrateKbps || 128, downloadUrl: linkDari(m4aView) }
+          },
+          video_formats: formats,
+          ttl_ms: ttl
+        }
       })
-
-    } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+    } catch (error) {
+      res.json({ status: false, error: error.message })
     }
   })
-
 }
