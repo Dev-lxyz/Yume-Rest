@@ -16,12 +16,6 @@ const sha256 = (b) => crypto.createHash('sha256').update(b).digest()
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const b64url = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
 
-function aesDecryptEcb(key, data) {
-  const d = crypto.createDecipheriv('aes-128-ecb', key, null)
-  d.setAutoPadding(false)
-  return Buffer.concat([d.update(data), d.final()])
-}
-
 function aesDecryptCbcZeroIv(key, data) {
   const d = crypto.createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, 0))
   d.setAutoPadding(false)
@@ -37,23 +31,6 @@ function unmergeKeyMac(key) {
 
 function getCipher16(key) {
   return unmergeKeyMac(key).subarray(0, 16)
-}
-
-function ctrIv(nonce, start) {
-  const iv = Buffer.alloc(16)
-  nonce.copy(iv, 0)
-  if (start !== 0) {
-    let cnt = Math.floor(start / 16)
-    let i = 15
-    while (cnt !== 0) {
-      const mod = (cnt + iv[i]) % 256
-      cnt = Math.floor((cnt + iv[i]) / 256)
-      iv[i] = mod
-      i -= 1
-      if (i < 0) i = 15
-    }
-  }
-  return iv
 }
 
 // ─── Hashcash ───
@@ -122,25 +99,21 @@ async function megaRequest(body) {
   throw new MEGAError('MEGA API retries exhausted' + (lastError ? ': ' + lastError.message : ''))
 }
 
-// ─── Parsear link (tolerante a varios formatos) ───
+// ─── Parsear link ───
 function parseMegaLink(link) {
   if (!link || typeof link !== 'string') return null
 
   let s = link.trim()
-  // Decodificar si viene URL-encoded (ej: %23 por #)
   try {
     if (/%[0-9A-F]{2}/i.test(s)) s = decodeURIComponent(s)
   } catch {}
 
-  // Formato clásico: mega.nz/file/ID#KEY
   let m = s.match(/mega\.nz\/file\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/i)
   if (m) return { fileId: m[1], fileKey: m[2] }
 
-  // Formato viejo: mega.nz/#!ID!KEY
   m = s.match(/mega\.nz\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/i)
   if (m) return { fileId: m[1], fileKey: m[2] }
 
-  // Formato abreviado: ID#KEY (sin dominio)
   m = s.match(/^([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)$/)
   if (m) return { fileId: m[1], fileKey: m[2] }
 
@@ -168,13 +141,13 @@ function getMime(filename) {
   return map[ext] || 'application/octet-stream'
 }
 
-// ─── Descargar archivo ───
-async function downloadMega(link) {
+// ─── Obtener info + URL directa (sin descargar) ───
+async function getMegaInfo(link) {
   const parsed = parseMegaLink(link)
   if (!parsed) {
     throw new MEGAError(
       'Link inválido. Recibido: ' + JSON.stringify(link) +
-      '. Si tiene #, URL-encodealo (encodeURIComponent) o pasá id y key por separado.'
+      '. Si tiene #, URL-encodealo (encodeURIComponent) para que no se corte.'
     )
   }
 
@@ -183,7 +156,6 @@ async function downloadMega(link) {
   if (keyBuf.length < 16) throw new MEGAError('Key inválida')
 
   const aesKey = keyBuf.length > 16 ? getCipher16(keyBuf) : keyBuf
-  const nonce = keyBuf.length >= 24 ? keyBuf.subarray(16, 24) : Buffer.alloc(8)
 
   const infoRes = await megaRequest([{ a: 'g', g: 1, p: fileId }])
   const info = Array.isArray(infoRes) ? infoRes[0] : infoRes
@@ -206,16 +178,12 @@ async function downloadMega(link) {
     } catch {}
   }
 
-  const size = info.s || 0
-
-  const dlRes = await fetch(info.g, { headers: { 'user-agent': UA } })
-  if (!dlRes.ok) throw new MEGAError('HTTP ' + dlRes.status + ' al descargar')
-
-  const encrypted = Buffer.from(await dlRes.arrayBuffer())
-  const decipher = crypto.createDecipheriv('aes-128-ctr', aesKey, ctrIv(nonce, 0))
-  const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
-
-  return { filename, size, buffer: decrypted }
+  return {
+    filename,
+    size: info.s || 0,
+    downloadUrl: info.g,
+    key: fileKey
+  }
 }
 
 // ─── Endpoint ───
@@ -223,52 +191,27 @@ module.exports = function (app) {
 
   app.get('/download/mega', async (req, res) => {
     try {
-      let { url, key, id, raw } = req.query
-
-      // Caso A: url + key por separado (evita el problema del #)
-      //   /download/mega?url=https://mega.nz/file/ABC123&key=KEY_SECRETA
-      if (url && key && !url.includes('#')) {
-        url = `${url}#${key}`
-      }
-
-      // Caso B: id + key por separado (el más limpio)
-      //   /download/mega?id=ABC123&key=KEY_SECRETA
-      if (!url && id && key) {
-        url = `${id}#${key}`
-      }
+      const { url } = req.query
 
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta el link. Usá ?url=... (URL-encodeado) o ?url=...&key=... o ?id=...&key=... (el # es fragmento de URL y se corta antes de llegar al server).'
+          error: 'Falta el parámetro url. Pasalo URL-encodeado (encodeURIComponent) para que el # no se corte.'
         })
       }
 
-      const isRaw = raw === 'true' || raw === '1'
-
-      const { filename, size, buffer } = await downloadMega(url)
+      const { filename, size, downloadUrl, key } = await getMegaInfo(url)
       const sizeMb = (size / (1024 * 1024)).toFixed(2)
       const mimetype = getMime(filename)
 
-      // Modo raw: servir el archivo directo (ideal para archivos grandes)
-      if (isRaw) {
-        res.setHeader('Content-Type', mimetype)
-        res.setHeader('Content-Length', buffer.length)
-        res.setHeader(
-          'Content-Disposition',
-          `attachment; filename="${filename.replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(filename)}`
-        )
-        return res.send(buffer)
-      }
-
-      // Modo JSON (default): buffer en base64
       res.json({
         status: true,
         filename,
         size,
         sizeMb,
         mimetype,
-        buffer: buffer.toString('base64')
+        url: downloadUrl,
+        key
       })
 
     } catch (err) {
