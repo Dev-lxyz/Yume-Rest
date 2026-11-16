@@ -340,7 +340,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/ytmp3', async (req, res) => {
+  app.get('/download/yta', async (req, res) => {
     try {
       const { url, format, provider = 'auto', resolve, save } = req.query
 
