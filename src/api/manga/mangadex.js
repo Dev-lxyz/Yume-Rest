@@ -315,7 +315,7 @@ module.exports = function (app) {
 
   // GET /mangadex/popular?lang=es-la&limit=10&page=1
   // GET /mangadex/top | /latest | /new
-  app.get('/mangadex/:mode(popular|top|latest|new)', async (req, res) => {
+  app.get('/mangadex/mode(popular|top|latest|new)', async (req, res) => {
     try {
       const mode = req.params.mode
       const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
@@ -358,7 +358,7 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/detail/:id?lang=es-la
+  // GET /mangadex/detail/id?lang=es-la
   app.get('/mangadex/detail/:id', async (req, res) => {
     try {
       const { lang = 'id' } = req.query
@@ -391,7 +391,7 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/chapters/:id?lang=es-la&allVersions=false
+  // GET /mangadex/chapters/id?lang=es-la&allVersions=false
   app.get('/mangadex/chapters/:id', async (req, res) => {
     try {
       const { lang = 'id', allVersions, nsfw } = req.query
@@ -417,8 +417,8 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/read/:chapterId?saver=false
-  app.get('/mangadex/read/:chapterId', async (req, res) => {
+  // GET /mangadex/read/chapterId?saver=false
+  app.get('/mangadex/read/chapterId', async (req, res) => {
     try {
       const { saver } = req.query
       const chId = (req.params.chapterId.match(UUID_REGEX) || [])[0]?.toLowerCase()
@@ -444,9 +444,9 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/download/:mangaId?chapters=all&lang=es-la&saver=false
+  // GET /mangadex/download/mangaId?chapters=all&lang=es-la&saver=false
   // chapters puede ser: all | latest | first | 1-10 | 5 | 1,3,5
-  app.get('/mangadex/download/:mangaId', async (req, res) => {
+  app.get('/mangadex/download/mangaId', async (req, res) => {
     try {
       const { chapters, lang = 'id', saver, nsfw } = req.query
       const mId = (req.params.mangaId.match(UUID_REGEX) || [])[0]?.toLowerCase()
