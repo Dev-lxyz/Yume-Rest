@@ -114,17 +114,18 @@ module.exports = function (app) {
     throw new MEGAError('MEGA API retries exhausted' + (lastError ? ': ' + lastError.message : ''))
   }
 
+  // ✅ PARSEA AMBOS FORMATOS: /#!ID!KEY (legado) y /file/ID#KEY (moderno)
   function parseMegaLink(link) {
-  // Formato nuevo: https://mega.nz/file/FILE_ID#FILE_KEY
-  let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
-  if (m) return { fileId: m[1], fileKey: m[2] }
+    // Formato moderno: https://mega.nz/file/ID#KEY
+    let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
+    if (m) return { fileId: m[1], fileKey: m[2] }
 
-  // Formato antiguo: https://mega.nz/#!FILE_ID!FILE_KEY
-  m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
-  if (m) return { fileId: m[1], fileKey: m[2] }
+    // Formato legado: https://mega.nz/#!ID!KEY
+    m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
+    if (m) return { fileId: m[1], fileKey: m[2] }
 
-  return null
-}
+    return null
+  }
 
   function getMime(filename) {
     const ext = (filename.split('.').pop() || '').toLowerCase()
@@ -156,7 +157,7 @@ module.exports = function (app) {
 
   async function getFileInfo(link) {
     const parsed = parseMegaLink(link)
-    if (!parsed) throw new MEGAError('Link inválido. Usa: https://mega.nz/file/ID#KEY')
+    if (!parsed) throw new MEGAError('Link inválido. Usa: https://mega.nz/file/ID#KEY o https://mega.nz/#!ID!KEY')
 
     const { fileId, fileKey } = parsed
     const keyBuf = Buffer.from(fileKey, 'base64url')

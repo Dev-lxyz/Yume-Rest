@@ -114,15 +114,36 @@ module.exports = function (app) {
     throw new MEGAError('MEGA API retries exhausted' + (lastError ? ': ' + lastError.message : ''))
   }
 
-  // ✅ PARSEA AMBOS FORMATOS: /#!ID!KEY (legado) y /file/ID#KEY (moderno)
+  // ✅ PARSER FLEXIBLE (SIN VALIDACIÓN ESTRICTA)
   function parseMegaLink(link) {
-    // Formato moderno: https://mega.nz/file/ID#KEY
-    let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
+    if (!link) return null
+    // Decodifica la URL por si llega con %23 en lugar de #
+    const decoded = decodeURIComponent(link)
+
+    // Intento 1: Formato moderno /file/ID#KEY
+    let m = decoded.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
     if (m) return { fileId: m[1], fileKey: m[2] }
 
-    // Formato legado: https://mega.nz/#!ID!KEY
-    m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
+    // Intento 2: Formato legado /#!ID!KEY
+    m = decoded.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
     if (m) return { fileId: m[1], fileKey: m[2] }
+
+    // Intento 3: Fallback manual (si la regex falla, busca los dos bloques después del último #)
+    const hashIndex = decoded.lastIndexOf('#')
+    if (hashIndex !== -1) {
+      const afterHash = decoded.slice(hashIndex + 1)
+      // Si tiene un !, separa por !. Si no, asume que es ID!KEY
+      const parts = afterHash.includes('!') 
+        ? afterHash.split('!') 
+        : afterHash.split('#') // por si el # está duplicado
+      if (parts.length >= 2) {
+        const fileId = parts[0].replace(/[^a-zA-Z0-9_-]/g, '')
+        const fileKey = parts.slice(1).join('').replace(/[^a-zA-Z0-9_-]/g, '')
+        if (fileId.length > 0 && fileKey.length > 0) {
+          return { fileId, fileKey }
+        }
+      }
+    }
 
     return null
   }
@@ -157,11 +178,11 @@ module.exports = function (app) {
 
   async function getFileInfo(link) {
     const parsed = parseMegaLink(link)
-    if (!parsed) throw new MEGAError('Link inválido. Usa: https://mega.nz/file/ID#KEY o https://mega.nz/#!ID!KEY')
+    if (!parsed) throw new MEGAError('No se pudo extraer el ID o la KEY del enlace. Asegúrate de que sea un link de MEGA válido.')
 
     const { fileId, fileKey } = parsed
     const keyBuf = Buffer.from(fileKey, 'base64url')
-    if (keyBuf.length < 16) throw new MEGAError('Key inválida')
+    if (keyBuf.length < 16) throw new MEGAError('Key inválida (longitud incorrecta)')
 
     const aesKey = keyBuf.length > 16 ? getCipher16(keyBuf) : keyBuf
     const nonce  = keyBuf.length >= 24 ? keyBuf.subarray(16, 24) : Buffer.alloc(8)
