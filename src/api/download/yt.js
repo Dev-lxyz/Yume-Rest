@@ -17,7 +17,7 @@ const CONFIG = {
 
 const EMBED_SEC_CH = '"Chromium";v="152", "Not?A_Brand";v="24", "Brave";v="152"'
 
-// ─── Helper HTTP (http/https, gzip/deflate, json) ───
+// ─── Helper HTTP (http/https, gzip/deflate, json)
 function request(method, url, { headers = {}, json } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url)
