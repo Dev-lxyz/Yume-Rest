@@ -1,296 +1,505 @@
-/*
- * MangaDex Scraper
- * Base  : https://mangadex.org
- * API   : https://api.mangadex.org
- * Routes: GET /manga/search
- *         GET /manga/detail
- *         GET /manga/chapter
- *
- * Creator: IzzXd
- * Saluran: https://whatsapp.com/channel/0029VbCv97v9Bb5tC5cZFl0K
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
+const axios = require('axios')
 
-module.exports = function (app) {
-  const API = 'https://api.mangadex.org'
+// ─── Config ───
+const API = 'https://api.mangadex.org'
+const HDR = {
+  'user-agent': 'mdx-JH/1.0 (personal use; axios)',
+  'accept': 'application/json'
+}
 
-  function parseId(url) {
-    if (!url) return null
-    const manga = String(url).match(/mangadex\.org\/title\/([a-f0-9-]{36})/i)
-    const chapter = String(url).match(/mangadex\.org\/chapter\/([a-f0-9-]{36})/i)
-    if (manga) return { type: 'manga', id: manga[1] }
-    if (chapter) return { type: 'chapter', id: chapter[1] }
-    // Si solo pasan el ID crudo (36 chars hex)
-    if (/^[a-f0-9-]{36}$/i.test(String(url).trim())) {
-      return { type: 'unknown', id: String(url).trim() }
+const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+let lastCall = 0
+
+// ─── Helpers ───
+const pick = (...vals) => {
+  for (const v of vals) {
+    if (v !== undefined && v !== null && v !== '') return v
+  }
+  return ''
+}
+
+const qs = (o) => {
+  let pStr = ''
+  for (const k of Object.keys(o)) {
+    const v = o[k]
+    if (v === undefined || v === null) continue
+    if (Array.isArray(v)) {
+      for (const a of v) {
+        pStr = pStr !== '' ? pStr + '&' + k + '[]=' + encodeURIComponent(a) : k + '[]=' + encodeURIComponent(a)
+      }
+    } else {
+      pStr = pStr !== '' ? pStr + '&' + k + '=' + encodeURIComponent(v) : k + '=' + encodeURIComponent(v)
     }
+  }
+  return pStr
+}
+
+const apiGet = async (p, paramsObj = {}, tries = 5) => {
+  const qStr = qs(paramsObj)
+  const url = qStr !== '' ? `${API}${p}?${qStr}` : `${API}${p}`
+  const maxTries = pick(tries, 5)
+
+  for (let a = 1; a <= maxTries; a++) {
+    const wait = Math.max(0, (lastCall + 250) - Date.now())
+    if (wait > 0) await new Promise(r => setTimeout(r, wait))
+    lastCall = Date.now()
+
+    let res
+    try {
+      res = await axios.get(url, { headers: HDR, timeout: 25000, validateStatus: () => true })
+    } catch (e) {
+      if (a === maxTries) throw new Error(`Conexión fallida: ${pick(e.message, '')}`)
+      await new Promise(r => setTimeout(r, 1000 * a))
+      continue
+    }
+
+    if (res.status === 429) {
+      let w = 1500 * a
+      const ra = res.headers['retry-after']
+      const xr = res.headers['x-ratelimit-retry-after']
+      if (!isNaN(ra)) w = Number(ra) * 1000
+      else if (xr) w = Math.max(1000, (Number(xr) * 1000) - Date.now())
+      await new Promise(r => setTimeout(r, Math.min(w, 65000)))
+      continue
+    }
+
+    if (res.status >= 500) {
+      if (a === maxTries) throw new Error(`Server error HTTP ${res.status}`)
+      await new Promise(r => setTimeout(r, 1000 * a))
+      continue
+    }
+
+    if (res.status >= 400) {
+      const errArr = Array.isArray(res.data?.errors) ? res.data.errors : []
+      const eStr = errArr.map(e => pick(e.detail, e.title, '')).join('; ') || 'error'
+      throw new Error(`API ${res.status}: ${eStr}`)
+    }
+
+    return res.data
+  }
+  throw new Error('Rate limit persistente, intentá de nuevo en un rato.')
+}
+
+const getLang = (o) => pick(o?.lang, 'id')
+const getRatings = (o) => {
+  const arr = ['safe', 'suggestive', 'erotica']
+  if (o?.nsfw === true) arr.push('pornographic')
+  return arr
+}
+
+const pickTitle = (o, l) => {
+  if (!o) return null
+  return pick(o[l], o.en, Object.values(o)[0], null)
+}
+
+const numCmp = (a, b) => parseFloat(a) - parseFloat(b)
+
+// ─── Mapear manga ───
+const mapManga = (m, setLang) => {
+  const a = m.attributes || {}
+  const rawRel = Array.isArray(m.relationships) ? m.relationships : []
+  let cover = null
+  const authors = [], artists = []
+
+  for (const r of rawRel) {
+    if (r.type === 'cover_art') cover = r
+    else if (r.type === 'author') {
+      const n = pick(r.attributes?.name, '')
+      if (n && !authors.includes(n)) authors.push(n)
+    } else if (r.type === 'artist') {
+      const n = pick(r.attributes?.name, '')
+      if (n && !artists.includes(n)) artists.push(n)
+    }
+  }
+
+  const cf = pick(cover?.attributes?.fileName, null)
+  const coverUrl = cf ? `https://uploads.mangadex.org/covers/${m.id}/${cf}.256.jpg` : null
+
+  const altTitles = Array.isArray(a.altTitles) ? a.altTitles : []
+  const getAlt = (l) => {
+    for (const t of altTitles) if (t[l] !== undefined && t[l] !== null) return t[l]
     return null
   }
 
-  function getTitle(titles) {
-    return titles?.en || titles?.['ja-ro'] || Object.values(titles || {})[0] || 'Unknown'
+  const tagsRaw = Array.isArray(a.tags) ? a.tags : []
+  const tags = tagsRaw.map(tx => ({
+    id: pick(tx.id, ''),
+    name: pick(tx.attributes?.name?.en, ''),
+    group: pick(tx.attributes?.group, '')
+  }))
+
+  return {
+    id: pick(m.id, ''),
+    title: pick(pickTitle(a.title, 'en'), getAlt('en'), m.id, ''),
+    titleId: pick(getAlt(setLang), ''),
+    description: pick(pickTitle(a.description, setLang), ''),
+    status: pick(a.status, ''),
+    year: pick(a.year, null),
+    contentRating: pick(a.contentRating, ''),
+    demographic: pick(a.publicationDemographic, null),
+    origin: pick(a.originalLanguage, ''),
+    lastChapter: pick(a.lastChapter, null),
+    langs: Array.isArray(a.availableTranslatedLanguages) ? a.availableTranslatedLanguages : [],
+    tags,
+    authors,
+    artists,
+    cover: coverUrl,
+    url: `https://mangadex.org/title/${pick(m.id, '')}`
   }
+}
 
-  // ==================== SEARCH ====================
-  async function cmdSearch(query, limit = 10) {
-    const params = new URLSearchParams({
-      title: query,
-      limit: String(limit),
-      'includes[]': 'cover_art',
-      'order[relevance]': 'desc'
-    })
-
-    const res = await fetch(`${API}/manga?${params}`)
-    const data = await res.json()
-    if (data.result !== 'ok') throw new Error('Search failed')
-
-    const results = data.data.map(m => {
-      const cover = m.relationships.find(r => r.type === 'cover_art')
-      return {
-        id: m.id,
-        title: getTitle(m.attributes.title),
-        status: m.attributes.status,
-        year: m.attributes.year,
-        contentRating: m.attributes.contentRating,
-        tags: m.attributes.tags.map(t => getTitle(t.attributes.name)),
-        coverUrl: cover
-          ? `https://uploads.mangadex.org/covers/${m.id}/${cover.attributes.fileName}`
-          : null,
-        url: `https://mangadex.org/title/${m.id}`
+const addStats = async (list) => {
+  if (!list.length) return
+  try {
+    const r = await apiGet('/statistics/manga', { manga: list.map(x => x.id) }, 3)
+    const st = r.statistics || {}
+    for (const x of list) {
+      const s = st[x.id]
+      if (s) {
+        x.score = pick(s.rating?.bayesian, s.rating?.average, null)
+        x.follows = pick(s.follows, null)
       }
+    }
+  } catch {}
+}
+
+const getManga = async (id, lang) => {
+  const r = await apiGet(`/manga/${id}`, { includes: ['cover_art', 'author', 'artist'] }, 5)
+  const m = mapManga(r.data, lang)
+  await addStats([m])
+  return m
+}
+
+// ─── Feed de capítulos ───
+const feed = async (id, lang, o) => {
+  const all = []
+  let off = 0
+
+  while (true) {
+    const r = await apiGet(`/manga/${id}/feed`, {
+      translatedLanguage: [lang],
+      limit: 500,
+      offset: off,
+      'order[volume]': 'asc',
+      'order[chapter]': 'asc',
+      includes: ['scanlation_group'],
+      contentRating: getRatings(o),
+      includeExternalUrl: '0',
+      includeFuturePublishAt: '0',
+      includeEmptyPages: '0'
+    }, 5)
+
+    const arr = Array.isArray(r.data) ? r.data : []
+    all.push(...arr)
+    off += arr.length
+    if (!arr.length || off >= pick(r.total, 0)) break
+  }
+
+  const list = all.map(c => {
+    const a = c.attributes || {}
+    const gRel = Array.isArray(c.relationships) ? c.relationships : []
+    const gArr = gRel
+      .filter(g => g.type === 'scanlation_group')
+      .map(g => pick(g.attributes?.name, ''))
+      .filter(Boolean)
+
+    return {
+      id: pick(c.id, ''),
+      chapter: pick(a.chapter, null),
+      volume: pick(a.volume, null),
+      title: pick(a.title, null),
+      pages: pick(a.pages, 0),
+      publishAt: pick(a.publishAt, null),
+      group: gArr.length ? gArr.join(' & ') : '-'
+    }
+  })
+
+  if (o?.allVersions === true) return list
+
+  const byKey = {}
+  for (const c of list) {
+    const key = c.chapter === null ? 'oneshot-' + c.id : String(c.chapter)
+    if (!byKey[key]) byKey[key] = []
+    byKey[key].push(c)
+  }
+
+  const filtered = Object.values(byKey).map(vArr => {
+    vArr.sort((a, b) => {
+      const diff = pick(b.pages, 0) - pick(a.pages, 0)
+      return diff === 0
+        ? String(pick(b.publishAt, '')).localeCompare(String(pick(a.publishAt, '')))
+        : diff
     })
+    return vArr[0]
+  })
 
-    return {
-      query,
-      total: results.length,
-      results
-    }
-  }
+  filtered.sort((a, b) => {
+    if (a.chapter === null) return -1
+    if (b.chapter === null) return 1
+    return numCmp(a.chapter, b.chapter)
+  })
 
-  // ==================== DETAIL ====================
-  async function cmdDetail(url, lang = 'en') {
-    const parsed = parseId(url)
-    if (!parsed || (parsed.type !== 'manga' && parsed.type !== 'unknown')) {
-      throw new Error('URL de manga de MangaDex requerida')
-    }
+  return filtered
+}
 
-    const res = await fetch(
-      `${API}/manga/${parsed.id}?includes[]=cover_art&includes[]=author&includes[]=artist`
-    )
-    const data = await res.json()
-    if (data.result !== 'ok') throw new Error('Manga not found')
+const pickChapters = (list, spec) => {
+  if (spec === 'all') return list
+  if (spec === 'latest') return list.length ? [list[list.length - 1]] : []
+  if (spec === 'first') return list.length ? [list[0]] : []
 
-    const m = data.data
-    const attr = m.attributes
-    const cover = m.relationships.find(r => r.type === 'cover_art')
-    const author = m.relationships.find(r => r.type === 'author')
-    const artist = m.relationships.find(r => r.type === 'artist')
-
-    const limit = 100
-    let offset = 0
-    let total = null
-    const chapters = []
-
-    while (total === null || offset < total) {
-      const p = new URLSearchParams({
-        limit: String(limit),
-        offset: String(offset),
-        'translatedLanguage[]': lang,
-        'order[chapter]': 'asc',
-        'includes[]': 'scanlation_group'
-      })
-
-      const cr = await fetch(`${API}/manga/${parsed.id}/feed?${p}`)
-      const cd = await cr.json()
-      if (cd.result !== 'ok') break
-
-      total = cd.total
-      for (const ch of cd.data) {
-        const a = ch.attributes
-        const group = ch.relationships.find(r => r.type === 'scanlation_group')
-        chapters.push({
-          id: ch.id,
-          chapter: a.chapter,
-          volume: a.volume,
-          title: a.title || null,
-          pages: a.pages,
-          language: a.translatedLanguage,
-          group: group?.attributes?.name || null,
-          publishAt: a.publishAt,
-          url: `https://mangadex.org/chapter/${ch.id}`
-        })
-      }
-
-      offset += limit
-      if (cd.data.length === 0) break
-    }
-
-    return {
-      manga: {
-        id: m.id,
-        title: getTitle(attr.title),
-        altTitles: attr.altTitles.map(t => Object.values(t)[0]).slice(0, 5),
-        description: getTitle(attr.description) || null,
-        status: attr.status,
-        year: attr.year,
-        contentRating: attr.contentRating,
-        tags: attr.tags.map(t => getTitle(t.attributes.name)),
-        author: author?.attributes?.name || null,
-        artist: artist?.attributes?.name || null,
-        coverUrl: cover
-          ? `https://uploads.mangadex.org/covers/${parsed.id}/${cover.attributes.fileName}`
-          : null,
-        lastVolume: attr.lastVolume,
-        lastChapter: attr.lastChapter,
-        availableLanguages: attr.availableTranslatedLanguages
-      },
-      totalChapters: chapters.length,
-      chapters
-    }
-  }
-
-  // ==================== CHAPTER (DL) ====================
-  async function cmdDl(url) {
-    const parsed = parseId(url)
-    if (!parsed || (parsed.type !== 'chapter' && parsed.type !== 'unknown')) {
-      throw new Error('URL de capítulo de MangaDex requerida')
-    }
-
-    const res = await fetch(`${API}/chapter/${parsed.id}?includes[]=manga`)
-    const data = await res.json()
-    if (data.result !== 'ok') throw new Error('Chapter not found')
-
-    const ch = data.data
-    const attr = ch.attributes
-    const manga = ch.relationships.find(r => r.type === 'manga')
-
-    const srv = await fetch(`${API}/at-home/server/${parsed.id}`)
-    const srvData = await srv.json()
-    if (srvData.result !== 'ok') throw new Error('Failed to get page server')
-
-    const { baseUrl, chapter: pageData } = srvData
-
-    return {
-      chapter: {
-        id: ch.id,
-        chapter: attr.chapter,
-        volume: attr.volume,
-        title: attr.title || null,
-        language: attr.translatedLanguage,
-        totalPages: pageData.data.length,
-        mangaId: manga?.id || null,
-        mangaTitle: manga ? getTitle(manga.attributes?.title) : null,
-        images: {
-          hq: pageData.data.map((f, i) => ({
-            page: i + 1,
-            url: `${baseUrl}/data/${pageData.hash}/${f}`
-          })),
-          dataSaver: pageData.dataSaver.map((f, i) => ({
-            page: i + 1,
-            url: `${baseUrl}/data-saver/${pageData.hash}/${f}`
-          }))
+  const resMap = {}
+  for (const p of spec.split(',')) {
+    const pClean = p.trim()
+    const rMatch = pClean.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/)
+    if (rMatch) {
+      const start = Number(rMatch[1]), end = Number(rMatch[2])
+      for (const c of list) {
+        if (c.chapter !== null && !isNaN(c.chapter)) {
+          const num = Number(c.chapter)
+          if (num >= start && num <= end) resMap[c.id] = c
         }
       }
+    } else {
+      for (const c of list) {
+        if (c.chapter === pClean || c.id === pClean) resMap[c.id] = c
+      }
     }
   }
+  return Object.values(resMap)
+}
 
-  // ============================
-  //  GET /manga/search
-  // ============================
-  app.get('/manga/search', async (req, res) => {
+// ─── Endpoints ───
+module.exports = function (app) {
+
+  // GET /mangadex/search?q=...&lang=es-la&limit=10&page=1&nsfw=false&any=false
+  app.get('/mangadex/search', async (req, res) => {
     try {
-      const { q, query, limit = 10 } = req.query
-      const keyword = q || query
+      const { q, lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      if (!q) return res.json({ status: false, error: 'Falta el parámetro q (query de búsqueda)' })
 
-      if (!keyword) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?q='
-        })
+      const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
+      const fPage = Math.max(parseInt(page) || 1, 1)
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const isAny = any === 'true' || any === '1'
+
+      const reqP = {
+        title: q,
+        limit: fLimit,
+        offset: (fPage - 1) * fLimit,
+        includes: ['cover_art', 'author', 'artist'],
+        contentRating: getRatings({ nsfw: isNsfw }),
+        hasAvailableChapters: 'true',
+        'order[relevance]': 'desc'
       }
+      if (!isAny) reqP.availableTranslatedLanguage = [lang]
 
-      const lim = Math.min(Math.max(parseInt(limit) || 10, 1), 50)
-      const started = Date.now()
-      const data = await cmdSearch(keyword, lim)
+      const rData = await apiGet('/manga', reqP, 5)
+      const list = (Array.isArray(rData.data) ? rData.data : []).map(m => mapManga(m, lang))
+      await addStats(list)
 
       res.json({
         status: true,
-        data,
-        time_ms: Date.now() - started
+        mode: 'search',
+        query: q,
+        lang,
+        total: pick(rData.total, 0),
+        page: fPage,
+        limit: fLimit,
+        results: list
       })
-
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, error: err.message })
     }
   })
 
-  // ============================
-  //  GET /manga/detail
-  // ============================
-  app.get('/manga/detail', async (req, res) => {
+  // GET /mangadex/popular?lang=es-la&limit=10&page=1
+  // GET /mangadex/top | /latest | /new
+  app.get('/mangadex/:mode(popular|top|latest|new)', async (req, res) => {
     try {
-      const { url, id, lang = 'en' } = req.query
-      const input = url || id
+      const mode = req.params.mode
+      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
 
-      if (!input) {
-        return res.json({
-          status: false,
-          message: '❀ Falta parametro ?url= o ?id='
-        })
+      let ordMode = 'followedCount'
+      if (mode === 'top') ordMode = 'rating'
+      else if (mode === 'latest') ordMode = 'latestUploadedChapter'
+      else if (mode === 'new') ordMode = 'createdAt'
+
+      const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
+      const fPage = Math.max(parseInt(page) || 1, 1)
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const isAny = any === 'true' || any === '1'
+
+      const reqP = {
+        limit: fLimit,
+        offset: (fPage - 1) * fLimit,
+        includes: ['cover_art', 'author', 'artist'],
+        contentRating: getRatings({ nsfw: isNsfw }),
+        hasAvailableChapters: 'true',
+        [`order[${ordMode}]`]: 'desc'
       }
+      if (!isAny) reqP.availableTranslatedLanguage = [lang]
 
-      const started = Date.now()
-      const data = await cmdDetail(input, lang)
+      const rData = await apiGet('/manga', reqP, 5)
+      const list = (Array.isArray(rData.data) ? rData.data : []).map(m => mapManga(m, lang))
+      await addStats(list)
 
       res.json({
         status: true,
-        data,
-        time_ms: Date.now() - started
+        mode,
+        lang,
+        total: pick(rData.total, 0),
+        page: fPage,
+        limit: fLimit,
+        results: list
       })
-
     } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+      res.json({ status: false, error: err.message })
     }
   })
 
-  // ============================
-  //  GET /manga/chapter
-  // ============================
-  app.get('/manga/chapter', async (req, res) => {
+  // GET /mangadex/detail/:id?lang=es-la
+  app.get('/mangadex/detail/:id', async (req, res) => {
     try {
-      const { url, id } = req.query
-      const input = url || id
+      const { lang = 'id' } = req.query
+      const mId = (req.params.id.match(UUID_REGEX) || [])[0]?.toLowerCase()
+      if (!mId) return res.json({ status: false, error: 'ID debe ser un UUID válido' })
 
-      if (!input) {
-        return res.json({
-          status: false,
-          message: '🌾 Falta parametro ?url= o ?id='
-        })
-      }
+      const mInfo = await getManga(mId, lang)
 
-      const started = Date.now()
-      const data = await cmdDl(input)
+      let aggArr = []
+      try {
+        const aggD = await apiGet(`/manga/${mId}/aggregate`, { translatedLanguage: [lang] }, 3)
+        const volObj = aggD.volumes || {}
+        for (const v of Object.values(volObj)) {
+          const cObj = v.chapters || {}
+          for (const c of Object.values(cObj)) {
+            const chStr = pick(c.chapter, '')
+            if (chStr !== 'none') aggArr.push(chStr)
+          }
+        }
+        aggArr.sort(numCmp)
+      } catch {}
+
+      mInfo.chapterCount = aggArr.length
+      mInfo.firstChapter = aggArr[0] ?? null
+      mInfo.latestChapter = aggArr[aggArr.length - 1] ?? null
+
+      res.json({ status: true, mode: 'detail', content: mInfo })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  // GET /mangadex/chapters/:id?lang=es-la&allVersions=false
+  app.get('/mangadex/chapters/:id', async (req, res) => {
+    try {
+      const { lang = 'id', allVersions, nsfw } = req.query
+      const mId = (req.params.id.match(UUID_REGEX) || [])[0]?.toLowerCase()
+      if (!mId) return res.json({ status: false, error: 'ID debe ser un UUID válido' })
+
+      const isAll = allVersions === 'true' || allVersions === '1'
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+
+      const listCh = await feed(mId, lang, { allVersions: isAll, nsfw: isNsfw })
+      if (!listCh.length) return res.json({ status: false, error: `No hay capítulos en idioma ${lang}` })
 
       res.json({
         status: true,
-        data,
-        time_ms: Date.now() - started
+        mode: 'chapters',
+        manga_id: mId,
+        lang,
+        total_chapters: listCh.length,
+        chapters: listCh
       })
-
     } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  // GET /mangadex/read/:chapterId?saver=false
+  app.get('/mangadex/read/:chapterId', async (req, res) => {
+    try {
+      const { saver } = req.query
+      const chId = (req.params.chapterId.match(UUID_REGEX) || [])[0]?.toLowerCase()
+      if (!chId) return res.json({ status: false, error: 'chapterId debe ser un UUID válido' })
+
+      const isSaver = saver === 'true' || saver === '1'
+      const qStr = isSaver ? 'data-saver' : 'data'
+
+      const sData = await apiGet(`/at-home/server/${chId}`, {}, 5)
+      const files = isSaver ? (sData.chapter.dataSaver || []) : (sData.chapter.data || [])
+
+      const pages = files.map(f => `${sData.baseUrl}/${qStr}/${sData.chapter.hash}/${f}`)
+
       res.json({
-        status: false,
-        message: err.message
+        status: true,
+        mode: 'read',
+        chapter_id: chId,
+        total_pages: pages.length,
+        pages
       })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  // GET /mangadex/download/:mangaId?chapters=all&lang=es-la&saver=false
+  // chapters puede ser: all | latest | first | 1-10 | 5 | 1,3,5
+  app.get('/mangadex/download/:mangaId', async (req, res) => {
+    try {
+      const { chapters, lang = 'id', saver, nsfw } = req.query
+      const mId = (req.params.mangaId.match(UUID_REGEX) || [])[0]?.toLowerCase()
+      if (!mId) return res.json({ status: false, error: 'mangaId debe ser un UUID válido' })
+      if (!chapters) return res.json({ status: false, error: 'Falta el parámetro chapters (all/latest/1-10/5...)' })
+
+      const isSaver = saver === 'true' || saver === '1'
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const qStr = isSaver ? 'data-saver' : 'data'
+
+      const listCh = await feed(mId, lang, { nsfw: isNsfw })
+      if (!listCh.length) return res.json({ status: false, error: `No hay capítulos en idioma ${lang}` })
+
+      const selCh = pickChapters(listCh, chapters)
+      if (!selCh.length) return res.json({ status: false, error: `Capítulo(s) "${chapters}" no encontrado(s)` })
+
+      const results = []
+      for (let i = 0; i < selCh.length; i++) {
+        const sc = selCh[i]
+        try {
+          const sData = await apiGet(`/at-home/server/${sc.id}`, {}, 5)
+          const files = isSaver ? (sData.chapter.dataSaver || []) : (sData.chapter.data || [])
+          const pages = files.map(f => `${sData.baseUrl}/${qStr}/${sData.chapter.hash}/${f}`)
+
+          results.push({
+            chapter_id: sc.id,
+            chapter_number: sc.chapter,
+            chapter_title: pick(sc.title, ''),
+            group: sc.group,
+            total_pages: pages.length,
+            pages
+          })
+        } catch (e) {
+          results.push({
+            chapter_id: sc.id,
+            chapter_number: sc.chapter,
+            error: pick(e.message, 'No se pudo obtener el servidor @Home')
+          })
+        }
+        if (i < selCh.length - 1) await new Promise(r => setTimeout(r, 800))
+      }
+
+      res.json({
+        status: true,
+        mode: 'download',
+        manga_id: mId,
+        lang,
+        saver: isSaver,
+        total_chapters_requested: selCh.length,
+        chapters: results
+      })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
     }
   })
 
