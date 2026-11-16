@@ -1,12 +1,13 @@
+Chamo
 /*
 — Credit Scrape: Daps / xyrcodex
 — Note: Hapus Credit Gak Bikin Lau Keliatan Jago Bos😂
 */
 
-import axios from "axios";
-import { writeFileSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+const axios = require("axios");
+const { writeFileSync, mkdirSync } = require("node:fs");
+const { fileURLToPath } = require("node:url");
+const { dirname, join } = require("node:path");
 
 export const Y2MATE_HOME = "https://y2mate.gs";
 export const Y2MATE_API_KEY = "y2mate_e71867d801cecbcb99e2dc040cc04cd29f1f47e02db58780712f017526a9795b";
