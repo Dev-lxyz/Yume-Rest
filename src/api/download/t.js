@@ -67,6 +67,77 @@ const parseNum = v => {
 const fromTitle = (t, k) => parseNum(t?.match(new RegExp(`([\\d.,]+)\\s*(mil|k|m)?\\s*${k}`, 'i'))?.[0])
 const beforePost = (h, pid, re) => h.match(new RegExp(`${re.source}[\\s\\S]{0,8000}?"post_id":"${pid}"`))?.[1]
 
+// ─── Parse author ───
+function parseAuthor(h, id) {
+  const scope = id && h.includes(`"id":"${id}"`)
+    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 30e3)
+    : h
+
+  const name =
+    scope.match(/"owner":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
+    scope.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
+    h.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
+    h.match(/property="og:title" content="([^"]+)"/i)?.[1]?.split(/[|-]/)[0]?.trim()
+
+  const uname =
+    scope.match(/"owner":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
+    h.match(/"username":"((?:\\.|[^"\\])+)"/)?.[1]
+
+  const uid =
+    h.match(new RegExp(`facebook\\.com/(\\d+)/videos/[^"']*${id}`))?.[1] ||
+    scope.match(/"owner":\{"id":"(\d+)"/)?.[1]
+
+  const avatar =
+    scope.match(/"owner":\{[^}]*"profile_picture":\{"uri":"((?:\\.|[^"\\])+)"/)?.[1]
+
+  return {
+    name: name ? decodeHtml(unesc(name)) : null,
+    username: uname ? decodeHtml(unesc(uname)) : null,
+    id: uid || null,
+    url: uname ? `https://www.facebook.com/${unesc(uname)}` : (uid ? `https://www.facebook.com/profile.php?id=${uid}` : null),
+    avatar: avatar ? decodeHtml(unesc(avatar)) : null
+  }
+}
+
+// ─── Parse date ───
+function parseDate(h, id) {
+  const scope = id && h.includes(`"id":"${id}"`)
+    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 30e3)
+    : h
+
+  const ts =
+    scope.match(/"publish_time":(\d+)/)?.[1] ||
+    scope.match(/"creation_time":(\d+)/)?.[1] ||
+    scope.match(/"taken_at_timestamp":(\d+)/)?.[1] ||
+    h.match(/"publish_time":(\d+)/)?.[1] ||
+    h.match(/"creation_time":(\d+)/)?.[1]
+
+  if (ts) {
+    const d = new Date(Number(ts) * 1000)
+    return {
+      timestamp: Number(ts),
+      iso: d.toISOString(),
+      human: d.toLocaleString('es-ES', { timeZone: 'UTC' })
+    }
+  }
+
+  // Fallback: meta article:published_time
+  const meta =
+    h.match(/property="article:published_time" content="([^"]+)"/)?.[1] ||
+    h.match(/"datePublished":"([^"]+)"/)?.[1]
+
+  if (meta) {
+    const d = new Date(meta)
+    return {
+      timestamp: Math.floor(d.getTime() / 1000),
+      iso: d.toISOString(),
+      human: d.toLocaleString('es-ES', { timeZone: 'UTC' })
+    }
+  }
+
+  return null
+}
+
 // ─── Parse stats ───
 function parseStats(h, id) {
   const ogT = h.match(/property="og:title" content="([^"]+)"/i)?.[1]
@@ -106,7 +177,6 @@ function parseVideo(h, id) {
 
 // ─── Parse imagen ───
 function parseImage(h, id) {
-  // Buscar imágenes de alta resolución en el HTML
   const patterns = [
     /"image":\{"uri":"([^"]+)"/,
     /"photo_image":\{"uri":"([^"]+)"/,
@@ -115,7 +185,6 @@ function parseImage(h, id) {
     /"src":"(https:\\\/\\\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i
   ]
 
-  // Preferir las que estén cerca del id
   const scope = id && h.includes(`"id":"${id}"`)
     ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 25e3)
     : h
@@ -128,7 +197,6 @@ function parseImage(h, id) {
     }
   }
 
-  // Fallback: og:image
   const og = h.match(/property="og:image" content="([^"]+)"/i)?.[1]
   return og ? decodeHtml(og) : null
 }
@@ -203,6 +271,8 @@ async function getReel(text) {
   stats.sourceUrl = source !== url ? source : undefined
   stats.videoUrl = parseVideo(html, id) || null
   stats.imageUrl = stats.videoUrl ? null : parseImage(html, id)
+  stats.author = parseAuthor(html, id)
+  stats.date = parseDate(html, id)
 
   return stats
 }
@@ -214,14 +284,6 @@ function detectType(target) {
   return null
 }
 
-// ─── Medir velocidad ───
-async function measureSpeed(url) {
-  const start = Date.now()
-  const head = await fetch(url, { method: 'HEAD', headers: { 'user-agent': HDR['user-agent'] } }).catch(() => null)
-  const size = head ? Number(head.headers.get('content-length') || 0) : 0
-  return { size, elapsedMs: Date.now() - start }
-}
-
 // ─── Endpoints ───
 module.exports = function (app) {
 
@@ -230,10 +292,7 @@ module.exports = function (app) {
     try {
       const { url } = req.query
 
-      if (!url) {
-        return res.json({ status: false, error: 'Falta el parámetro url' })
-      }
-
+      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
       if (!/facebook\.com|fb\.watch|video\.fb\.com/.test(url)) {
         return res.json({ status: false, error: 'Enlace de Facebook inválido' })
       }
@@ -253,6 +312,8 @@ module.exports = function (app) {
         resolution: media.type === 'video' ? 'HD' : null,
         format: media.type === 'video' ? 'mp4' : 'jpg',
         url: media.url,
+        author: target.author || null,
+        date: target.date || null,
         stats: {
           views: target.views || 0,
           reactions: target.reactions || 0,
@@ -267,15 +328,12 @@ module.exports = function (app) {
     }
   })
 
-  // Download: descarga el archivo (buffer b64) + stats + velocidad
+  // ─── RÁPIDO: solo metadata + URL directa (sin descargar) ───
   app.get('/fb', async (req, res) => {
     try {
       const { url } = req.query
 
-      if (!url) {
-        return res.json({ status: false, error: 'Falta el parámetro url' })
-      }
-
+      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
       if (!/facebook\.com|fb\.watch|video\.fb\.com/.test(url)) {
         return res.json({ status: false, error: 'Enlace de Facebook inválido' })
       }
@@ -286,7 +344,48 @@ module.exports = function (app) {
       const media = detectType(target)
       if (!media) return res.json({ status: false, error: 'Contenido no soportado' })
 
-      // Descargar el archivo
+      res.json({
+        status: true,
+        type: media.type,
+        title: target.description || 'Facebook ' + media.type,
+        description: target.description || null,
+        thumbnail: target.thumbnail || null,
+        resolution: media.type === 'video' ? 'HD' : null,
+        format: media.type === 'video' ? 'mp4' : 'jpg',
+        mimetype: media.type === 'video' ? 'video/mp4' : 'image/jpeg',
+        url: media.url,
+        author: target.author || null,
+        date: target.date || null,
+        stats: {
+          views: target.views || 0,
+          reactions: target.reactions || 0,
+          comments: target.comments || 0,
+          shares: target.shares || 0
+        },
+        sourceUrl: target.sourceUrl || target.url
+      })
+
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  // ─── PESADO: descarga el archivo en base64 (solo si lo necesitas) ───
+  app.get('/fb/download', async (req, res) => {
+    try {
+      const { url } = req.query
+
+      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
+      if (!/facebook\.com|fb\.watch|video\.fb\.com/.test(url)) {
+        return res.json({ status: false, error: 'Enlace de Facebook inválido' })
+      }
+
+      const target = await getReel(url)
+      if (!target) return res.json({ status: false, error: 'No se pudo obtener el contenido' })
+
+      const media = detectType(target)
+      if (!media) return res.json({ status: false, error: 'Contenido no soportado' })
+
       const start = Date.now()
       const dl = await fb(media.url, { binary: true })
       const elapsedMs = Date.now() - start
@@ -303,6 +402,8 @@ module.exports = function (app) {
         format: media.type === 'video' ? 'mp4' : 'jpg',
         mimetype: media.type === 'video' ? 'video/mp4' : 'image/jpeg',
         url: media.url,
+        author: target.author || null,
+        date: target.date || null,
         size,
         sizeMb: (size / (1024 * 1024)).toFixed(2),
         speed: {
