@@ -3,6 +3,27 @@ module.exports = function (app) {
   const DOWNLOAD_URL = 'https://spotsaver.net/api/download/'
   const TIMEOUT      = 30000
 
+  async function getYouTubeVideoId(query) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+
+    try {
+      const res = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36'
+        },
+        signal: controller.signal
+      })
+      const html  = await res.text()
+      const match = html.match(/"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/)
+      return match ? match[1] : null
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   async function requestApi(spotifyUrl) {
     if (!spotifyUrl || typeof spotifyUrl !== 'string' || !spotifyUrl.trim()) {
       throw new Error('La URL de Spotify no puede estar vacía.')
@@ -38,9 +59,10 @@ module.exports = function (app) {
 
       const track     = searchData.items[0]
       const fullTitle = `${track.title} - ${track.artist}`
-      const videoId   = track.videoId
 
-      if (!videoId) throw new Error('La API de spotsaver no devolvió videoId.')
+      let videoId = track.videoId
+      if (!videoId) videoId = await getYouTubeVideoId(fullTitle)
+      if (!videoId) throw new Error('No se pudo obtener el YouTube Video ID.')
 
       const dlRes = await fetch(DOWNLOAD_URL, {
         method: 'POST',
@@ -63,7 +85,6 @@ module.exports = function (app) {
 
       return {
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         metadata: {
           title: track.title,
           artist: track.artist,
@@ -73,10 +94,10 @@ module.exports = function (app) {
             : '-',
           thumbnail: track.thumbnail,
           previewUrl: track.previewUrl,
-          videoId
-        },
-        dl: dlData?.downloadUrl || dlData?.mediaUrl || dlData?.url || null,
+          videoId,
+          dl: dlData?.downloadUrl || dlData?.mediaUrl || dlData?.url || null,
         fileName: dlData?.filename || null
+        },
       }
     } finally {
       clearTimeout(timer)
