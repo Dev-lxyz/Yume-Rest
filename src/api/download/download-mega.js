@@ -196,7 +196,7 @@ module.exports = function (app) {
       if (!url) {
         return res.json({
           status: false,
-          error: 'Falta el parámetro url. Pasalo URL-encodeado (encodeURIComponent) para que el # no se corte.'
+          message: 'Falta el parámetro url. Pasalo URL-encodeado (encodeURIComponent) para que el # no se corte.'
         })
       }
 
@@ -219,7 +219,7 @@ module.exports = function (app) {
     } catch (err) {
       res.json({
         status: false,
-        error: err.message
+        message: err.message
       })
     }
   })

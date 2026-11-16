@@ -1,364 +1,199 @@
-const fetch = global.fetch || require('node-fetch')
-
-// ─── Regex helpers ───
-const RE_URL = /(?:https?:\/\/)?(?:www\.|m\.|web\.|l\.)?facebook\.com\/[^\s<>"']+|fb\.watch\/[^\s<>"']+/i
-const RE_ID = /\/reel\/(\d+)|[?&]v=(\d+)|\/videos\/(\d+)/
-const RE_SHORT = /\/share\/(?:v|r|p)\/|fb\.watch\//
-
-const HDR = {
-  accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-  'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
-  'cache-control': 'no-cache',
-  pragma: 'no-cache',
-  'sec-fetch-dest': 'document',
-  'sec-fetch-mode': 'navigate',
-  'sec-fetch-site': 'none',
-  'sec-fetch-user': '?1',
-  'upgrade-insecure-requests': '1',
-  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
-}
-
-// ─── Fetch helper ───
-const fb = async (url, { headers = {}, timeout = 45e3, binary = false } = {}) => {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeout)
-  try {
-    const res = await fetch(url, {
-      redirect: 'follow',
-      headers: { ...HDR, ...headers },
-      signal: controller.signal
-    })
-    const body = binary ? Buffer.from(await res.arrayBuffer()) : await res.text()
-    return { status: res.status, url: res.url, body }
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-// ─── Utilidades ───
-const reelPage = id => `https://www.facebook.com/reel/${id}`
-const reelId = u => (u.match(RE_ID) || []).slice(1).find(Boolean)
-
-const unesc = s => String(s || '')
-  .replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-  .replace(/\\\//g, '/')
-
-const decodeHtml = s => String(s || '')
-  .replace(/&amp;/g, '&')
-  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
-  .replace(/&quot;/g, '"')
-  .replace(/&#39;/g, "'")
-  .replace(/&lt;/g, '<')
-  .replace(/&gt;/g, '>')
-  .replace(/&nbsp;/g, ' ')
-  .trim()
-
-const parseNum = v => {
-  if (v == null || v === '') return null
-  const n = parseFloat(String(v).replace(/[^\d.,KMB]/gi, '').replace(',', '.'))
-  if (Number.isNaN(n)) return null
-  const u = String(v).toUpperCase()
-  if (/K|MIL/.test(u)) return Math.round(n * 1e3)
-  if (/M/.test(u)) return Math.round(n * 1e6)
-  return Math.round(n)
-}
-
-const fromTitle = (t, k) => parseNum(t?.match(new RegExp(`([\\d.,]+)\\s*(mil|k|m)?\\s*${k}`, 'i'))?.[0])
-const beforePost = (h, pid, re) => h.match(new RegExp(`${re.source}[\\s\\S]{0,8000}?"post_id":"${pid}"`))?.[1]
-
-// ─── Parse author ───
-function parseAuthor(h, id) {
-  const scope = id && h.includes(`"id":"${id}"`)
-    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 30e3)
-    : h
-
-  const name =
-    scope.match(/"owner":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    scope.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    h.match(/"author":\{"name":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    h.match(/property="og:title" content="([^"]+)"/i)?.[1]?.split(/[|-]/)[0]?.trim()
-
-  // 🔧 username: más patrones (owner.username, actor.username, top-level, etc.)
-  const uname =
-    scope.match(/"owner":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    scope.match(/"actor":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    scope.match(/"user":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    scope.match(/"profile_owner":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    scope.match(/"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    h.match(/"owner":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    h.match(/"actor":\{[^}]*"username":"((?:\\.|[^"\\])+)"/)?.[1] ||
-    h.match(/"username":"((?:\\.|[^"\\])+)"/)?.[1]
-
-  // 🔧 Fallback: sacar username del og:url o del link del owner
-  const unameFromUrl =
-    h.match(/property="og:url" content="https:\/\/www\.facebook\.com\/([^\/"]+)\//i)?.[1] ||
-    scope.match(/"profile_url":"https:\/\/www\.facebook\.com\/([^\/"]+)\//)?.[1]
-
-  const uid =
-    h.match(new RegExp(`facebook\\.com/(\\d+)/videos/[^"']*${id}`))?.[1] ||
-    scope.match(/"owner":\{"id":"(\d+)"/)?.[1]
-
-  const avatar =
-    scope.match(/"owner":\{[^}]*"profile_picture":\{"uri":"((?:\\.|[^"\\])+)"/)?.[1]
-
-  const finalUname = uname || unameFromUrl
-
-  return {
-    name: name ? decodeHtml(unesc(name)) : null,
-    username: finalUname ? decodeHtml(unesc(finalUname)) : null,
-    id: uid || null,
-    url: finalUname
-      ? `https://www.facebook.com/${unesc(finalUname)}`
-      : (uid ? `https://www.facebook.com/profile.php?id=${uid}` : null),
-    avatar: avatar ? decodeHtml(unesc(avatar)) : null
-  }
-}
-
-// ─── Parse date ───
-function parseDate(h, id) {
-  const scope = id && h.includes(`"id":"${id}"`)
-    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 30e3)
-    : h
-
-  const ts =
-    scope.match(/"publish_time":(\d+)/)?.[1] ||
-    scope.match(/"creation_time":(\d+)/)?.[1] ||
-    scope.match(/"taken_at_timestamp":(\d+)/)?.[1] ||
-    h.match(/"publish_time":(\d+)/)?.[1] ||
-    h.match(/"creation_time":(\d+)/)?.[1]
-
-  if (ts) {
-    const d = new Date(Number(ts) * 1000)
-    return {
-      timestamp: Number(ts),
-      iso: d.toISOString(),
-      human: d.toLocaleString('es-ES', { timeZone: 'UTC' })
-    }
-  }
-
-  const meta =
-    h.match(/property="article:published_time" content="([^"]+)"/)?.[1] ||
-    h.match(/"datePublished":"([^"]+)"/)?.[1]
-
-  if (meta) {
-    const d = new Date(meta)
-    return {
-      timestamp: Math.floor(d.getTime() / 1000),
-      iso: d.toISOString(),
-      human: d.toLocaleString('es-ES', { timeZone: 'UTC' })
-    }
-  }
-
-  return null
-}
-
-// ─── Parse stats ───
-function parseStats(h, id) {
-  const ogT = h.match(/property="og:title" content="([^"]+)"/i)?.[1]
-  const ogD = h.match(/property="og:description" content="([^"]+)"/i)?.[1]
-  const ogI = h.match(/property="og:image" content="([^"]+)"/i)?.[1]
-  const pid = h.match(new RegExp(`"video":\\{"id":"${id}"[\\s\\S]{0,12000}?"post_id":"(\\d+)"`))?.[1]
-    || h.match(/"post_id":"(\d+)"/)?.[1]
-  const last = ogT?.split('|').pop()?.trim()
-
-  // 🔧 views: intenta numérico primero, luego texto tipo "1.2K reproducciones" / "1,2 mil"
-  const viewsNum =
-    +(h.match(/"(?:play|video_view|view)_count":(\d+)/)?.[1] || '') ||
-    +(h.match(/"video_view_count":\{"count":(\d+)/)?.[1] || '') ||
-    +(h.match(/"play_count":\{"count":(\d+)/)?.[1] || '') ||
-    +(h.match(/"view_count":\{"count":(\d+)/)?.[1] || '') ||
-    null
-
-  const viewsText =
-    fromTitle(ogT, 'reproducciones|views?|reproduciones') ||
-    parseNum(
-      h.match(/([\d.,]+\s*(?:mil|k|m)?)\s*(?:reproducciones|reproduciones|views|reproducción)/i)?.[1]
-    ) ||
-    null
-
-  const views = viewsNum || viewsText || 0
-
-  return {
-    reelId: id,
-    url: reelPage(id),
-    thumbnail: ogI ? decodeHtml(ogI) : null,
-    description: decodeHtml(ogD || (last && !/views|reproducciones|reactions|reacciones/i.test(last) ? last : null)),
-    views,
-    reactions: pid ? +(beforePost(h, pid, /"unified_reactors":\{"count":(\d+)/) || '') : null,
-    comments: pid ? +(beforePost(h, pid, /"total_comment_count":(\d+)/) || '') : null,
-    shares: pid ? parseNum(beforePost(h, pid, /"share_count_reduced":"([^"]+)"/)) : null,
-    ownerId: h.match(new RegExp(`facebook\\.com/(\\d+)/videos/[^"']*${id}`))?.[1],
-  }
-}
-
-// ─── Parse video ───
-function parseVideo(h, id) {
-  const c = h.includes(`"id":"${id}"`)
-    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 25e3)
-    : h
-  const m = re => (c.match(re) || h.match(re))?.[1]
-  return decodeHtml(unesc(
-    m(/"browser_native_hd_url":"((?:\\.|[^"\\])+)"/) ||
-    m(/"browser_native_sd_url":"((?:\\.|[^"\\])+)"/) ||
-    m(/"playable_url_quality_hd":"((?:\\.|[^"\\])+)"/) ||
-    m(/"playable_url":"((?:\\.|[^"\\])+)"/) ||
-    ''
-  ))
-}
-
-// ─── Parse imagen ───
-function parseImage(h, id) {
-  const patterns = [
-    /"image":\{"uri":"([^"]+)"/,
-    /"photo_image":\{"uri":"([^"]+)"/,
-    /"image_url":"([^"]+)"/,
-    /"display_url":"([^"]+)"/,
-    /"src":"(https:\\\/\\\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i
-  ]
-
-  const scope = id && h.includes(`"id":"${id}"`)
-    ? h.slice(h.indexOf(`"id":"${id}"`), h.indexOf(`"id":"${id}"`) + 25e3)
-    : h
-
-  for (const re of patterns) {
-    const m = scope.match(re) || h.match(re)
-    if (m) {
-      const url = decodeHtml(unesc(m[1]))
-      if (/^https?:\/\//.test(url) && /\.(jpg|jpeg|png|webp)/i.test(url)) return url
-    }
-  }
-
-  const og = h.match(/property="og:image" content="([^"]+)"/i)?.[1]
-  return og ? decodeHtml(og) : null
-}
-
-// ─── getReel principal ───
-async function getReel(text) {
-  const raw = String(text || '').trim()
-  const link = (raw.match(RE_URL)?.[0] || raw.split(/\s+/)[0])?.replace(/[.,;:!?)]+$/g, '')
-  if (!link) return null
-
-  const source = link.startsWith('http') ? link : `https://${link}`
-  let id = reelId(source)
-  let html
-  let lastError
-
-  if (!id && RE_SHORT.test(source)) {
-    try {
-      const r = await fb(source)
-      id = reelId(r.url) || r.body.match(/\/reel\/(\d+)/)?.[1]
-      html = r.body
-    } catch (e) {
-      lastError = e
-    }
-    if (!id) return null
-  }
-
-  if (!id) return null
-
-  const url = reelPage(id)
-
-  const pages = [...new Set([
-    source,
-    url,
-    `https://m.facebook.com/reel/${id}`,
-    `https://web.facebook.com/reel/${id}`,
-    `https://www.facebook.com/watch/?v=${id}`,
-    `https://m.facebook.com/watch/?v=${id}`
-  ])]
-
-  if (!html || (!parseVideo(html, id) && !parseImage(html, id))) {
-    html = null
-    for (const page of pages) {
-      try {
-        const r = await fb(page)
-        if (/login|two_step_verification/i.test(r.url)) {
-          lastError = new Error('Contenido privado o requiere login')
-          continue
-        }
-        if (
-          r.body &&
-          (
-            r.status === 200 ||
-            r.body.includes(`"id":"${id}"`) ||
-            r.body.includes('browser_native_hd_url') ||
-            r.body.includes('browser_native_sd_url') ||
-            r.body.includes('og:image')
-          )
-        ) {
-          html = r.body
-          break
-        }
-        lastError = new Error(`HTTP ${r.status}`)
-      } catch (e) {
-        lastError = e
-      }
-    }
-  }
-
-  if (!html) throw lastError || new Error('No se pudo abrir el contenido')
-
-  const stats = parseStats(html, id)
-  stats.sourceUrl = source !== url ? source : undefined
-  stats.videoUrl = parseVideo(html, id) || null
-  stats.imageUrl = stats.videoUrl ? null : parseImage(html, id)
-  stats.author = parseAuthor(html, id)
-  stats.date = parseDate(html, id)
-
-  return stats
-}
-
-// ─── Detectar tipo ───
-function detectType(target) {
-  if (target.videoUrl) return { type: 'video', url: target.videoUrl }
-  if (target.imageUrl) return { type: 'image', url: target.imageUrl }
-  return null
-}
-
-// ─── Endpoints ───
 module.exports = function (app) {
+  const crypto = require('node:crypto')
+  const { Readable } = require('node:stream')
 
-  // ─── RÁPIDO: metadata + URL directa (sin descargar) ───
-  app.get('/fb', async (req, res) => {
-    try {
-      const { url } = req.query
+  const hostName   = 'vidssave.com'
+  const Auth       = '4c9b7d21'
+  const apiDomain  = 'api-ak.vidssave.com'
+  const apiBase    = 'https://test-api.vidssave.com/vapi/contentsite_api'
+  const sseBase    = 'https://test-api.vidssave.com/vapi/sse/contentsite_api'
+  const aseKey     = Buffer.from('4c9b7d2e'.repeat(3) + '4c9b7d21', 'utf8')
+  const aseIV      = aseKey.subarray(0, 16)
 
-      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
-      if (!/facebook\.com|fb\.watch|video\.fb\.com/.test(url)) {
-        return res.json({ status: false, error: 'Enlace de Facebook inválido' })
-      }
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36'
 
-      const target = await getReel(url)
-      if (!target) return res.json({ status: false, error: 'No se pudo obtener el contenido' })
+  function baseHeaders() {
+    return {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Origin': 'https://vidssave.com',
+      'Referer': 'https://vidssave.com/',
+      'User-Agent': UA
+    }
+  }
 
-      const media = detectType(target)
-      if (!media) return res.json({ status: false, error: 'Contenido no soportado' })
+  function decrypt(payload) {
+    const raw = Buffer.from(payload, 'base64')
+    const d = crypto.createDecipheriv('aes-256-cbc', aseKey, aseIV)
+    d.setAutoPadding(false)
+    const out = Buffer.concat([d.update(raw), d.final()]).toString('utf8')
+    return JSON.parse(out.replace(/\0+$/, ''))
+  }
 
-      res.json({
-        status: true,
-        type: media.type,
-        title: target.description || 'Facebook ' + media.type,
-        description: target.description || null,
-        thumbnail: target.thumbnail || null,
-        resolution: media.type === 'video' ? 'HD' : null,
-        format: media.type === 'video' ? 'mp4' : 'jpg',
-        mimetype: media.type === 'video' ? 'video/mp4' : 'image/jpeg',
-        url: media.url,
-        author: target.author || null,
-        date: target.date || null,
-        stats: {
-          views: target.views || 0,
-          reactions: target.reactions || 0,
-          comments: target.comments || 0,
-          shares: target.shares || 0
-        },
-        sourceUrl: target.sourceUrl || target.url
+  async function callApi(endpoint, data) {
+    const body = new URLSearchParams({
+      hostname: hostName,
+      auth: Auth,
+      domain: apiDomain,
+      ...data
+    }).toString()
+
+    const res = await fetch(`${apiBase}/${endpoint}`, {
+      method: 'POST',
+      headers: baseHeaders(),
+      body
+    })
+    if (!res.ok) throw new Error(`${endpoint}: HTTP ${res.status}`)
+
+    const text = await res.text()
+    if (!text.trim()) throw new Error(`${endpoint}: respuesta vacía`)
+
+    let json
+    try { json = JSON.parse(text) } catch { throw new Error(`${endpoint}: respuesta no es JSON`) }
+
+    if (json.status === 1 && typeof json.data === 'string') {
+      return { status: 1, data: decrypt(json.data) }
+    }
+    return json
+  }
+
+  function sseUrl(endpoint, params) {
+    const qs = new URLSearchParams(params).toString()
+    return `${sseBase}/${endpoint}?${qs}`
+  }
+
+  async function pollTask(taskId) {
+    const url = sseUrl('media/download_query', {
+      task_id: taskId,
+      download_domain: hostName,
+      origin: 'content_site'
+    })
+
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/event-stream' } })
+    if (!res.ok || !res.body) throw new Error(`download_query: HTTP ${res.status}`)
+
+    const reader = Readable.fromWeb(res.body)
+    let buffer = ''
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reader.destroy()
+        reject(new Error('timeout esperando resultado de descarga (120 segundos)'))
+      }, 120000)
+
+      reader.on('data', chunk => {
+        buffer += chunk.toString('utf8')
+        let idx
+        while ((idx = buffer.indexOf('\n\n')) !== -1) {
+          const block = buffer.slice(0, idx)
+          buffer = buffer.slice(idx + 2)
+
+          const dataLine = block.split('\n').find(l => l.startsWith('data:'))
+          if (!dataLine) continue
+
+          let event
+          try { event = JSON.parse(dataLine.slice(5).trim()) } catch { continue }
+
+          if (event.status === 'success' && event.download_link) {
+            clearTimeout(timer)
+            reader.destroy()
+            resolve(event)
+          } else if (event.status === 'failed') {
+            clearTimeout(timer)
+            reader.destroy()
+            reject(new Error('conversión falló en el servidor vidssave'))
+          }
+        }
       })
 
+      reader.on('error', err => { clearTimeout(timer); reject(err) })
+      reader.on('end', () => { clearTimeout(timer); reject(new Error('conexión SSE cerrada antes de que el resultado estuviera listo')) })
+    })
+  }
+
+  function pickQuality(resources, wanted) {
+    if (!wanted) return null
+    const num = s => parseInt(String(s).replace(/[^0-9]/g, ''), 10) || 0
+    const target = num(wanted)
+    let best = null
+    let bestDiff = Infinity
+    for (const r of resources) {
+      const diff = Math.abs(num(r.quality) - target)
+      if (diff < bestDiff) {
+        bestDiff = diff
+        best = r
+      }
+    }
+    return best
+  }
+
+  app.get('/download/vidssave', async (req, res) => {
+    const { url, quality } = req.query
+
+    if (!url) {
+      return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
+    }
+
+    try {
+      const parsed = await callApi('media/parse', { origin: 'source', link: url })
+      if (parsed.status !== 1 || !parsed.data) {
+        throw new Error(`parse falló: ${JSON.stringify(parsed).slice(0, 200)}`)
+      }
+
+      const info     = parsed.data
+      const videos   = (info.resources || []).filter(r => r.type === 'video')
+      const audios   = (info.resources || []).filter(r => r.type === 'audio')
+      const pictures = (info.resources || []).filter(r => r.type === 'picture' || r.type === 'image')
+
+      const summary = {
+        source: url,
+        id: info.id,
+        title: info.title,
+        duration: info.duration,
+        thumbnail: info.thumbnail,
+        counts: { video: videos.length, audio: audios.length, picture: pictures.length }
+      }
+
+      const targets = []
+      const chosenVideo = quality ? pickQuality(videos, quality) : videos[0]
+      const chosenAudio = audios[0]
+
+      if (chosenVideo) targets.push({ kind: 'video', res: chosenVideo })
+      if (!chosenVideo && chosenAudio) targets.push({ kind: 'audio', res: chosenAudio })
+      if (pictures.length > 0) targets.push(...pictures.map(p => ({ kind: 'picture', res: p })))
+
+      const downloads = []
+      for (const t of targets) {
+        const entry = {
+          kind: t.kind,
+          quality: t.res.quality || null,
+          format: t.res.format || null,
+          size_bytes: t.res.size || null,
+          ext: t.res.format
+            ? String(t.res.format).toLowerCase()
+            : (t.kind === 'picture' ? 'jpg' : 'mp4')
+        }
+
+        try {
+          const dl = await callApi('media/download', {
+            request: t.res.resource_content,
+            no_encrypt: 1
+          })
+          const taskId = dl && dl.data && dl.data.task_id
+          if (!taskId) throw new Error('task_id no encontrado')
+
+          const done = await pollTask(taskId)
+          entry.download_url = done.download_link
+          entry.filesize = done.filesize || entry.size_bytes
+        } catch (err) {
+          entry.error = err.message
+        }
+
+        downloads.push(entry)
+      }
+
+      res.json({ status: true, data: { ...summary, downloads } })
     } catch (err) {
       res.json({ status: false, error: err.message })
     }
   })
-
 }
