@@ -43,7 +43,7 @@ module.exports = function (app) {
           "referer": "https://fbdown.to/id",
           "cookie": cookie
         },
-        timeout: 8000
+        timeout: 15000
       }
     )
 
