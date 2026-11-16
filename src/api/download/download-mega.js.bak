@@ -115,12 +115,16 @@ module.exports = function (app) {
   }
 
   function parseMegaLink(link) {
-    let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
-    if (m) return { fileId: m[1], fileKey: m[2] }
-    m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
-    if (m) return { fileId: m[1], fileKey: m[2] }
-    return null
-  }
+  // Formato nuevo: https://mega.nz/file/FILE_ID#FILE_KEY
+  let m = link.match(/mega\.nz\/file\/([^#\s]+)#([^&\s]+)/i)
+  if (m) return { fileId: m[1], fileKey: m[2] }
+
+  // Formato antiguo: https://mega.nz/#!FILE_ID!FILE_KEY
+  m = link.match(/mega\.nz\/#!([^!\s]+)!([^&\s]+)/i)
+  if (m) return { fileId: m[1], fileKey: m[2] }
+
+  return null
+}
 
   function getMime(filename) {
     const ext = (filename.split('.').pop() || '').toLowerCase()
