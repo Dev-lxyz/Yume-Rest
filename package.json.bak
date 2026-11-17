@@ -4,8 +4,7 @@
   "description": "A simple and customizable API documentation interface built with requiere full velocidad para esta api ya k cuenta con más de 300 endpoint Express.js.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
-    "postinstall": "npx playwright install chromium"
+    "start": "node index.js"
   },
   "engines": {
     "node": ">=21.7.3",
@@ -31,7 +30,6 @@
     "os": "latest",
     "megajs": "latest",
     "jsdom": "latest",
-    "uuid": "^14.0.3",
-    "playwright": "^1.56.1"
+    "uuid": "^14.0.3"
   }
 }
