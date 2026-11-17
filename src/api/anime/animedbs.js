@@ -79,12 +79,14 @@ module.exports = function (app) {
   }
 
   async function getHTML(target) {
-    const browser = await chromium.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    })
+    let browser
 
     try {
+      browser = await chromium.launch({
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox']
+      })
+
       const context = await browser.newContext({
         userAgent: HDR['user-agent'],
         locale: 'es-ES',
@@ -105,14 +107,20 @@ module.exports = function (app) {
       await page.waitForTimeout(5000)
 
       const title = await page.title()
+      const html = await page.content()
 
       if (/just a moment|attention required|access denied/i.test(title)) {
         throw new Error('AnimeDBS sigue mostrando el desafío de seguridad. No se pudo obtener el HTML.')
       }
 
-      return await page.content()
+      return html
+    } catch (e) {
+      if (/Executable doesn't exist|browserType\.launch/i.test(e.message)) {
+        throw new Error('Chromium no está instalado en Render. Ejecuta: npx playwright install chromium')
+      }
+      throw e
     } finally {
-      await browser.close()
+      if (browser) await browser.close()
     }
   }
 
@@ -130,6 +138,7 @@ module.exports = function (app) {
         } catch {
           return res.json({
             status: false,
+            creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
             message: 'URL inválida'
           })
         }
@@ -140,6 +149,7 @@ module.exports = function (app) {
         ) {
           return res.json({
             status: false,
+            creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
             message: 'URL debe ser de animedbs.online'
           })
         }
@@ -156,6 +166,7 @@ module.exports = function (app) {
       } else {
         return res.json({
           status: false,
+          creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
           message: 'Falta ?q= (búsqueda) o ?url='
         })
       }
@@ -166,6 +177,7 @@ module.exports = function (app) {
 
       return res.json({
         status: true,
+        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         query: term || null,
         source: target,
         page: pg.page,
@@ -177,6 +189,7 @@ module.exports = function (app) {
     } catch (e) {
       return res.json({
         status: false,
+        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         message: e.message
       })
     }

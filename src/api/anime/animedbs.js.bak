@@ -1,23 +1,12 @@
 
 module.exports = function (app) {
+  const { chromium } = require('playwright')
   const { JSDOM } = require('jsdom')
   const BASE = 'https://www.animedbs.online'
-  const { CookieJar } = require('tough-cookie')
 
   const HDR = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-    'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
-    'cache-control': 'no-cache',
-    'pragma': 'no-cache',
-    'upgrade-insecure-requests': '1',
-    'sec-ch-ua': '"Chromium";v="125", "Google Chrome";v="125", "Not.A/Brand";v="24"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
-    'sec-fetch-dest': 'document',
-    'sec-fetch-mode': 'navigate',
-    'sec-fetch-site': 'none',
-    'sec-fetch-user': '?1'
+    'accept-language': 'es-ES,es;q=0.9,en;q=0.8'
   }
 
   const absolute = u => {
@@ -27,58 +16,6 @@ module.exports = function (app) {
     } catch {
       return null
     }
-  }
-
-  async function request(target) {
-    const jar = new CookieJar()
-    const getHeaders = async (referer, site = 'none') => ({
-      ...HDR,
-      referer,
-      cookie: await jar.getCookieString(target),
-      'sec-fetch-site': site
-    })
-
-    const saveCookies = async response => {
-      const cookies = response.headers.getSetCookie?.() || []
-      for (const cookie of cookies) {
-        await jar.setCookie(cookie, response.url || BASE)
-      }
-    }
-
-    const first = await fetch(BASE + '/', {
-      headers: {
-        ...HDR,
-        referer: BASE + '/',
-        'sec-fetch-site': 'none'
-      },
-      redirect: 'follow'
-    })
-
-    await saveCookies(first)
-
-    const response = await fetch(target, {
-      method: 'GET',
-      headers: await getHeaders(BASE + '/', 'same-origin'),
-      redirect: 'follow'
-    })
-
-    await saveCookies(response)
-
-    if (response.status === 403) {
-      const retry = await fetch(target, {
-        method: 'GET',
-        headers: {
-          ...await getHeaders(BASE + '/', 'same-origin'),
-          'cache-control': 'max-age=0'
-        },
-        redirect: 'follow'
-      })
-
-      await saveCookies(retry)
-      return retry
-    }
-
-    return response
   }
 
   function parseResults(html) {
@@ -141,6 +78,44 @@ module.exports = function (app) {
       : { page: 1, totalPages: 1 }
   }
 
+  async function getHTML(target) {
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox']
+    })
+
+    try {
+      const context = await browser.newContext({
+        userAgent: HDR['user-agent'],
+        locale: 'es-ES',
+        viewport: { width: 1366, height: 768 }
+      })
+
+      const page = await context.newPage()
+
+      await page.goto(target, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60000
+      })
+
+      await page.waitForLoadState('networkidle', {
+        timeout: 20000
+      }).catch(() => {})
+
+      await page.waitForTimeout(5000)
+
+      const title = await page.title()
+
+      if (/just a moment|attention required|access denied/i.test(title)) {
+        throw new Error('AnimeDBS sigue mostrando el desafío de seguridad. No se pudo obtener el HTML.')
+      }
+
+      return await page.content()
+    } finally {
+      await browser.close()
+    }
+  }
+
   app.get('/anime/search/animedbs1', async (req, res) => {
     try {
       const { q, s, url, page } = req.query
@@ -185,20 +160,7 @@ module.exports = function (app) {
         })
       }
 
-      const response = await request(target)
-
-      if (!response.ok) {
-        const errorHtml = await response.text()
-        return res.json({
-          status: false,
-          code: response.status,
-          message: `HTTP ${response.status} al consultar AnimeDBS`,
-          source: target,
-          response: errorHtml.slice(0, 1500)
-        })
-      }
-
-      const html = await response.text()
+      const html = await getHTML(target)
       const results = parseResults(html)
       const pg = parsePagination(html)
 
@@ -211,6 +173,7 @@ module.exports = function (app) {
         total: results.length,
         results
       })
+
     } catch (e) {
       return res.json({
         status: false,
