@@ -1,62 +1,73 @@
+
 module.exports = function (app) {
-  const { Impit } = require('impit') // npm install impit
-
+  const { JSDOM } = require('jsdom')
   const BASE = 'https://www.animedbs.online'
-
-  // Cliente con huella TLS de Chrome real
-  const browser = new Impit({ browser: 'chrome' })
 
   const HDR = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
     'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'accept-language': 'es-ES,es;q=0.9,en;q=0.8'
+    'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
+    'accept-encoding': 'gzip, deflate, br',
+    'cache-control': 'no-cache',
+    'pragma': 'no-cache',
+    'upgrade-insecure-requests': '1',
+    'sec-ch-ua': '"Chromium";v="125", "Google Chrome";v="125", "Not.A/Brand";v="24"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'sec-fetch-dest': 'document',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-site': 'none',
+    'sec-fetch-user': '?1',
+    'referer': BASE + '/'
   }
-
-  const decodeHtml = s => String(s || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .trim()
 
   const absolute = u => {
     if (!u) return null
-    if (/^https?:\/\//i.test(u)) return u
-    if (u.startsWith('//')) return 'https:' + u
-    return BASE + (u.startsWith('/') ? u : '/' + u)
+    try {
+      return new URL(u, BASE).href
+    } catch {
+      return null
+    }
   }
 
   function parseResults(html) {
-    const parts = html.split(/<div\s+class="catalog-item"\s+data-series-id="/)
-    parts.shift()
+    const dom = new JSDOM(html)
+    const document = dom.window.document
+
+    const items = document.querySelectorAll(
+      '.catalog-item[data-series-id]'
+    )
+
     const results = []
-    for (const chunk of parts) {
-      const id = chunk.match(/^(\d+)"/)?.[1]
+
+    for (const item of items) {
+      const id = item.getAttribute('data-series-id')
       if (!id) continue
-      const block = chunk.split('</article>')[0]
 
-      const href  = block.match(/<a\s+[^>]*href="([^"]+)"/)?.[1]
+      const href = item.querySelector('a[href]')?.getAttribute('href')
+
       const title =
-        decodeHtml(block.match(/title="([^"]+)"/)?.[1] || '') ||
-        decodeHtml(block.match(/<h2>([^<]+)<\/h2>/)?.[1] || '') ||
-        decodeHtml(block.match(/<img[^>]+alt="([^"]*)"/)?.[1] || '')
+        item.querySelector('[title]')?.getAttribute('title') ||
+        item.querySelector('h2')?.textContent?.trim() ||
+        item.querySelector('img[alt]')?.getAttribute('alt') ||
+        ''
 
-      const imgSrc = block.match(/<img[^>]*?\ssrc="([^"]+)"/)?.[1]
-      const image  = absolute(imgSrc)
+      const img = item.querySelector('img')
+      const image = absolute(img?.getAttribute('src'))
 
-      const type   = decodeHtml(block.match(/<div class="typez [^"]*">([^<]+)<\/div>/)?.[1] || '')
-      const status = decodeHtml(block.match(/<span class="epx">([^<]+)<\/span>/)?.[1] || '')
+      const type = item.querySelector('.typez')?.textContent?.trim() || ''
+      const status = item.querySelector('.epx')?.textContent?.trim() || ''
 
       const langs = []
-      for (const m of block.matchAll(/language-badge-([a-z0-9_]+)/g)) {
-        langs.push(m[1].toUpperCase())
+
+      for (const el of item.querySelectorAll('[class]')) {
+        const classes = el.getAttribute('class') || ''
+        for (const match of classes.matchAll(/language-badge-([a-z0-9_]+)/gi)) {
+          langs.push(match[1].toUpperCase())
+        }
       }
 
-      const url  = absolute(href)
+      const url = absolute(href)
       const slug = href?.match(/\/anime\/([^\/]+)\/?$/)?.[1] || null
 
       results.push({
@@ -65,17 +76,25 @@ module.exports = function (app) {
         slug,
         url,
         image,
-        type:      type   || null,
-        status:    status || null,
+        type: type || null,
+        status: status || null,
         languages: [...new Set(langs)]
       })
     }
+
+    dom.window.close()
     return results
   }
 
   function parsePagination(html) {
-    const m = html.match(/<span class="page-count">(\d+)\s*\/\s*(\d+)<\/span>/)
-    return m ? { page: Number(m[1]), totalPages: Number(m[2]) } : { page: 1, totalPages: 1 }
+    const dom = new JSDOM(html)
+    const text = dom.window.document.querySelector('.page-count')?.textContent || ''
+    const m = text.match(/(\d+)\s*\/\s*(\d+)/)
+    dom.window.close()
+
+    return m
+      ? { page: Number(m[1]), totalPages: Number(m[2]) }
+      : { page: 1, totalPages: 1 }
   }
 
   app.get('/anime/search/animedbs1', async (req, res) => {
@@ -84,46 +103,77 @@ module.exports = function (app) {
       const term = q || s
 
       let target
+
       if (url) {
-        if (!/animedbs\.online/i.test(url)) {
-          return res.json({ status: false, message: 'URL debe ser de animedbs.online' })
+        let parsed
+
+        try {
+          parsed = new URL(url, BASE)
+        } catch {
+          return res.json({
+            status: false,
+            message: 'URL inválida'
+          })
         }
-        target = url.startsWith('http') ? url : BASE + url
-        if (page && !/[?&]page=/.test(target)) {
-          target += (target.includes('?') ? '&' : '?') + 'page=' + page
+
+        if (parsed.hostname !== 'www.animedbs.online' &&
+            parsed.hostname !== 'animedbs.online') {
+          return res.json({
+            status: false,
+            message: 'URL debe ser de animedbs.online'
+          })
+        }
+
+        target = parsed.href
+
+        if (page) {
+          parsed.searchParams.set('page', page)
+          target = parsed.href
         }
       } else if (term) {
-        const p = page ? `&page=${page}` : ''
-        target = `${BASE}/?s=${encodeURIComponent(term)}${p}`
+        target = `${BASE}/?s=${encodeURIComponent(term)}`
+        if (page) target += `&page=${encodeURIComponent(page)}`
       } else {
-        return res.json({ status: false, message: 'Falta ?q= (búsqueda) o ?url=' })
+        return res.json({
+          status: false,
+          message: 'Falta ?q= (búsqueda) o ?url='
+        })
       }
 
-      // 🔑 Aquí está el cambio: usamos impit en vez de fetch
-      const response = await browser.fetch(target, {
+      const response = await fetch(target, {
+        method: 'GET',
         headers: HDR,
         redirect: 'follow'
       })
 
       if (!response.ok) {
-        return res.json({ status: false, message: `HTTP ${response.status} al consultar animedbs` })
+        return res.json({
+          status: false,
+          code: response.status,
+          message: `HTTP ${response.status} al consultar AnimeDBS`,
+          source: target
+        })
       }
 
-      const html    = await response.text()
+      const html = await response.text()
       const results = parseResults(html)
-      const pg      = parsePagination(html)
+      const pg = parsePagination(html)
 
       return res.json({
         status: true,
-        query:  term || null,
+        query: term || null,
         source: target,
-        page:       pg.page,
+        page: pg.page,
         totalPages: pg.totalPages,
-        total:      results.length,
+        total: results.length,
         results
       })
+
     } catch (e) {
-      return res.json({ status: false, message: e.message })
+      return res.json({
+        status: false,
+        message: e.message
+      })
     }
   })
 }
