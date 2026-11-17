@@ -108,7 +108,7 @@ module.exports = function (app) {
   }
 
   // Crear enlace instantáneo
-  app.get('/files/yt', (req, res) => {
+  app.get('/file/yt', (req, res) => {
     try {
       const { url, expire = DEFAULT_EXPIRE, cache = 'false' } = req.query
 
