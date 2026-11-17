@@ -485,7 +485,7 @@ module.exports = function (app) {
   }
 
   // SEARCH
-  app.get('/anime/search/animedbs1', async (req, res) => {
+  app.get('/anime/search/animedbs', async (req, res) => {
     try {
       const { q, s, url, page } = req.query
       const term = q || s
@@ -534,7 +534,7 @@ module.exports = function (app) {
   })
 
   // LATEST EPISODES
-  app.get('/anime/latest/animedbs1', async (req, res) => {
+  app.get('/anime/latest/animedbs', async (req, res) => {
     try {
       const target = req.query.url
         ? validUrl(req.query.url)
@@ -562,7 +562,7 @@ module.exports = function (app) {
   })
 
   // ANIME DETAIL
-  app.get('/anime/detail/animedbs1', async (req, res) => {
+  app.get('/anime/detail/animedbs', async (req, res) => {
     try {
       const { url, slug } = req.query
       let target
@@ -601,7 +601,7 @@ module.exports = function (app) {
   })
 
   // EPISODE DETAIL
-  app.get('/anime/episode/animedbs1', async (req, res) => {
+  app.get('/anime/episode/animedbs', async (req, res) => {
     try {
       const { url } = req.query
 
@@ -634,7 +634,7 @@ module.exports = function (app) {
   })
 
   // DOWNLOAD LINKS
-  app.get('/anime/download/animedbs1', async (req, res) => {
+  app.get('/anime/download/animedbs', async (req, res) => {
     try {
       const { url } = req.query
 
@@ -669,7 +669,7 @@ module.exports = function (app) {
   })
 
   // RELEASE CALENDAR
-  app.get('/anime/calendar/animedbs1', async (req, res) => {
+  app.get('/anime/calendar/animedbs', async (req, res) => {
     try {
       const target = req.query.url
         ? validUrl(req.query.url)
