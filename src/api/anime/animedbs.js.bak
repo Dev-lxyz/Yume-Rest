@@ -1,181 +1,220 @@
 
 module.exports = function (app) {
-  const axios = require('axios')
-  const cheerio = require('cheerio')
   const { JSDOM } = require('jsdom')
   const BASE = 'https://animedbs.online'
+  const { CookieJar } = require('tough-cookie')
 
   const HDR = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-    'Cache-Control': 'no-cache',
-    'Pragma': 'no-cache'
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
+    'cache-control': 'no-cache',
+    'pragma': 'no-cache',
+    'upgrade-insecure-requests': '1',
+    'sec-ch-ua': '"Chromium";v="125", "Google Chrome";v="125", "Not.A/Brand";v="24"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'sec-fetch-dest': 'document',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-site': 'none',
+    'sec-fetch-user': '?1'
   }
 
-  const absolute = (url) => {
-    if (!url) return null
+  const absolute = u => {
+    if (!u) return null
     try {
-      return new URL(url, BASE).href
+      return new URL(u, BASE).href
     } catch {
       return null
     }
   }
 
-  async function getHTML(url) {
-    const { data } = await axios.get(url, {
-      headers: HDR,
-      timeout: 30000,
-      maxRedirects: 5,
-      responseType: 'text',
-      validateStatus: status => status >= 200 && status < 400
+  async function request(target) {
+    const jar = new CookieJar()
+    const getHeaders = async (referer, site = 'none') => ({
+      ...HDR,
+      referer,
+      cookie: await jar.getCookieString(target),
+      'sec-fetch-site': site
     })
-    return data
+
+    const saveCookies = async response => {
+      const cookies = response.headers.getSetCookie?.() || []
+      for (const cookie of cookies) {
+        await jar.setCookie(cookie, response.url || BASE)
+      }
+    }
+
+    const first = await fetch(BASE + '/', {
+      headers: {
+        ...HDR,
+        referer: BASE + '/',
+        'sec-fetch-site': 'none'
+      },
+      redirect: 'follow'
+    })
+
+    await saveCookies(first)
+
+    const response = await fetch(target, {
+      method: 'GET',
+      headers: await getHeaders(BASE + '/', 'same-origin'),
+      redirect: 'follow'
+    })
+
+    await saveCookies(response)
+
+    if (response.status === 403) {
+      const retry = await fetch(target, {
+        method: 'GET',
+        headers: {
+          ...await getHeaders(BASE + '/', 'same-origin'),
+          'cache-control': 'max-age=0'
+        },
+        redirect: 'follow'
+      })
+
+      await saveCookies(retry)
+      return retry
+    }
+
+    return response
   }
 
   function parseResults(html) {
-    const $ = cheerio.load(html)
+    const dom = new JSDOM(html)
+    const document = dom.window.document
+    const items = document.querySelectorAll('.catalog-item[data-series-id]')
     const results = []
 
-    $('.catalog-item[data-series-id]').each((_, el) => {
-      const item = $(el)
-      const link = item.find('a[href]').first()
-      const img = item.find('img').first()
-      const title = item.find('.catalog-title, .title, h2, h3').first().text().trim()
-        || link.attr('title')
-        || img.attr('alt')
-        || link.text().trim()
+    for (const item of items) {
+      const id = item.getAttribute('data-series-id')
+      if (!id) continue
 
-      const href = absolute(link.attr('href'))
-      const image = absolute(
-        img.attr('data-src') ||
-        img.attr('data-lazy-src') ||
-        img.attr('data-original') ||
-        img.attr('src')
-      )
+      const href = item.querySelector('a[href]')?.getAttribute('href')
+      const title =
+        item.querySelector('[title]')?.getAttribute('title') ||
+        item.querySelector('h2')?.textContent?.trim() ||
+        item.querySelector('img[alt]')?.getAttribute('alt') ||
+        ''
 
-      if (!title && !href) return
+      const img = item.querySelector('img')
+      const image = absolute(img?.getAttribute('src'))
+      const type = item.querySelector('.typez')?.textContent?.trim() || ''
+      const status = item.querySelector('.epx')?.textContent?.trim() || ''
+      const langs = []
+
+      for (const el of item.querySelectorAll('[class]')) {
+        const classes = el.getAttribute('class') || ''
+        for (const match of classes.matchAll(/language-badge-([a-z0-9_]+)/gi)) {
+          langs.push(match[1].toUpperCase())
+        }
+      }
+
+      const url = absolute(href)
+      const slug = href?.match(/\/anime\/([^\/]+)\/?$/)?.[1] || null
 
       results.push({
-        id: item.attr('data-series-id') || null,
-        title: title || null,
-        url: href,
+        id: Number(id),
+        title,
+        slug,
+        url,
         image,
-        type: item.find('.type').first().text().trim() || null,
-        status: item.find('.status').first().text().trim() || null,
-        rating: item.find('.rating').first().text().trim() || null
-      })
-    })
-
-    if (!results.length) {
-      const dom = new JSDOM(html)
-      const document = dom.window.document
-
-      document.querySelectorAll('.catalog-item[data-series-id]').forEach(item => {
-        const link = item.querySelector('a[href]')
-        const img = item.querySelector('img')
-        const title = item.querySelector('.catalog-title, .title, h2, h3')?.textContent?.trim()
-          || link?.getAttribute('title')
-          || img?.getAttribute('alt')
-          || link?.textContent?.trim()
-
-        const href = absolute(link?.getAttribute('href'))
-        const image = absolute(
-          img?.getAttribute('data-src') ||
-          img?.getAttribute('data-lazy-src') ||
-          img?.getAttribute('data-original') ||
-          img?.getAttribute('src')
-        )
-
-        if (!title && !href) return
-
-        results.push({
-          id: item.getAttribute('data-series-id'),
-          title: title || null,
-          url: href,
-          image,
-          type: item.querySelector('.type')?.textContent?.trim() || null,
-          status: item.querySelector('.status')?.textContent?.trim() || null,
-          rating: item.querySelector('.rating')?.textContent?.trim() || null
-        })
+        type: type || null,
+        status: status || null,
+        languages: [...new Set(langs)]
       })
     }
 
+    dom.window.close()
     return results
   }
 
   function parsePagination(html) {
-    const $ = cheerio.load(html)
-    const text = $('.page-count').first().text().trim()
-    const match = text.match(/(\d+)/)
-    return match ? Number(match[1]) : 1
+    const dom = new JSDOM(html)
+    const text = dom.window.document.querySelector('.page-count')?.textContent || ''
+    const m = text.match(/(\d+)\s*\/\s*(\d+)/)
+    dom.window.close()
+
+    return m
+      ? { page: Number(m[1]), totalPages: Number(m[2]) }
+      : { page: 1, totalPages: 1 }
   }
 
   app.get('/anime/search/animedbs1', async (req, res) => {
     try {
-      const { q, s, url, page = 1 } = req.query
-      const query = (q || s || '').trim()
-      const currentPage = Math.max(1, parseInt(page) || 1)
-
+      const { q, s, url, page } = req.query
+      const term = q || s
       let target
 
       if (url) {
-        target = new URL(url)
-        if (!['animedbs.online', 'www.animedbs.online'].includes(target.hostname)) {
-          return res.status(400).json({
+        let parsed
+
+        try {
+          parsed = new URL(url, BASE)
+        } catch {
+          return res.json({
             status: false,
-            creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-            message: 'URL no válida'
+            message: 'URL inválida'
           })
         }
-        target.hostname = 'animedbs.online'
-        target = target.href
+
+        if (
+          parsed.hostname !== 'www.animedbs.online' &&
+          parsed.hostname !== 'animedbs.online'
+        ) {
+          return res.json({
+            status: false,
+            message: 'URL debe ser de animedbs.online'
+          })
+        }
+
+        target = parsed.href
+
+        if (page) {
+          parsed.searchParams.set('page', page)
+          target = parsed.href
+        }
+      } else if (term) {
+        target = `${BASE}/?s=${encodeURIComponent(term)}`
+        if (page) target += `&page=${encodeURIComponent(page)}`
       } else {
-        if (!query) {
-          return res.status(400).json({
-            status: false,
-            creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-            message: 'Ingresa un término de búsqueda'
-          })
-        }
-
-        const searchURL = new URL('/', BASE)
-        searchURL.searchParams.set('s', query)
-        if (currentPage > 1) searchURL.searchParams.set('paged', currentPage)
-        target = searchURL.href
-      }
-
-      const html = await getHTML(target)
-
-      if (/Just a moment|cf-challenge|challenge-platform|Cloudflare/i.test(html)) {
-        return res.status(403).json({
+        return res.json({
           status: false,
-          creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-          code: 403,
-          message: 'AnimeDBS está devolviendo una página de verificación',
-          source: target
+          message: 'Falta ?q= (búsqueda) o ?url='
         })
       }
 
+      const response = await request(target)
+
+      if (!response.ok) {
+        const errorHtml = await response.text()
+        return res.json({
+          status: false,
+          code: response.status,
+          message: `HTTP ${response.status} al consultar AnimeDBS`,
+          source: target,
+          response: errorHtml.slice(0, 1500)
+        })
+      }
+
+      const html = await response.text()
       const results = parseResults(html)
-      const totalPages = parsePagination(html)
+      const pg = parsePagination(html)
 
       return res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-        query: query || null,
+        query: term || null,
         source: target,
-        page: currentPage,
-        totalPages,
+        page: pg.page,
+        totalPages: pg.totalPages,
         total: results.length,
         results
       })
-    } catch (error) {
-      return res.status(error.response?.status || 500).json({
+    } catch (e) {
+      return res.json({
         status: false,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏʷ (シャドウ)",
-        code: error.response?.status || 500,
-        message: error.message
+        message: e.message
       })
     }
   })
