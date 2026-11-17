@@ -1,5 +1,10 @@
 module.exports = function (app) {
+  const { Impit } = require('impit') // npm install impit
+
   const BASE = 'https://www.animedbs.online'
+
+  // Cliente con huella TLS de Chrome real
+  const browser = new Impit({ browser: 'chrome' })
 
   const HDR = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
@@ -94,12 +99,17 @@ module.exports = function (app) {
         return res.json({ status: false, message: 'Falta ?q= (búsqueda) o ?url=' })
       }
 
-      const r = await fetch(target, { headers: HDR, redirect: 'follow' })
-      if (!r.ok) {
-        return res.json({ status: false, message: `HTTP ${r.status} al consultar animedbs` })
+      // 🔑 Aquí está el cambio: usamos impit en vez de fetch
+      const response = await browser.fetch(target, {
+        headers: HDR,
+        redirect: 'follow'
+      })
+
+      if (!response.ok) {
+        return res.json({ status: false, message: `HTTP ${response.status} al consultar animedbs` })
       }
 
-      const html    = await r.text()
+      const html    = await response.text()
       const results = parseResults(html)
       const pg      = parsePagination(html)
 
