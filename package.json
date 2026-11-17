@@ -30,6 +30,7 @@
     "os": "latest",
     "megajs": "latest",
     "jsdom": "latest",
+    "impit": "latest",
     "uuid": "^14.0.3"
   }
 }
