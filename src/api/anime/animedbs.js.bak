@@ -1,12 +1,11 @@
 const axios = require('axios')
 const cheerio = require('cheerio')
 
-const BASE = 'https://animedbs.online'
-const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+const BASE = 'https://www.animedbs.online'
+const HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
 const SEARCH_PAGES_TO_SCAN = 8
 const MAX_RESULTS = 10
 
-// ─── Hosts de descarga que reconocemos en las paginas de AnimeDBS ───
 const HOST_PATTERNS = [
   { name: 'Mediafire', regex: /https?:\/\/(www\.)?mediafire\.com\/[^\s"'<>]+/gi },
   { name: 'Mega', regex: /https?:\/\/mega\.(nz|co\.nz)\/[^\s"'<>]+/gi },
@@ -17,40 +16,118 @@ const HOST_PATTERNS = [
   { name: 'Pixeldrain', regex: /https?:\/\/pixeldrain\.com\/[^\s"'<>]+/gi },
 ]
 
+// ─── Helpers ───
 function normalize(str) {
-  return str
+  return String(str || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
 }
 
+// Permite que "re:zero", "re zero" y "rezero" matcheen lo mismo
+function normalizeCompact(str) {
+  return normalize(str).replace(/[^a-z0-9]/g, '')
+}
+
+function matchesQuery(title, normalizedQuery) {
+  if (!title || !normalizedQuery) return false
+  if (normalize(title).includes(normalizedQuery)) return true
+  return normalizeCompact(title).includes(normalizeCompact(normalizedQuery))
+}
+
+// Convierte href relativo → absoluto (CLAVE para el nuevo HTML)
+function absolutize(href) {
+  if (!href) return null
+  href = String(href).trim()
+  if (!href) return null
+  if (/^https?:\/\//i.test(href)) return href
+  if (href.startsWith('//')) return 'https:' + href
+  if (href.startsWith('/')) return BASE + href
+  return BASE + '/' + href
+}
+
 async function get(url) {
-  const { data } = await axios.get(url, { headers: HEADERS, timeout: 15000 })
+  const { data } = await axios.get(url, { headers: HEADERS, timeout: 20000 })
   return cheerio.load(data)
 }
 
 function isRealAnimeLink(href, titulo) {
   if (!href || !titulo) return false
-  if (!/^https?:\/\/(www\.)?animedbs\.online\/anime\/[^/?]+\/?$/.test(href)) return false
-  const titulosIgnorados = ['directorio', 'audio latino', '1080p', 'emisión', 'emision', 'pedidos', 'inicio', 'ver todo']
-  if (titulosIgnorados.includes(titulo.trim().toLowerCase())) return false
+  if (!/\/anime\/[^/?]+/i.test(href)) return false
+  if (!/animedbs\.online/i.test(href)) return false
+  const ignorados = ['directorio', 'audio latino', '1080p', 'emisión', 'emision', 'pedidos', 'inicio', 'ver todo', 'modo de texto']
+  if (ignorados.includes(titulo.trim().toLowerCase())) return false
+  if (titulo.trim().length < 2) return false
   return true
+}
+
+// ─── Extractor compatible con la NUEVA estructura ───
+function extractSearchResults($) {
+  const resultados = []
+  const seen = new Set()
+
+  // Primario: nueva estructura .catalog-item / .bsx / .bs
+  $('.catalog-item, .bsx, .bs').each((_, el) => {
+    const $a = $(el).find('a[href*="/anime/"]').first()
+    if (!$a.length) return
+
+    const href = absolutize($a.attr('href'))
+    const titulo = ($a.attr('title') || $(el).find('.tt h2, h2, .title').first().text() || $a.text()).trim()
+
+    if (!isRealAnimeLink(href, titulo) || seen.has(href)) return
+    seen.add(href)
+
+    const $img = $(el).find('img').first()
+    const imagen = absolutize($img.attr('src') || $img.attr('data-src'))
+    const tipo = $(el).find('.typez').first().text().trim() || null
+    const estado = $(el).find('.epx').first().text().trim() || null
+
+    resultados.push({ titulo, url: href, imagen, tipo, estado })
+  })
+
+  // Fallback: cualquier <a> hacia /anime/
+  if (resultados.length === 0) {
+    $("a[href*='/anime/']").each((_, el) => {
+      const href = absolutize($(el).attr('href'))
+      const titulo = ($(el).attr('title') || $(el).find('h2, h3').first().text() || $(el).text()).trim()
+      if (!isRealAnimeLink(href, titulo) || seen.has(href)) return
+      seen.add(href)
+      resultados.push({ titulo, url: href, imagen: null, tipo: null, estado: null })
+    })
+  }
+
+  return resultados
+}
+
+// Lee "1 / 8" del nuevo paginador
+function getTotalPages($) {
+  const t = $('.page-count').first().text().trim()
+  const m = t.match(/(\d+)\s*\/\s*(\d+)/)
+  return m ? parseInt(m[2], 10) : null
 }
 
 // ─── Search ───
 async function searchViaNativeSearch(query, normalizedQuery) {
-  const url = `${BASE}/?s=${encodeURIComponent(query)}`
-  const $ = await get(url)
   const resultados = []
+  const maxPages = 5
 
-  $("a[href*='/anime/']").each((_, el) => {
-    const href = $(el).attr('href')
-    const titulo = $(el).attr('title') || $(el).text().trim()
+  for (let page = 1; page <= maxPages; page++) {
+    const url = page === 1
+      ? `${BASE}/?s=${encodeURIComponent(query)}`
+      : `${BASE}/?s=${encodeURIComponent(query)}&page=${page}`
 
-    if (isRealAnimeLink(href, titulo) && normalize(titulo).includes(normalizedQuery)) {
-      resultados.push({ titulo, url: href })
-    }
-  })
+    let $
+    try { $ = await get(url) } catch (_) { break }
+
+    const pageResults = extractSearchResults($)
+    if (pageResults.length === 0) break // sin resultados
+
+    resultados.push(...pageResults.filter(r => matchesQuery(r.titulo, normalizedQuery)))
+
+    const total = getTotalPages($)
+    if (total && page >= total) break
+    if (resultados.length >= MAX_RESULTS * 2) break
+  }
 
   return Array.from(new Map(resultados.map(r => [r.url, r])).values())
 }
@@ -64,21 +141,15 @@ async function searchViaDirectory(normalizedQuery) {
       : `${BASE}/anime/?order=title&page=${page}`
 
     let $
-    try {
-      $ = await get(url)
-    } catch (_) { break }
+    try { $ = await get(url) } catch (_) { break }
 
-    $("a[href*='/anime/']").each((_, el) => {
-      const href = $(el).attr('href')
-      const titulo = $(el).attr('title') || $(el).text().trim()
+    const pageResults = extractSearchResults($)
+    if (pageResults.length === 0) break // fin del directorio
 
-      if (isRealAnimeLink(href, titulo) && normalize(titulo).includes(normalizedQuery)) {
-        resultados.push({ titulo, url: href })
-      }
-    })
+    resultados.push(...pageResults.filter(r => matchesQuery(r.titulo, normalizedQuery)))
 
-    const bodyText = $.html()
-    if (!bodyText.includes('Siguente') && !bodyText.includes('Siguiente')) break
+    const total = getTotalPages($)
+    if (total && page >= total) break
     if (resultados.length >= MAX_RESULTS * 2) break
   }
 
@@ -86,7 +157,8 @@ async function searchViaDirectory(normalizedQuery) {
 }
 
 async function searchAnimeDBS(query) {
-  const normalizedQuery = normalize(query)
+  const normalizedQuery = normalize(query).trim()
+  if (!normalizedQuery) return []
 
   let resultados = await searchViaNativeSearch(query, normalizedQuery)
   if (resultados.length === 0) {
@@ -94,137 +166,128 @@ async function searchAnimeDBS(query) {
   }
 
   resultados.sort((a, b) => {
-    const aStarts = normalize(a.titulo).startsWith(normalizedQuery) ? 0 : 1
-    const bStarts = normalize(b.titulo).startsWith(normalizedQuery) ? 0 : 1
-    return aStarts - bStarts
+    const aS = normalize(a.titulo).startsWith(normalizedQuery) ? 0 : 1
+    const bS = normalize(b.titulo).startsWith(normalizedQuery) ? 0 : 1
+    return aS - bS
   })
 
   return resultados.slice(0, MAX_RESULTS)
 }
 
-// ─── Detail: lista de episodios + INFO EXTRA (SINÓPSIS, FECHAS, RANKING) ───
+// ─── Detail ───
 function getAnchorKeyword(title, slug) {
   const slugWords = slug.split('-').filter(w => w.length >= 4)
   if (slugWords.length > 0) return slugWords[0]
-
   const titleWords = normalize(title).split(/\s+/).filter(w => w.length >= 4)
   return titleWords[0] || normalize(title)
 }
 
-// NUEVA FUNCIÓN: Extrae la información extra de la página de detalle
 async function getDetail(url) {
   const $ = await get(url)
 
-  const title = $('h1').first().text().trim() || 'Anime'
+  const title = $('h1').first().text().trim()
+    || $('.entry-title, .post-title, .tt h2, h2').first().text().trim()
+    || 'Anime'
+
   const slugMatch = url.match(/\/anime\/([^/?]+)/)
   const slug = slugMatch ? slugMatch[1] : normalize(title).replace(/\s+/g, '-')
   const anchorKeyword = getAnchorKeyword(title, slug)
 
-  // --- Extraer Información Adicional ---
   const info = {}
 
-  // 1. Imagen de Portada (Poster)
   const posterImg = $('meta[property="og:image"]').attr('content')
-  if (posterImg) info.poster = posterImg
+    || $('.thumb img, .poster img, .bsx img, .limit img').first().attr('src')
+    || $('.thumb img, .poster img, .bsx img, .limit img').first().attr('data-src')
+  if (posterImg) info.poster = absolutize(posterImg)
 
-  // 2. Sinópsis (generalmente en un párrafo con clase específica o el primer párrafo largo)
-  // Buscamos un párrafo que sea suficientemente largo o que esté en una sección de descripción
-  $('p').each((_, el) => {
-    const text = $(el).text().trim()
-    // Si el párrafo es largo y no contiene links de descarga, probablemente es la sinopsis
-    if (text.length > 100 && !$(el).find('a[href*="mediafire"]').length && !$(el).find('a[href*="mega"]').length) {
-        if (!info.synopsis) { // Tomar el primero que encontremos
-            info.synopsis = text
-        }
-    }
-  })
-  
-  // 3. Título Alternativo / Japonés (A veces está en un h2 o h3 después del h1)
-  const altTitle = $('h2, h3').filter((_, el) => {
+  const synopsisSelectors = ['.description', '.synopsis', '.sinopsis', '.desc', '.entry-content p']
+  for (const sel of synopsisSelectors) {
+    const t = $(sel).first().text().trim()
+    if (t && t.length > 50) { info.synopsis = t; break }
+  }
+  if (!info.synopsis) {
+    $('p').each((_, el) => {
       const t = $(el).text().trim()
-      return t.toLowerCase().includes('japonés') || t.toLowerCase().includes('romaji')
+      if (t.length > 100 && !$(el).find('a[href*="mediafire"], a[href*="mega"]').length) {
+        if (!info.synopsis) info.synopsis = t
+      }
+    })
+  }
+
+  const altTitle = $('h2, h3').filter((_, el) => {
+    const t = $(el).text().toLowerCase()
+    return t.includes('japonés') || t.includes('japones') || t.includes('romaji') || t.includes('inglés') || t.includes('ingles')
   }).first().text().trim()
   if (altTitle) info.alternativeTitle = altTitle
 
-  // 4. Fechas, Ranking, etc. (Buscando en el texto de la página)
-  // Esta parte es un poco más frágil porque depende de cómo el sitio muestre la info.
-  // Buscamos términos clave en todo el texto del body.
   const bodyText = $('body').text()
-  
-  // Extraer "Día de estreno" o "Fecha de estreno"
-  const estrenoMatch = bodyText.match(/(?:estreno|inicio|comenzó)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i) 
+  const estrenoMatch = bodyText.match(/(?:estreno|inicio|comenzó|comenzo)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i)
   if (estrenoMatch) info.premiereDate = estrenoMatch[1]
 
-  // Extraer "Finalizó" o "Fin"
-  const finalMatch = bodyText.match(/(?:finalizó|terminó|fin)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i)
+  const finalMatch = bodyText.match(/(?:finalizó|finalizo|terminó|termino|fin)\s*:?\s*(\d{1,2}\s+de\s+\w+\s+de\s+\d{4})/i)
   if (finalMatch) info.endDate = finalMatch[1]
 
-  // Extraer Ranking (ej: "Ranking: #123")
   const rankMatch = bodyText.match(/Ranking\s*:?\s*#?(\d+)/i)
   if (rankMatch) info.ranking = parseInt(rankMatch[1], 10)
 
-  // Extraer Tipo (TV, OVA, Película) - a menudo está cerca del título o en una lista
-  const typeMatch = bodyText.match(/Tipo\s*:?\s*(TV|OVA|ONA|Película|Especial)/i)
+  const typeMatch = bodyText.match(/Tipo\s*:?\s*(TV|OVA|ONA|Película|Pelicula|Especial|Movie)/i)
   if (typeMatch) info.type = typeMatch[1]
 
-  // Extraer Estado (En emisión, Finalizado)
-  const statusMatch = bodyText.match(/Estado\s*:?\s*(En emisión|Finalizado|Próximamente)/i)
+  const statusMatch = bodyText.match(/Estado\s*:?\s*(En emisión|En emision|Finalizado|Próximamente|Proximamente)/i)
   if (statusMatch) info.status = statusMatch[1]
 
-  // --- Fin de Extracción de Info Extra ---
-
-  // Lógica existente para Episodios
+  // Episodios
   const episodios = []
+  const seen = new Set()
+
   $('a').each((_, el) => {
-    const href = $(el).attr('href')
+    const href = absolutize($(el).attr('href'))
+    if (!href || seen.has(href)) return
+    if (!/animedbs\.online/i.test(href)) return
+    if (href.includes('/anime/')) return
+
     const texto = $(el).text().trim()
     const match = texto.match(/Episodio\s*(\d+)/i)
+    if (!match) return
+    if (!normalize(href).includes(anchorKeyword)) return
 
-    if (
-      href &&
-      match &&
-      href.includes('animedbs.online') &&
-      !href.includes('/anime/') &&
-      normalize(href).includes(anchorKeyword)
-    ) {
-      // Extraer también la imagen del episodio si está disponible (a menudo en un lazy-load data-src)
-      const epImg = $(el).find('img').attr('data-src') || $(el).find('img').attr('src') || null
-      episodios.push({ 
-        numero: parseInt(match[1], 10), 
-        url: href,
-        imagen: epImg // Añadimos la imagen del episodio
-      })
-    }
+    seen.add(href)
+    const $container = $(el).closest('.catalog-item, .bsx, .bs, li, article').first()
+    const epImg = absolutize(
+      $(el).find('img').attr('data-src') ||
+      $(el).find('img').attr('src') ||
+      $container.find('img').first().attr('data-src') ||
+      $container.find('img').first().attr('src')
+    )
+
+    episodios.push({ numero: parseInt(match[1], 10), url: href, imagen: epImg })
   })
 
-  const unicos = Array.from(new Map(episodios.map(e => [e.url, e])).values())
-    .sort((a, b) => a.numero - b.numero)
+  const unicos = episodios.sort((a, b) => a.numero - b.numero)
 
-  if (!unicos.length) throw new Error(`No se encontraron episodios listados para "${title}"`)
-
-  // Devolvemos todo junto
-  return { 
-    title, 
-    url, 
-    info, // Añadimos el objeto con la info extra
-    totalEpisodes: unicos.length, 
-    episodes: unicos 
+  if (!unicos.length) {
+    return {
+      title, url, info, totalEpisodes: 0, episodes: [],
+      warning: 'No se encontraron episodios listados. El anime puede no tener episodios aún o el sitio cambió su estructura.'
+    }
   }
+
+  return { title, url, info, totalEpisodes: unicos.length, episodes: unicos }
 }
 
-// ─── Links de descarga (todos los hosts encontrados, sin resolver ninguno) ───
+// ─── Download links ───
 async function getEpisodeLinks(url) {
-  const { data: html } = await axios.get(url, { headers: HEADERS, timeout: 15000 })
+  const { data: html } = await axios.get(url, { headers: HEADERS, timeout: 20000 })
   const $ = cheerio.load(html)
 
-  const title = $('h1').first().text().trim() || 'Episodio'
+  const title = $('h1').first().text().trim()
+    || $('.entry-title, .post-title, h2').first().text().trim()
+    || 'Episodio'
 
   const foundLinks = {}
   for (const host of HOST_PATTERNS) {
-    const matches = [...html.matchAll(host.regex)].map(mt => mt[0])
-    if (matches.length > 0) {
-      foundLinks[host.name] = [...new Set(matches)]
-    }
+    const matches = [...html.matchAll(host.regex)].map(m => m[0])
+    if (matches.length > 0) foundLinks[host.name] = [...new Set(matches)]
   }
 
   if (!Object.keys(foundLinks).length) {
@@ -234,61 +297,70 @@ async function getEpisodeLinks(url) {
   return { title, url, hosts: foundLinks }
 }
 
-// ─── Ultimos episodios del dia (CON IMÁGENES) ───
+// ─── Latest ───
 async function getLatest() {
   const $ = await get(`${BASE}/`)
   const episodios = []
+  const seen = new Set()
 
   $('a').each((_, el) => {
-    const href = $(el).attr('href')
-    const texto = $(el).text().trim()
-    const match = texto.match(/Episodio\s*(\d+)/i)
+    const href = absolutize($(el).attr('href'))
+    if (!href || seen.has(href)) return
+    if (!/animedbs\.online/i.test(href)) return
+    if (href.includes('/anime/')) return
 
-    if (href && href.includes('animedbs.online') && !href.includes('/anime/')) {
-      // Buscamos el contenedor padre para encontrar la imagen y el título de la serie
-      const $parent = $(el).closest('article, .item, li, div')
-      const titleGuess = $parent.find('h2, h3, .title').first().text().trim()
-      const image = $parent.find('img').attr('data-src') || $parent.find('img').attr('src') || null
-      
-      episodios.push({
-        titulo: titleGuess || null,
-        episodio: match ? parseInt(match[1], 10) : null,
-        url: href,
-        imagen: image // Añadimos la imagen al resultado
-      })
-    }
+    const match = $(el).text().trim().match(/Episodio\s*(\d+)/i)
+    if (!match) return
+
+    seen.add(href)
+    const $container = $(el).closest('.catalog-item, .bsx, .bs, li, article').first()
+    const titulo = $container.find('.tt h2, h2').first().text().trim()
+      || $container.find('a[href*="/anime/"]').first().attr('title')
+      || null
+    const imagen = absolutize(
+      $container.find('img').first().attr('data-src') ||
+      $container.find('img').first().attr('src')
+    )
+
+    episodios.push({ titulo, episodio: parseInt(match[1], 10), url: href, imagen })
   })
 
-  const unicos = Array.from(new Map(episodios.map(e => [e.url, e])).values())
+  // Fallback: series cards
+  if (!episodios.length) {
+    $('.catalog-item, .bsx').each((_, el) => {
+      const $a = $(el).find('a[href*="/anime/"]').first()
+      if (!$a.length) return
+      const href = absolutize($a.attr('href'))
+      if (!href || seen.has(href)) return
+      seen.add(href)
 
-  if (!unicos.length) throw new Error('No se encontraron episodios recientes en la portada')
+      const titulo = ($a.attr('title') || $(el).find('.tt h2, h2').first().text()).trim()
+      if (!titulo) return
+      const imagen = absolutize(
+        $(el).find('img').first().attr('src') ||
+        $(el).find('img').first().attr('data-src')
+      )
+      episodios.push({ titulo, episodio: null, url: href, imagen })
+    })
+  }
 
-  return unicos
+  if (!episodios.length) throw new Error('No se encontraron episodios recientes en la portada')
+  return episodios
 }
 
+// ─── API ───
 module.exports = function (app) {
-
-  // ─── Cache 5 minutos ───
   const cache = new Map()
   const CACHE_TTL = 5 * 60 * 1000
 
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
-  }
+  const getCache = k => { const i = cache.get(k); if (!i) return null; if (Date.now() > i.exp) { cache.delete(k); return null } return i.data }
+  const setCache = (k, d) => cache.set(k, { data: d, exp: Date.now() + CACHE_TTL })
 
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
-
-  // GET /anime/search/animedbs?q=naruto
   app.get('/anime/search/animedbs', async (req, res) => {
     try {
       const { q } = req.query
       if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
-      if (q.trim().length < 4) return res.json({ status: false, message: '🍡 Escribe al menos 4 letras para buscar' })
+      if (q.trim().length < 3) return res.json({ status: false, message: '🍡 Escribe al menos 3 letras para buscar' })
 
       const key = `search:${q}`
       const cached = getCache(key)
@@ -298,15 +370,12 @@ module.exports = function (app) {
       if (!result.length) return res.json({ status: false, message: `No se encontraron resultados para "${q}"` })
 
       setCache(key, result)
-
       res.json({ status: true, total: result.length, result })
-
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
   })
 
-  // GET /anime/detail/animedbs?url=https://www.animedbs.online/anime/naruto/
   app.get('/anime/detail/animedbs', async (req, res) => {
     try {
       const { url } = req.query
@@ -317,17 +386,13 @@ module.exports = function (app) {
       if (cached) return res.json({ status: true, cached: true, result: cached })
 
       const result = await getDetail(url)
-
       setCache(key, result)
-
       res.json({ status: true, result })
-
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
   })
 
-  // GET /anime/download/animedbs?url=https://www.animedbs.online/one-piece-1172/
   app.get('/anime/download/animedbs', async (req, res) => {
     try {
       const { url } = req.query
@@ -338,17 +403,13 @@ module.exports = function (app) {
       if (cached) return res.json({ status: true, cached: true, result: cached })
 
       const result = await getEpisodeLinks(url)
-
       setCache(key, result)
-
       res.json({ status: true, result })
-
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
   })
 
-  // GET /anime/latest/animedbs
   app.get('/anime/latest/animedbs', async (req, res) => {
     try {
       const key = 'latest'
@@ -356,11 +417,8 @@ module.exports = function (app) {
       if (cached) return res.json({ status: true, cached: true, total: cached.length, result: cached })
 
       const result = await getLatest()
-
       setCache(key, result)
-
       res.json({ status: true, total: result.length, result })
-
     } catch (err) {
       res.json({ status: false, message: err.message })
     }
