@@ -1,121 +1,167 @@
 module.exports = function (app) {
-  const axios  = require('axios')
-  const crypto = require('node:crypto')
+  const RE_YT_ID = /(?:youtube\.com\/(?:shorts\/|[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
 
-  const jantung = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36',
-    'Accept-Language': 'id-ID,id;q=0.9',
-    'Sec-Ch-Ua': '"Chromium";v="147", "Not.A/Brand";v="8"',
-    'Sec-Ch-Ua-Mobile': '?1',
-    'Sec-Ch-Ua-Platform': '"Android"',
-    'Sec-Fetch-Dest': 'empty',
-    'Sec-Fetch-Mode': 'cors',
-    'Sec-Fetch-Site': 'cross-site',
-    'Origin': 'https://ytshortdown.com',
-    'Referer': 'https://ytshortdown.com/'
+  const HDR_YT = {
+    'accept': 'application/json, text/plain, */*',
+    'accept-language': 'es-ES,es;q=0.9',
+    'content-type': 'application/json',
+    'origin': 'https://y2meta.pro',
+    'referer': 'https://y2meta.pro/',
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
   }
 
-  const bukaRahasia = (b64) => {
-    const raw = Buffer.from(String(b64).replace(/\s/g, ''), 'base64')
-    if (raw.length < 17) throw new Error('Data enkripsinya kepotong lek, gak bisa didekrip.')
-    const decipher = crypto.createDecipheriv(
-      'aes-128-cbc',
-      Buffer.from('C5D58EF67A7584E4A29F6C35BBC4EB12', 'hex'),
-      raw.subarray(0, 16)
-    )
-    return JSON.parse(Buffer.concat([decipher.update(raw.subarray(16)), decipher.final()]).toString('utf8'))
+  const extractYouTubeId = (text) => {
+    const m = String(text || '').match(RE_YT_ID)
+    return m ? m[1] : null
   }
 
-  app.get('/download/yta', async (req, res) => {
-    const url = req.query.url
+  const delay = (ms) => new Promise(r => setTimeout(r, ms))
 
-    if (!url) {
-      return res.json({ status: false, message: '❀ Falta el parámetro ?url=' })
+  // ─── Resolver un job de conversión (polling) ───
+  async function resolveJob(jobId, format) {
+    const maxTries = 20
+    const interval = 3000
+
+    for (let i = 0; i < maxTries; i++) {
+      const url = `https://embed.dlsrv.online/api/v3/progress?job=${jobId}`
+      const res = await fetch(url, { headers: HDR_YT })
+      if (!res.ok) throw new Error(`Progress HTTP ${res.status}`)
+      const data = await res.json()
+
+      // Estados posibles: processing, ok, success, fail
+      if (data.status === 'ok' || data.status === 'success') {
+        return {
+          downloadUrl: data.link || data.url || data.download,
+          title: data.title || null,
+          duration: data.duration || null,
+          filesize: data.filesize || null,
+          format,
+          raw: data
+        }
+      }
+      if (data.status === 'fail') {
+        throw new Error(data.msg || 'La conversión falló en el servidor')
+      }
+      await delay(interval)
+    }
+    throw new Error('Tiempo de espera agotado para la conversión')
+  }
+
+  // ─── Iniciar descarga ───
+  async function getY2meta(videoId, format = 'mp3', quality = null) {
+    const id = extractYouTubeId(videoId) || videoId
+    if (!id || id.length !== 11) throw new Error('ID de YouTube inválido')
+
+    // 1. Intentar el endpoint v3 (job asíncrono)
+    const bodyV3 = JSON.stringify({
+      videoId: id,
+      format: format,            // 'mp3' o 'mp4'
+      quality: quality || (format === 'mp3' ? '128' : '360')
+    })
+
+    let res = await fetch('https://embed.dlsrv.online/api/v3/download', {
+      method: 'POST',
+      headers: HDR_YT,
+      body: bodyV3
+    })
+
+    if (res.ok) {
+      const data = await res.json()
+      // Si devuelve un job, esperamos
+      if (data.job) {
+        return await resolveJob(data.job, format)
+      }
+      // Si devuelve la URL directa
+      if (data.link || data.url) {
+        return {
+          downloadUrl: data.link || data.url,
+          title: data.title || null,
+          duration: data.duration || null,
+          filesize: data.filesize || null,
+          format,
+          raw: data
+        }
+      }
     }
 
+    // 2. Fallback: endpoints v1 (/api/download/mp3 o /api/download/mp4)
+    //    Este es el que usa yt1s.com.co y suele ser síncrono.
+    const apiV1 = format === 'mp3'
+      ? 'https://embed.dlsrv.online/api/download/mp3'
+      : 'https://embed.dlsrv.online/api/download/mp4'
+
+    const bodyV1 = JSON.stringify({
+      videoId: id,
+      quality: quality || (format === 'mp3' ? '128' : '360')
+    })
+
+    const resV1 = await fetch(apiV1, {
+      method: 'POST',
+      headers: HDR_YT,
+      body: bodyV1
+    })
+
+    if (!resV1.ok) {
+      throw new Error(`API de descarga respondió ${resV1.status}`)
+    }
+
+    const html = await resV1.text()
+    // El HTML de respuesta suele traer: href='https://...';
+    const match = html.match(/href='(.+?)';/) || html.match(/href="(.+?)"/)
+    if (!match) {
+      throw new Error('No se pudo extraer la URL de descarga de la respuesta')
+    }
+
+    return {
+      downloadUrl: match[1],
+      title: null,
+      duration: null,
+      filesize: null,
+      format,
+      raw: { html }
+    }
+  }
+
+  // ─── Endpoint ───
+  app.get('/download/yta', async (req, res) => {
     try {
-      if (!/(^|\/\/|\.)(youtube\.com|youtu\.be)\//i.test(url)) {
-        throw new Error('Eso no es un link de YouTube, pásame un link que sirva.')
+      const { url, id, format = 'mp3', quality } = req.query
+      const input = url || id
+
+      if (!input) {
+        return res.json({ status: false, message: 'Falta ?url= o ?id= (link o ID de YouTube)' })
       }
 
-      const cdnRes = await axios.get('https://media.savetube.vip/api/random-cdn', {
-        headers: { ...jantung, 'Accept': '*/*' },
-        timeout: 30000,
-        validateStatus: () => true
-      })
-      const cdn = cdnRes.data?.cdn
-      if (!cdn) throw new Error('No se pudo obtener el CDN de savetube, intenta de nuevo en un rato.')
-
-      const infoRes = await axios.post(`https://${cdn}/v2/info`, { url }, {
-        headers: { ...jantung, 'Accept': 'application/json, text/plain, */*', 'Content-Type': 'application/json' },
-        timeout: 60000,
-        validateStatus: () => true
-      })
-      if (!infoRes.data?.status || !infoRes.data?.data) {
-        throw new Error(infoRes.data?.message || 'No se pudo leer la info del video.')
+      const videoId = extractYouTubeId(input)
+      if (!videoId) {
+        return res.json({ status: false, message: 'No se pudo extraer el ID de YouTube del enlace' })
       }
 
-      const meta = bukaRahasia(infoRes.data.data)
-      if (!meta?.key) throw new Error('No se encontró la key del video, parece que la estructura de savetube cambió.')
-
-      const videos = [...new Map((meta.video_formats || []).map(v => [v.height, v])).values()]
-        .sort((a, b) => b.height - a.height)
-      if (!videos.length) {
-        throw new Error('No hay formatos de video disponibles. Puede que el video esté privado, eliminado o bloqueado en tu región.')
+      // Validar formato
+      const fmt = String(format).toLowerCase()
+      if (!['mp3', 'mp4'].includes(fmt)) {
+        return res.json({ status: false, message: 'Formato inválido. Usa mp3 o mp4' })
       }
 
-      const ambilLink = async (downloadType, quality) => {
-        const r = await axios.post(`https://${cdn}/download`, { downloadType, quality, key: meta.key }, {
-          headers: { ...jantung, 'Accept': 'application/json, text/plain, */*', 'Content-Type': 'application/json' },
-          timeout: 120000,
-          validateStatus: () => true
-        })
-        if (!r.data?.status || !r.data?.data?.downloadUrl) {
-          throw new Error(r.data?.message || `No se pudo preparar el link ${downloadType} ${quality}.`)
-        }
-        return r.data.data.downloadUrl
-      }
+      const result = await getY2meta(videoId, fmt, quality)
 
-      const audioQuality = String(meta.audio_formats?.[0]?.quality || 128)
-      const [audioUrl, ...videoUrls] = await Promise.all([
-        ambilLink('audio', audioQuality).catch(() => null),
-        ...videos.map(v => ambilLink('video', String(v.height)).catch(() => null))
-      ])
-      if (!audioUrl && videoUrls.every(v => !v)) {
-        throw new Error('Todos los links fallaron en el servidor, intenta más tarde.')
-      }
-
-      const formats = videos.map((v, i) => ({
-        height: v.height,
-        quality: v.quality,
-        label: v.label,
-        downloadUrl: videoUrls[i]
-      }))
-
-      const qPick = req.query.quality ? String(req.query.quality).replace(/p$/i, '') : null
-      const pilih =
-        (qPick && formats.find(v => String(v.quality) === qPick)) ||
-        formats.find(v => v.height === meta.default_selected) ||
-        formats.find(v => v.downloadUrl) ||
-        formats[0]
-
-      res.json({
+      return res.json({
         status: true,
-        data: {
-          id: meta.id,
-          url: meta.url,
-          title: meta.title,
-          titleSlug: meta.titleSlug,
-          duration: meta.duration,
-          durationLabel: meta.durationLabel,
-          thumbnail: meta.thumbnail,
-          video: { quality: String(pilih.height), label: pilih.label, downloadUrl: pilih.downloadUrl },
-          audio: { quality: audioQuality, label: meta.audio_formats?.[0]?.label || 'MP3', downloadUrl: audioUrl },
-          video_formats: formats
+        result: {
+          videoId,
+          title: result.title,
+          duration: result.duration,
+          filesize: result.filesize,
+          format: result.format,
+          quality: quality || (fmt === 'mp3' ? '128' : '360'),
+          download: {
+            url: result.downloadUrl
+          },
+          source: `https://www.youtube.com/watch?v=${videoId}`
         }
       })
-    } catch (error) {
-      res.json({ status: false, error: error.message })
+    } catch (e) {
+      return res.json({ status: false, message: e.message })
     }
   })
 }
