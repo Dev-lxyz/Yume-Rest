@@ -73,7 +73,7 @@ module.exports = function (app) {
     return m ? { page: Number(m[1]), totalPages: Number(m[2]) } : { page: 1, totalPages: 1 }
   }
 
-  app.get('/anime/search/animedbs', async (req, res) => {
+  app.get('/anime/search/animedbs1', async (req, res) => {
     try {
       const { q, s, url, page } = req.query
       const term = q || s
