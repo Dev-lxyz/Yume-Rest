@@ -86,7 +86,6 @@ module.exports = function (app) {
 
       return res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         data: {
           id: f.id,
           title: d.title || audio.title,
