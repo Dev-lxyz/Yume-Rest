@@ -34,40 +34,81 @@ module.exports = function (app) {
         })
       }
 
-      const download = await axios.get(API, {
+      const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
+      const BASE = `${req.protocol}://${req.get('host')}`
+
+      const download = await Promise.any([
+        (async () => {
+          const r = await axios.get(API, {
+            params: {
+              url: youtubeUrl,
+              key: KEY
+            },
+            timeout: 60000
+          })
+
+          const d = r.data?.data
+
+          if (!r.data?.status || !d?.dl) {
+            throw new Error('Evogb no pudo obtener el MP3')
+          }
+
+          return {
+            server: 'server 1',
+            title: d.title,
+            size: d.size || null,
+            icon: d.thumbnail || null,
+            duration: Number(d.duration) || 0,
+            dl: d.dl
+          }
+        })(),
+
+        (async () => {
+          const r = await axios.get(`${BASE}/download/savetube`, {
+            params: {
+              url: youtubeUrl,
+              type: 'audio'
+            },
+            timeout: 60000
+          })
+
+          const d = r.data?.data
+
+          if (!r.data?.status || !d?.dl) {
+            throw new Error('SaveTube no pudo obtener el MP3')
+          }
+
+          return {
+            server: 'server 2',
+            title: d.title,
+            size: d.size || null,
+            icon: d.thumbnail || null,
+            duration: Number(d.duration) || 0,
+            dl: d.dl
+          }
+        })()
+      ])
+
+      const file = await axios.get(`${BASE}/file/yt`, {
         params: {
-          url: `https://www.youtube.com/watch?v=${videoId}`,
-          key: KEY
-        },
-        timeout: 60000
-      })
-
-      const audio = download.data.data
-
-      if (!download.data.status || !audio?.dl) {
-        throw new Error('No se pudo obtener el MP3')
-      }
-
-      const FILE = `${req.protocol}://${req.get('host')}/file/yt`
-
-      const file = await axios.get(FILE, {
-        params: {
-          url: audio.dl,
+          url: download.dl,
           expire
         },
         timeout: 60000
       })
 
-      if (!file.data.status || !file.data.data?.dl) {
+      if (!file.data?.status || !file.data?.data?.dl) {
         throw new Error('No se pudo generar el enlace personalizado')
       }
 
       return res.json({
         status: true,
         data: {
-          title: audio.title,
-          size: audio.size || null,
-          icon: audio.thumbnail || null,
+          server: download.server,
+          title: download.title,
+          size: download.size,
+          icon: download.icon,
+          duration: download.duration,
           dl: file.data.data.dl
         }
       })
@@ -75,7 +116,7 @@ module.exports = function (app) {
     } catch (err) {
       return res.status(500).json({
         status: false,
-        message: err.message
+        message: err.message || 'Ambos servicios fallaron'
       })
     }
   })
