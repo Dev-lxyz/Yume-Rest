@@ -1,167 +1,119 @@
+
+const axios = require('axios')
+
 module.exports = function (app) {
-  const RE_YT_ID = /(?:youtube\.com\/(?:shorts\/|[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  const API = 'https://api.evogb.org/dl/ytmp3'
+  const KEY = 'Putostodos'
+  const PLAYER_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8'
 
-  const HDR_YT = {
-    'accept': 'application/json, text/plain, */*',
-    'accept-language': 'es-ES,es;q=0.9',
-    'content-type': 'application/json',
-    'origin': 'https://y2meta.pro',
-    'referer': 'https://y2meta.pro/',
-    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
-  }
-
-  const extractYouTubeId = (text) => {
-    const m = String(text || '').match(RE_YT_ID)
-    return m ? m[1] : null
-  }
-
-  const delay = (ms) => new Promise(r => setTimeout(r, ms))
-
-  // ─── Resolver un job de conversión (polling) ───
-  async function resolveJob(jobId, format) {
-    const maxTries = 20
-    const interval = 3000
-
-    for (let i = 0; i < maxTries; i++) {
-      const url = `https://embed.dlsrv.online/api/v3/progress?job=${jobId}`
-      const res = await fetch(url, { headers: HDR_YT })
-      if (!res.ok) throw new Error(`Progress HTTP ${res.status}`)
-      const data = await res.json()
-
-      // Estados posibles: processing, ok, success, fail
-      if (data.status === 'ok' || data.status === 'success') {
-        return {
-          downloadUrl: data.link || data.url || data.download,
-          title: data.title || null,
-          duration: data.duration || null,
-          filesize: data.filesize || null,
-          format,
-          raw: data
-        }
-      }
-      if (data.status === 'fail') {
-        throw new Error(data.msg || 'La conversión falló en el servidor')
-      }
-      await delay(interval)
-    }
-    throw new Error('Tiempo de espera agotado para la conversión')
-  }
-
-  // ─── Iniciar descarga ───
-  async function getY2meta(videoId, format = 'mp3', quality = null) {
-    const id = extractYouTubeId(videoId) || videoId
-    if (!id || id.length !== 11) throw new Error('ID de YouTube inválido')
-
-    // 1. Intentar el endpoint v3 (job asíncrono)
-    const bodyV3 = JSON.stringify({
-      videoId: id,
-      format: format,            // 'mp3' o 'mp4'
-      quality: quality || (format === 'mp3' ? '128' : '360')
-    })
-
-    let res = await fetch('https://embed.dlsrv.online/api/v3/download', {
-      method: 'POST',
-      headers: HDR_YT,
-      body: bodyV3
-    })
-
-    if (res.ok) {
-      const data = await res.json()
-      // Si devuelve un job, esperamos
-      if (data.job) {
-        return await resolveJob(data.job, format)
-      }
-      // Si devuelve la URL directa
-      if (data.link || data.url) {
-        return {
-          downloadUrl: data.link || data.url,
-          title: data.title || null,
-          duration: data.duration || null,
-          filesize: data.filesize || null,
-          format,
-          raw: data
-        }
-      }
-    }
-
-    // 2. Fallback: endpoints v1 (/api/download/mp3 o /api/download/mp4)
-    //    Este es el que usa yt1s.com.co y suele ser síncrono.
-    const apiV1 = format === 'mp3'
-      ? 'https://embed.dlsrv.online/api/download/mp3'
-      : 'https://embed.dlsrv.online/api/download/mp4'
-
-    const bodyV1 = JSON.stringify({
-      videoId: id,
-      quality: quality || (format === 'mp3' ? '128' : '360')
-    })
-
-    const resV1 = await fetch(apiV1, {
-      method: 'POST',
-      headers: HDR_YT,
-      body: bodyV1
-    })
-
-    if (!resV1.ok) {
-      throw new Error(`API de descarga respondió ${resV1.status}`)
-    }
-
-    const html = await resV1.text()
-    // El HTML de respuesta suele traer: href='https://...';
-    const match = html.match(/href='(.+?)';/) || html.match(/href="(.+?)"/)
-    if (!match) {
-      throw new Error('No se pudo extraer la URL de descarga de la respuesta')
-    }
-
-    return {
-      downloadUrl: match[1],
-      title: null,
-      duration: null,
-      filesize: null,
-      format,
-      raw: { html }
-    }
-  }
-
-  // ─── Endpoint ───
   app.get('/download/yta', async (req, res) => {
     try {
-      const { url, id, format = 'mp3', quality } = req.query
-      const input = url || id
+      const { url, expire = 60 } = req.query
 
-      if (!input) {
-        return res.json({ status: false, message: 'Falta ?url= o ?id= (link o ID de YouTube)' })
+      if (!url) {
+        return res.status(400).json({
+          status: false,
+          message: 'Falta el parámetro ?url='
+        })
       }
 
-      const videoId = extractYouTubeId(input)
-      if (!videoId) {
-        return res.json({ status: false, message: 'No se pudo extraer el ID de YouTube del enlace' })
+      const videoId = (() => {
+        try {
+          const u = new URL(url)
+          return u.hostname === 'youtu.be'
+            ? u.pathname.slice(1)
+            : u.searchParams.get('v') || u.pathname.split('/').pop()
+        } catch {
+          return null
+        }
+      })()
+
+      if (!videoId || !/^[\w-]{11}$/.test(videoId)) {
+        return res.status(400).json({
+          status: false,
+          message: 'URL de YouTube inválida'
+        })
       }
 
-      // Validar formato
-      const fmt = String(format).toLowerCase()
-      if (!['mp3', 'mp4'].includes(fmt)) {
-        return res.json({ status: false, message: 'Formato inválido. Usa mp3 o mp4' })
+      const [player, download] = await Promise.all([
+        axios.post(`https://www.youtube.com/youtubei/v1/player?key=${PLAYER_KEY}`, {
+          videoId,
+          context: {
+            client: {
+              clientName: 'WEB',
+              clientVersion: '2.20240111.09.00'
+            }
+          }
+        }, {
+          timeout: 20000,
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0'
+          }
+        }),
+
+        axios.get(API, {
+          params: {
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+            key: KEY
+          },
+          timeout: 60000
+        })
+      ])
+
+      const d = player.data.videoDetails || {}
+      const audio = download.data.data
+
+      if (!download.data.status || !audio?.dl) {
+        throw new Error('No se pudo obtener el MP3')
       }
 
-      const result = await getY2meta(videoId, fmt, quality)
+      const FILE = `${req.protocol}://${req.get('host')}/file/yt`
+
+      const file = await axios.get(FILE, {
+        params: {
+          url: audio.dl,
+          expire
+        },
+        timeout: 60000
+      })
+
+      if (!file.data.status || !file.data.data?.dl) {
+        throw new Error('No se pudo generar el enlace personalizado')
+      }
+
+      const f = file.data.data
 
       return res.json({
         status: true,
-        result: {
-          videoId,
-          title: result.title,
-          duration: result.duration,
-          filesize: result.filesize,
-          format: result.format,
-          quality: quality || (fmt === 'mp3' ? '128' : '360'),
-          download: {
-            url: result.downloadUrl
-          },
-          source: `https://www.youtube.com/watch?v=${videoId}`
+        data: {
+          id: f.id,
+          title: d.title || audio.title,
+          thumbnail: d.thumbnail?.thumbnails?.at(-1)?.url || audio.thumbnail,
+          author: d.author || null,
+          channelId: d.channelId || null,
+          duration: Number(d.lengthSeconds || audio.duration) || 0,
+          views: Number(d.viewCount) || 0,
+          likes: null,
+          likes_public: false,
+          quality: audio.quality || '128kbps',
+          size: audio.size || null,
+          type: 'audio',
+          format: 'mp3',
+          dl: f.dl,
+          info: f.info,
+          mode: f.mode,
+          status: f.status,
+          expire_at: f.expire_at,
+          expire_minutes: f.expire_minutes
         }
       })
-    } catch (e) {
-      return res.json({ status: false, message: e.message })
+
+    } catch (err) {
+      return res.status(500).json({
+        status: false,
+        message: err.message
+      })
     }
   })
 }

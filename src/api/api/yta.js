@@ -1,4 +1,3 @@
-
 const axios = require('axios')
 const fs = require('fs')
 const path = require('path')
@@ -158,7 +157,6 @@ module.exports = function (app) {
 
       res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
         data: {
           id,
           dl,
@@ -180,14 +178,13 @@ module.exports = function (app) {
     }
   })
 
-  // Consultar información
   app.get('/f/:id/info', (req, res) => {
     const item = links.get(req.params.id)
 
     if (!item || Date.now() > item.expiresAt) {
       return res.status(404).json({
         status: false,
-        message: 'Link inexistente o expirado'
+        message: '🧋 Link inexistente o expirado'
       })
     }
 
@@ -216,7 +213,7 @@ module.exports = function (app) {
     if (!item || Date.now() > item.expiresAt) {
       return res.status(410).json({
         status: false,
-        message: 'Link expirado o inexistente'
+        message: '🍂 Link expirado o inexistente'
       })
     }
 
@@ -409,7 +406,6 @@ module.exports = function (app) {
     }
   })
 
-  // Eliminar enlace
   app.delete('/f/:id', (req, res) => {
     const item = links.get(req.params.id)
 
