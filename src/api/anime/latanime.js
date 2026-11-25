@@ -603,8 +603,8 @@ module.exports = function (app) {
     }
   })
 
-  // GET /anime/latanime/download?url=https://latanime.org/ver/...
-  app.get('/anime/latanime/download', async (req, res) => {
+  // GET /anime/latanime/dl?url=https://latanime.org/ver/...
+  app.get('/anime/latanime/dl', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })

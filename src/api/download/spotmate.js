@@ -85,7 +85,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/spotmate', async (req, res) => {
+  app.get('/dl/spotmate', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) {

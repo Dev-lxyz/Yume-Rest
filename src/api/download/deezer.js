@@ -114,7 +114,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/deezer', async (req, res) => {
+  app.get('/dl/deezer', async (req, res) => {
     try {
       const { url, id, quality = 'MP3_128' } = req.query
 

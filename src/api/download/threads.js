@@ -117,7 +117,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/threads', async (req, res) => {
+  app.get('/dl/threads', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })

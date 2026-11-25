@@ -181,7 +181,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get("/download/x", async (req, res) => {
+  app.get("/dl/x", async (req, res) => {
     try {
       const { url } = req.query;
       const result = await fetchUrlData(url);

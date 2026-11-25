@@ -58,7 +58,7 @@ async function aapldown(url, quality = '320') {
 
 module.exports = function(app) {
 
-  app.get('/download/applemusic/v2', async (req, res) => {
+  app.get('/dl/applemusic/v2', async (req, res) => {
     const { url, quality = '320' } = req.query
 
     if (!url) {

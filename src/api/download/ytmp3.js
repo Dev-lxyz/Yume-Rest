@@ -58,7 +58,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/ytmp3', async (req, res) => {
+  app.get('/dl/ytmp3', async (req, res) => {
     try {
       const { url } = req.query
 

@@ -110,7 +110,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/ytmp4', async (req, res) => {
+  app.get('/dl/ytmp4', async (req, res) => {
     try {
       const { url } = req.query
 

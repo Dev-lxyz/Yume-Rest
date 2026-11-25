@@ -155,10 +155,10 @@ async function apkDownload(slugOrPkg) {
 // 🚀 ENDPOINT
 module.exports = function (app) {
 
-  // GET /download/apkpure?slug=whatsapp-android/com.whatsapp
-  // GET /download/apkpure?package=com.whatsapp
-  // GET /download/apkpure?url=https://apkpure.net/...
-  app.get('/download/apkpure', async (req, res) => {
+  // GET /dl/apkpure?slug=whatsapp-android/com.whatsapp
+  // GET /dl/apkpure?package=com.whatsapp
+  // GET /dl/apkpure?url=https://apkpure.net/...
+  app.get('/dl/apkpure', async (req, res) => {
     try {
       const { slug, package: pkg, url } = req.query
       const query = url || slug || pkg

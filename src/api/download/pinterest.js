@@ -311,7 +311,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/pinterest', async (req, res) => {
+  app.get('/dl/pinterest', async (req, res) => {
     try {
       const { url } = req.query
 

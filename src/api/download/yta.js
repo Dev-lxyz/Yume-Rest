@@ -5,7 +5,7 @@ module.exports = function (app) {
   const API = 'https://api.evogb.org/dl/ytmp3'
   const KEY = 'Putostodos'
 
-  app.get('/download/yta', async (req, res) => {
+  app.get('/dl/yta', async (req, res) => {
     try {
       const { url, expire = 60 } = req.query
 

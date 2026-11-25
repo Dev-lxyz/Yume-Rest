@@ -634,7 +634,7 @@ module.exports = function (app) {
   })
 
   // DOWNLOAD LINKS
-  app.get('/anime/download/animedbs', async (req, res) => {
+  app.get('/anime/dl/animedbs', async (req, res) => {
     try {
       const { url } = req.query
 

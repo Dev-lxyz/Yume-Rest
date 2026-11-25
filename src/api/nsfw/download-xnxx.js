@@ -3,7 +3,7 @@ const cheerio = require("cheerio")
 
 module.exports = function (app) {
 
-  app.get("/nsfw/download/xnxx", async (req, res) => {
+  app.get("/nsfw/dl/xnxx", async (req, res) => {
     const { url } = req.query
 
     if (!url || !url.includes("xnxx.com")) {

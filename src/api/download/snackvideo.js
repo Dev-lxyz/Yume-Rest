@@ -32,7 +32,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get("/download/snackvideo", async (req, res) => {
+  app.get("/dl/snackvideo", async (req, res) => {
     try {
       const { url } = req.query;
       const result = await asu(url);

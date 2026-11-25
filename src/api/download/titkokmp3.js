@@ -8,7 +8,7 @@ module.exports = function (app) {
     }
   })
 
-  app.get('/download/tiktokmp3', async (req, res) => {
+  app.get('/dl/tiktokmp3', async (req, res) => {
     try {
       const { url } = req.query
 

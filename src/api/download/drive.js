@@ -2,7 +2,7 @@ const fetch = require('node-fetch');
 
 module.exports = function(app) {
 
-  app.get('/download/gdrive', async (req, res) => {
+  app.get('/dl/gdrive', async (req, res) => {
     try {
       const { url } = req.query;
 

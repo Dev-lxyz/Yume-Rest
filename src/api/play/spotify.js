@@ -18,7 +18,6 @@ module.exports = function (app) {
   }
 
   const SPOTIDOWN_BASE = 'https://spotidown.app'
-  const NEXUS_BASE = 'https://nexus-light-od8q.onrender.com'
   const SPOTSAVER_BASE = 'https://spotsaver.net'
 
   const cache = new Map()
@@ -37,7 +36,7 @@ module.exports = function (app) {
 
   // ==================== SEARCH ====================
   async function searchSpotify(query, limit = 1) {
-    const { data } = await axios.get(`${NEXUS_BASE}/search/spotify`, {
+    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify`, {
       params: { q: query, limit },
       headers: HEADERS
     })
@@ -47,7 +46,7 @@ module.exports = function (app) {
 
   // ==================== LYRICS ====================
   async function getLyricsByUrl(spotifyUrl) {
-    const { data } = await axios.get(`${NEXUS_BASE}/search/spotify-lyrics`, {
+    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify-lyrics`, {
       params: { url: spotifyUrl },
       headers: HEADERS
     })
@@ -489,7 +488,7 @@ module.exports = function (app) {
   })
 
   // ==================== ENDPOINT: PLAYLIST / ALBUM ====================
-  app.get('/download/spotify/playlist', async (req, res) => {
+  app.get('/dl/spotify/playlist', async (req, res) => {
     try {
       const { url, limit = 20 } = req.query
 

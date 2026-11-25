@@ -50,7 +50,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/facebook/v3', async (req, res) => {
+  app.get('/dl/facebook/v3', async (req, res) => {
     try {
       const { url } = req.query
 

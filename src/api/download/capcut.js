@@ -179,9 +179,7 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /anime/detail/capcut?url=https://www.capcut.com/tv2/ZSVEwBgtH/
-  // (ruta ajustable, es detalle de template de CapCut)
-  app.get('/download/capcut', async (req, res) => {
+  app.get('/dl/capcut', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })

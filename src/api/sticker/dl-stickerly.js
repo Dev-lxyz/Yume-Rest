@@ -15,7 +15,7 @@ module.exports = function (app) {
     return Number(n).toLocaleString('es-PE')
   }
 
-  app.get('/sticker/download/stickerly', createApiKeyMiddleware(), async (req, res) => {
+  app.get('/sticker/dl/stickerly', createApiKeyMiddleware(), async (req, res) => {
     try {
       const { url } = req.query
 

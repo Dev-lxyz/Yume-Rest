@@ -2,7 +2,7 @@ const axios = require("axios")
 
 module.exports = function (app) {
 
-  app.get("/download/douyin", async (req, res) => {
+  app.get("/dl/douyin", async (req, res) => {
     try {
       const { url } = req.query
 

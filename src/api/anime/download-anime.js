@@ -2,7 +2,7 @@ const { download } = require('../../lib/anime.js')
 
 module.exports = function (app) {
 
-  app.get('/anime/download/animeav1', async (req, res) => {
+  app.get('/anime/dl/animeav1', async (req, res) => {
     try {
       const { url } = req.query
 

@@ -35,7 +35,7 @@ module.exports = function (app) {
   }
 
   const client = axios.create({
-    timeout: 45000,
+    timeout: 60000,
     validateStatus: s => s < 600,
     transformResponse: [v => v],
     headers: HEADERS
@@ -107,7 +107,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/mever
   // ============================
-  app.get('/download/aio/v3', async (req, res) => {
+  app.get('/dl/aio/v3', async (req, res) => {
     try {
       const { url, quality = '720p', type = 'video' } = req.query
 

@@ -489,7 +489,7 @@ module.exports = function (app) {
   })
 
   // DOWNLOAD
-  app.get('/anime/download/jkanime', async (req, res) => {
+  app.get('/anime/dl/jkanime', async (req, res) => {
     try {
       const input = clean(req.query.url)
 

@@ -8,7 +8,7 @@ module.exports = function (app) {
     return match ? match[1] : null
   }
 
-  app.get('/sticker/telegram', async (req, res) => {
+  app.get('/sticker/dl/telegram', async (req, res) => {
     try {
       const { url } = req.query
 

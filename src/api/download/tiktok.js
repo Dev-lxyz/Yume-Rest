@@ -87,7 +87,7 @@ module.exports = function (app) {
     return `${date} • ${time}`
   }
 
-  app.get("/download/tiktok", async (req, res) => {
+  app.get("/dl/tiktok", async (req, res) => {
     try {
       const { url } = req.query
 

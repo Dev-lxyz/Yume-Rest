@@ -18,7 +18,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝘁𝗶𝗰𝗸𝗲𝗿𝗹𝘆",
           "desc": "search from stickerly.",
-          "path": "/sticker/download/stickerly",
+          "path": "/sticker/dl/stickerly",
           "method": "GET",
           "status": true,
           "params": {
@@ -28,7 +28,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝘀𝘁𝗶𝗰𝗸𝗲𝗿 𝗧𝗲𝗹𝗲𝗴𝗿𝗮𝗺",
           "desc": "Downloader from sticker telegram.",
-          "path": "/sticker/telegram",
+          "path": "/sticker/dl/telegram",
           "method": "GET",
           "status": true,
           "params": {
@@ -1785,7 +1785,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗞𝗼𝗺𝗶𝗸𝗦𝘁𝗮𝘁𝗶𝗼𝗻",
           "desc": "Downloader komikstation..",
-          "path": "/anime/download/komikstation",
+          "path": "/anime/dl/komikstation",
           "method": "GET",
           "status": true,
           "params": {
@@ -1843,7 +1843,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗻𝗶𝗺𝗲𝗮𝘃1",
           "desc": "Descarga contenido de Anime.",
-          "path": "/anime/download/animeav1",
+          "path": "/anime/dl/animeav1",
           "method": "GET",
           "status": true,
           "params": {
@@ -1854,26 +1854,6 @@
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗻𝗶𝗺𝗲𝗮𝘃1",
           "desc": "Busca contenido de anime.",
           "path": "/anime/search/animeav1",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "q": "Enter Query...."
-          }
-        },
-        {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗻𝗶𝗺𝗲 𝗞𝗼𝗺𝗽𝗶",
-          "desc": "Download contenido de animekompi.",
-          "path": "/anime/download/kompi",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "url": "Aᥒіmᥱ ᥙrᥣ"
-          }
-        },
-        {
-          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗻𝗶𝗺𝗲 𝗞𝗼𝗺𝗽𝗶",
-          "desc": "search contendio de animekompi.",
-          "path": "/anime/search/kompi",
           "method": "GET",
           "status": true,
           "params": {
@@ -1982,7 +1962,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗫𝘃𝗶𝗱𝗲𝗼𝘀",
           "desc": "Descarga contenido de Xvideos",
-          "path": "/nsfw/download/xvideos",
+          "path": "/nsfw/dl/xvideos",
           "method": "GET",
           "status": true,
           "params": {
@@ -2002,7 +1982,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗫𝗻𝘅𝘅",
           "desc": "Descarga contenido de XNXX",
-          "path": "/nsfw/download/xnxx",
+          "path": "/nsfw/dl/xnxx",
           "method": "GET",
           "status": true,
           "params": {
@@ -2022,7 +2002,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗩𝗲𝗼𝗛𝗲𝗻𝘁𝗮𝗶",
           "desc": "Descarga contenido veohentai",
-          "path": "/nsfw/download/veohentai",
+          "path": "/nsfw/dl/veohentai",
           "method": "GET",
           "status": true,
           "params": {
@@ -2067,7 +2047,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗣𝗼𝗿𝗻𝗵𝘂𝗯",
           "desc": "Descarga contenido pornhub.",
-          "path": "/nsfw/download/pornhub",
+          "path": "/nsfw/dl/pornhub",
           "method": "GET",
           "status": true,
           "params": {
@@ -2190,7 +2170,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼",
           "desc": "Download from aio",
-          "path": "/download/aio",
+          "path": "/dl/aio",
           "method": "GET",
           "params": {
             "url": "Enter url",
@@ -2200,7 +2180,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼 V2",
           "desc": "Download from aio platforms: Tiktok, Douyin, Capcut, Threads, Instagram, Facebook, Espn, Pinterest, imdb, imgur, ifunny, Izlesene, Reddit, Youtube, Twitter, Vimeo, Snapchat, Bilibili, Dailymotion, Sharechat, Likee, Linkedin, Tumblr, Hipi, Telegram, Getstickerpack, Bitchute, Febspot, 9GAG, ok.ru, Rumble, Streamable, Ted, SohuTv, Xvideos, Xnxx, Xiaohongshu, Ixigua, Weibo, Miaopai, Meipai, Xiaoying, National Video, Yingke, Sina, Vk-vkvideo, Soundcloud, Mixcloud, Spotify, Zingmp3, Bandcamp.",
-          "path": "/download/aio/v2",
+          "path": "/dl/aio/v2",
           "method": "GET",
           "params": {
             "url": "Enter url"
@@ -2209,7 +2189,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗶𝗼 V3",
           "desc": "Download from all downloder",
-          "path": "/download/aio",
+          "path": "/dl/aio",
           "method": "GET",
           "params": {
             "url": "Enter url :",
@@ -2221,7 +2201,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗠𝗣4 𝗨𝗽𝗹𝗼𝗮𝗱",
           "desc": "Downloader from mp4upload.",
-          "path": "/download/mp4upload",
+          "path": "/dl/mp4upload",
           "method": "GET",
           "status": true,
           "params": {
@@ -2231,7 +2211,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗸𝗖𝗼𝗺𝗯𝗼",
           "desc": "Downloader from apkcombo.",
-          "path": "/download/apkcombo",
+          "path": "/dl/apkcombo",
           "method": "GET",
           "status": true,
           "params": {
@@ -2241,7 +2221,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗽𝗼𝘀𝘁",
           "desc": "Downloader from YouTube Post.",
-          "path": "/download/ytpost",
+          "path": "/dl/ytpost",
           "method": "GET",
           "status": true,
           "params": {
@@ -2251,7 +2231,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗺𝗮𝘁𝗲",
           "desc": "Downloader from Spotify (spotmate.online).",
-          "path": "/download/spotmate",
+          "path": "/dl/spotmate",
           "method": "GET",
           "status": true,
           "params": {
@@ -2261,7 +2241,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗚 𝗦𝘁𝗼𝗿𝘆",
           "desc": "Downloader from Instagram story",
-          "path": "/download/igstory",
+          "path": "/dl/igstory",
           "method": "GET",
           "status": true,
           "params": {
@@ -2271,7 +2251,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗻𝗮𝗽𝘀𝗮𝘃𝗲",
           "desc": "Downloader from snapsave.app",
-          "path": "/download/snapsave",
+          "path": "/dl/snapsave",
           "method": "GET",
           "status": true,
           "params": {
@@ -2282,7 +2262,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗮𝘃𝗲𝗳𝗿𝗼𝗺 𝗠𝗲𝗱𝗶𝗮",
           "desc": "Downloader from savefrom.net",
-          "path": "/download/savefrom",
+          "path": "/dl/savefrom",
           "method": "GET",
           "status": true,
           "params": {
@@ -2292,7 +2272,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗧𝗖𝗼𝗻𝘃𝗲𝗿𝘁",
           "desc": "Downloader from YouTube source : ytconvert.org/.",
-          "path": "/download/ytconvert",
+          "path": "/dl/ytconvert",
           "method": "GET",
           "status": true,
           "params": {
@@ -2304,7 +2284,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗗𝗲𝗲𝘇𝗲𝗿",
           "desc": "Downloader from deezer.",
-          "path": "/download/deezer",
+          "path": "/dl/deezer",
           "method": "GET",
           "status": true,
           "params": {
@@ -2314,7 +2294,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗥𝗲𝗱𝗱𝗶𝘁",
           "desc": "Downloader from reddit.",
-          "path": "/download/reddit",
+          "path": "/dl/reddit",
           "method": "GET",
           "status": true,
           "params": {
@@ -2324,7 +2304,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗗𝗼𝘂𝘆𝗶𝗻",
           "desc": "Downloader from douyin.",
-          "path": "/download/douyin",
+          "path": "/dl/douyin",
           "method": "GET",
           "status": true,
           "params": {
@@ -2334,7 +2314,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗹𝗺𝗮𝘁𝗲",
           "desc": "Downloader from Applemusic.",
-          "path": "/download/aplmate",
+          "path": "/dl/aplmate",
           "method": "GET",
           "status": true,
           "params": {
@@ -2344,7 +2324,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙𝗮𝗰𝗲𝗯𝗼𝗼𝗸 𝗣𝗵𝗼𝘁𝗼",
           "desc": "Downloader from Facebook Photo.",
-          "path": "/download/facebook-photo",
+          "path": "/dl/facebook-photo",
           "method": "GET",
           "status": true,
           "params": {
@@ -2354,7 +2334,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗵𝗿𝗲𝗮𝗱𝘀",
           "desc": "download from threads.",
-          "path": "/download/threads",
+          "path": "/dl/threads",
           "method": "GET",
           "status": true,
           "params": {
@@ -2364,7 +2344,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲",
           "desc": "Downloader from YouTube.",
-          "path": "/download/youtube",
+          "path": "/dl/youtube",
           "method": "GET",
           "status": true,
           "params": {
@@ -2374,7 +2354,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗩2",
           "desc": "Downloader from YouTube.",
-          "path": "/download/youtube/v2",
+          "path": "/dl/youtube/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2385,7 +2365,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙𝗮𝗰𝗲𝗯𝗼𝗼𝗸",
           "desc": "Downloader from Facebook.",
-          "path": "/download/facebook",
+          "path": "/dl/facebook",
           "method": "GET",
           "status": true,
           "params": {
@@ -2395,7 +2375,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙𝗮𝗰𝗲𝗯𝗼𝗼𝗸 𝗩2",
           "desc": "Downloader from Facebook.",
-          "path": "/download/facebook/v2",
+          "path": "/dl/facebook/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2405,7 +2385,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙𝗮𝗰𝗲𝗯𝗼𝗼𝗸 𝗩3",
           "desc": "Downloader from Facebook.",
-          "path": "/download/facebook/v3",
+          "path": "/dl/facebook/v3",
           "method": "GET",
           "status": true,
           "params": {
@@ -2415,7 +2395,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙𝗮𝗰𝗲𝗯𝗼𝗼𝗸 𝗩4",
           "desc": "Downloader from Facebook.",
-          "path": "/download/facebook/v4",
+          "path": "/dl/facebook/v4",
           "method": "GET",
           "status": true,
           "params": {
@@ -2425,7 +2405,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺",
           "desc": "Downloader from Instagram",
-          "path": "/download/instagram",
+          "path": "/dl/instagram",
           "method": "GET",
           "status": true,
           "params": {
@@ -2435,7 +2415,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗩2",
           "desc": "Downloader from Instagram",
-          "path": "/download/instagram/v2",
+          "path": "/dl/instagram/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2445,7 +2425,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗩3",
           "desc": "Downloader from Instagram.",
-          "path": "/download/instagram/v3",
+          "path": "/dl/instagram/v3",
           "method": "GET",
           "status": true,
           "params": {
@@ -2455,7 +2435,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗠𝗲𝗱𝗶𝗮𝗳𝗶𝗿𝗲",
           "desc": "Downloader from MediaFire.",
-          "path": "/download/mediafire",
+          "path": "/dl/mediafire",
           "method": "GET",
           "status": true,
           "params": {
@@ -2465,7 +2445,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗖𝗮𝗽𝗰𝘂𝘁",
           "desc": "Downloader from CapCut.",
-          "path": "/download/capcut",
+          "path": "/dl/capcut",
           "method": "GET",
           "status": true,
           "params": {
@@ -2475,7 +2455,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝘄𝗶𝘁𝘁𝗲𝗿 (X)",
           "desc": "Downloader from Twitter.",
-          "path": "/download/x",
+          "path": "/dl/x",
           "method": "GET",
           "status": true,
           "params": {
@@ -2485,7 +2465,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝘄𝗶𝘁𝘁𝗲𝗿 𝗩2",
           "desc": "Downloader from Twitter (x)",
-          "path": "/download/twitter",
+          "path": "/dl/twitter",
           "method": "GET",
           "status": true,
           "params": {
@@ -2496,7 +2476,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗻𝗮𝗰𝗸𝗩𝗶𝗱𝗲𝗼",
           "desc": "Downloader from SnackVideo.",
-          "path": "/download/snackvideo",
+          "path": "/dl/snackvideo",
           "method": "GET",
           "status": true,
           "params": {
@@ -2507,7 +2487,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗶𝗸𝘁𝗼𝗸",
           "desc": "Downloader from TikTok.",
-          "path": "/download/tiktok",
+          "path": "/dl/tiktok",
           "method": "GET",
           "status": true,
           "params": {
@@ -2517,7 +2497,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗶𝗸𝘁𝗼𝗸 𝗩2",
           "desc": "Downloader from TikTok (titkok.com).",
-          "path": "/download/tiktok",
+          "path": "/dl/tiktok",
           "method": "GET",
           "status": true,
           "params": {
@@ -2528,7 +2508,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗶𝗸𝘁𝗼𝗸𝗠𝗣3",
           "desc": "Downloader from Audio TikTok.",
-          "path": "/download/tiktokmp3",
+          "path": "/dl/tiktokmp3",
           "method": "GET",
           "status": true,
           "params": {
@@ -2538,7 +2518,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆",
           "desc": "Downloader from Spotify.",
-          "path": "/download/spotify",
+          "path": "/dl/spotify",
           "method": "GET",
           "status": true,
           "params": {
@@ -2548,7 +2528,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗩2",
           "desc": "Downloader from Spotify V2.",
-          "path": "/download/spotify/v2",
+          "path": "/dl/spotify/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2558,7 +2538,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗩3",
           "desc": "Downloader from Spotify (convertídor oficial de Nexus Light.",
-          "path": "/download/spotify/v3",
+          "path": "/dl/spotify/v3",
           "method": "GET",
           "status": true,
           "params": {
@@ -2568,7 +2548,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗣𝗶𝗻𝘁𝗲𝗿𝗲𝘀𝘁",
           "desc": "Downloader from pinterest.",
-          "path": "/download/pinterest",
+          "path": "/dl/pinterest",
           "method": "GET",
           "status": true,
           "params": {
@@ -2578,7 +2558,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗮𝘃𝗲𝘁𝘂𝗯𝗲",
           "desc": "Downloader from savetube .",
-          "path": "/download/savetube",
+          "path": "/dl/savetube",
           "method": "GET",
           "status": true,
           "params": {
@@ -2590,7 +2570,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗙-𝗗𝗿𝗼𝗶𝗱",
           "desc": "Downloader from f-droid.",
-          "path": "/download/fdroid",
+          "path": "/dl/fdroid",
           "method": "GET",
           "status": true,
           "params": {
@@ -2600,7 +2580,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗠𝗲𝗴𝗮",
           "desc": "Downloader from Mega.",
-          "path": "/download/mega",
+          "path": "/dl/mega",
           "method": "GET",
           "status": true,
           "params": {
@@ -2610,7 +2590,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗼𝘂𝗻𝗱𝗰𝗹𝗼𝘂𝗱",
           "desc": "Downloader from soundcloud.",
-          "path": "/download/soundcloud",
+          "path": "/dl/soundcloud",
           "method": "GET",
           "status": true,
           "params": {
@@ -2620,7 +2600,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗼𝘂𝗻𝗱𝗰𝗹𝗼𝘂𝗱 𝗩2",
           "desc": "Downloader from soundcloud.",
-          "path": "/download/soundcloud/v2",
+          "path": "/dl/soundcloud/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2631,7 +2611,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗧𝗲𝗿𝗮𝗯𝗼𝘅",
           "desc": "Downloader from Terabox.",
-          "path": "/download/terabox",
+          "path": "/dl/terabox",
           "method": "GET",
           "status": true,
           "params": {
@@ -2641,7 +2621,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗗𝗿𝗮𝗺𝗮𝗯𝗼𝘅",
           "desc": "Downloader from Dramabox\ntest.",
-          "path": "/download/dramabox",
+          "path": "/dl/dramabox",
           "method": "GET",
           "status": true,
           "params": {
@@ -2651,7 +2631,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗚𝗶𝘁𝗵𝘂𝗯",
           "desc": "Downloader from repo GitHub.",
-          "path": "/download/gitclone",
+          "path": "/dl/gitclone",
           "method": "GET",
           "status": true,
           "params": {
@@ -2661,7 +2641,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰",
           "desc": "Downloader from Applemusic.",
-          "path": "/download/applemusic",
+          "path": "/dl/applemusic",
           "method": "GET",
           "status": true,
           "params": {
@@ -2671,7 +2651,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗽𝗹𝗲 𝗠𝘂𝘀𝗶𝗰 𝗩2",
           "desc": "Downloader from Applemusic (una mrda, muy lento el endpoint).",
-          "path": "/download/applemusic/v2",
+          "path": "/dl/applemusic/v2",
           "method": "GET",
           "status": true,
           "params": {
@@ -2682,7 +2662,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣3",
           "desc": "Downloader from Ytmp3.",
-          "path": "/download/yta",
+          "path": "/dl/yta",
           "method": "GET",
           "status": true,
           "params": {
@@ -2693,7 +2673,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗼𝘂𝘁𝘂𝗯𝗲 𝗠𝗣4",
           "desc": "Downloader from Ytmp4.",
-          "path": "/download/ytv",
+          "path": "/dl/ytv",
           "method": "GET",
           "status": true,
           "params": {
@@ -2704,7 +2684,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗺𝗽3",
           "desc": "Downloader from youtube ytmp3.",
-          "path": "/download/ytmp3",
+          "path": "/dl/ytmp3",
           "method": "GET",
           "status": true,
           "params": {
@@ -2714,7 +2694,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝘁𝗺𝗽4",
           "desc": "Downloader from youtube ytmp4.",
-          "path": "/download/ytmp4",
+          "path": "/dl/ytmp4",
           "method": "GET",
           "status": true,
           "params": {
@@ -2724,7 +2704,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗔𝗽𝗸𝗽𝘂𝗿𝗲",
           "desc": "download from apkpure.",
-          "path": "/download/apkpure",
+          "path": "/dl/apkpure",
           "method": "GET",
           "status": true,
           "params": {
@@ -2734,7 +2714,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗗𝗿𝗶𝘃𝗲",
           "desc": "download from gdrive.",
-          "path": "/download/gdrive",
+          "path": "/dl/gdrive",
           "method": "GET",
           "status": true,
           "params": {
@@ -2744,7 +2724,7 @@
         {
           "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗦𝗽𝗼𝘁𝗶𝗳𝘆 𝗣𝗹𝗮𝘆𝗹𝗶𝘀𝘁",
           "desc": "Downloader from Spotify album/playlist.",
-          "path": "/download/spotify/playlist",
+          "path": "/dl/spotify/playlist",
           "method": "GET",
           "status": true,
           "params": {

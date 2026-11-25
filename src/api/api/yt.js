@@ -8,7 +8,7 @@ const { pipeline } = require('stream/promises')
 module.exports = function (app) {
 
   const FILES_DIR = path.join(__dirname, 'files')
-  const MAX_SIZE = 500 * 1024 * 1024
+  const MAX_SIZE = 800 * 1024 * 1024
   const DEFAULT_EXPIRE = 60
   const links = new Map()
 
@@ -286,7 +286,7 @@ module.exports = function (app) {
 
       if (length > MAX_SIZE) {
         source.destroy()
-        throw new Error('Archivo supera el límite de 500 MB')
+        throw new Error('Archivo supera el límite de 800 MB')
       }
 
       item.mime = mime

@@ -466,9 +466,9 @@ module.exports = function (app) {
   }
 
   // ============================
-  //  GET /download/twitter
+  //  GET /dl/twitter
   // ============================
-  app.get('/download/twitter', async (req, res) => {
+  app.get('/dl/twitter', async (req, res) => {
     try {
       const { url } = req.query
 

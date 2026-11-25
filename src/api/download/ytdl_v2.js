@@ -21,7 +21,7 @@ module.exports = function (app) {
   const ukuran = b  => !b ? null : b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB'
   const waktu  = s  => !s ? null : Math.floor(s / 60) + '.' + String(s % 60).padStart(2, '0') + ' min'
 
-  app.get('/download/youtube/v2', async (req, res) => {
+  app.get('/dl/youtube/v2', async (req, res) => {
     const { url, quality, bitrate } = req.query
 
     if (!url) {

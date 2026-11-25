@@ -145,7 +145,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/j2download
   // ============================
-  app.get('/download/aio/v2', async (req, res) => {
+  app.get('/dl/aio/v2', async (req, res) => {
     try {
       const { url } = req.query
 

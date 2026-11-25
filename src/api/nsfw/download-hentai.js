@@ -4,7 +4,7 @@ module.exports = function (app) {
     hentaiDetail
   } = require("../../lib/veohentai")
 
-  app.get("/nsfw/download/veohentai", async (req, res) => {
+  app.get("/nsfw/dl/veohentai", async (req, res) => {
     try {
       const { url } = req.query
 

@@ -53,7 +53,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get("/download/facebook-photo", async (req, res) => {
+  app.get("/dl/facebook-photo", async (req, res) => {
     try {
       const { url } = req.query
 

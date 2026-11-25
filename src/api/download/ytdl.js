@@ -116,7 +116,7 @@ module.exports = function (app) {
     return null
   }
 
-  app.get('/download/youtube', async (req, res) => {
+  app.get('/dl/youtube', async (req, res) => {
     try {
       const { url, quality } = req.query
 

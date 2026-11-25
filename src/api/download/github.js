@@ -8,7 +8,7 @@ function formatDate(date) {
 
 module.exports = function (app) {
 
-  app.get("/download/gitclone", async (req, res) => {
+  app.get("/dl/gitclone", async (req, res) => {
     try {
       const { url } = req.query
 

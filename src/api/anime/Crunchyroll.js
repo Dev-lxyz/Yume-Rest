@@ -70,7 +70,7 @@ module.exports = function (app) {
 
   // ============ Crunchyroll scrapers ============
   async function crSearch(q) {
-    const j = await crGet('/content/v2/discover/search?q=' + encodeURIComponent(q) + '&n=10&type=series,movie_listing&locale=en-US')
+    const j = await crGet('/content/v2/discover/search?q=' + encodeURIComponent(q) + '&n=10&type=series,movie_listing&locale=es-ES')
     const out = []
 
     for (const b of (j.data || [])) {
@@ -89,7 +89,7 @@ module.exports = function (app) {
   }
 
   async function crSeasons(seriesId) {
-    const j = await crGet('/content/v2/cms/series/' + encodeURIComponent(seriesId) + '/seasons?locale=en-US')
+    const j = await crGet('/content/v2/cms/series/' + encodeURIComponent(seriesId) + '/seasons?locale=es-ES')
     return (j.data || []).map(s => ({
       id: s.id,
       title: s.title,
@@ -99,7 +99,7 @@ module.exports = function (app) {
   }
 
   async function crEpisodes(seasonId) {
-    const j = await crGet('/content/v2/cms/seasons/' + encodeURIComponent(seasonId) + '/episodes?locale=en-US')
+    const j = await crGet('/content/v2/cms/seasons/' + encodeURIComponent(seasonId) + '/episodes?locale=es-ES')
     return (j.data || []).map(e => ({
       id: e.id,
       title: e.title,
@@ -112,7 +112,7 @@ module.exports = function (app) {
   }
 
   async function crDetail(seriesId) {
-    const j = await crGet('/content/v2/cms/series/' + encodeURIComponent(seriesId) + '?locale=en-US')
+    const j = await crGet('/content/v2/cms/series/' + encodeURIComponent(seriesId) + '?locale=es-ES')
     const d = (j.data && j.data[0]) || j.data || j
     const seasons = await crSeasons(seriesId)
 

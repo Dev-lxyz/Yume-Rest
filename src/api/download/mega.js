@@ -189,7 +189,7 @@ async function getMegaInfo(link) {
 // ─── Endpoint ───
 module.exports = function (app) {
 
-  app.get('/download/mega', async (req, res) => {
+  app.get('/dl/mega', async (req, res) => {
     try {
       const { url } = req.query
 

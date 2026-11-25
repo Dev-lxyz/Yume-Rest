@@ -92,7 +92,7 @@ module.exports = function (app) {
     return results
   }
 
-  app.get("/download/facebook/v2", async (req, res) => {
+  app.get("/dl/facebook/v2", async (req, res) => {
     try {
       const { url } = req.query
 
@@ -119,7 +119,7 @@ module.exports = function (app) {
     }
   })
 
-  app.post("/download/facebook/v2", async (req, res) => {
+  app.post("/dl/facebook/v2", async (req, res) => {
     try {
       const { url } = req.body
 

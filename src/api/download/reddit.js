@@ -3,7 +3,7 @@ const cheerio = require("cheerio")
 
 module.exports = function (app) {
 
-  app.get("/download/reddit", async (req, res) => {
+  app.get("/dl/reddit", async (req, res) => {
     try {
       const { url } = req.query
 

@@ -66,7 +66,7 @@ module.exports = function (app) {
 
   const spotify = new SpotifyDL()
 
-  app.get('/download/spotify/v2', async (req, res) => {
+  app.get('/dl/spotify/v2', async (req, res) => {
     try {
       const { url, format } = req.query
 

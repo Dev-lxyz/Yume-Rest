@@ -125,9 +125,9 @@ module.exports = function (app) {
   }
 
   // ============================
-  //  GET /download/cnvmp3
+  //  GET /dl/cnvmp3.php
   // ============================
-  app.get('/download/cnvmp3.php', async (req, res) => {
+  app.get('/dl/cnvmp3.php', async (req, res) => {
     try {
       const {
         url,

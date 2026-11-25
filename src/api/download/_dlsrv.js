@@ -513,7 +513,7 @@ const toData = (r) => ({
 
 module.exports = function (app) {
   /* ---- VIDEO (quality obligatorio) ---- */
-  app.get('/download/ytmp4-dlsrv', async (req, res) => {
+  app.get('/dl/ytmp4-dlsrv', async (req, res) => {
     const { url, quality } = req.query
 
     if (!url) {

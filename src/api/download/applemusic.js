@@ -147,7 +147,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/applemusic', async (req, res) => {
+  app.get('/dl/applemusic', async (req, res) => {
     try {
       const { url, quality = 'm4a' } = req.query
 

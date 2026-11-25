@@ -182,7 +182,7 @@ module.exports = function (app) {
 
   }
 
-  app.get("/download/snapsave", async(req,res)=>{
+  app.get("/dl/snapsave", async(req,res)=>{
     try{
       const {
         url,

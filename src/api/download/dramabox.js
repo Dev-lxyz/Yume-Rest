@@ -59,7 +59,7 @@ async function dramaboxEpisodes(url) {
 }
 
 module.exports = function (app) {
-  app.get('/download/dramabox', async (req, res) => {
+  app.get('/dl/dramabox', async (req, res) => {
     try {
       const { url } = req.query
 

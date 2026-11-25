@@ -1,11 +1,3 @@
-/**
- * applemusic.js — Endpoint Apple Music (aplmate.com) en CommonJS
- * Uso:  require('./applemusic')(app)
- * Ruta: GET /download/applemusic?url=...&resolve=1|all&turnstile=...&cookie=...
- *
- * Requiere Node >= 18 (fetch, FormData, AbortSignal.timeout nativos).
- */
-
 const { writeFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
 
@@ -353,7 +345,7 @@ async function aplmate(input, opts = {}) {
 /* ------------------------------ endpoint ------------------------------ */
 
 module.exports = function (app) {
-  app.get('/download/aplmate', async (req, res) => {
+  app.get('/dl/aplmate', async (req, res) => {
     try {
       const {
         url,

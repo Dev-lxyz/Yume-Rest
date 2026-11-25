@@ -94,7 +94,7 @@ module.exports = function (app) {
   // ============================
   //  GET /download/aio-v4
   // ============================
-  app.get('/download/aio', async (req, res) => {
+  app.get('/dl/aio', async (req, res) => {
     try {
       const { url } = req.query
 

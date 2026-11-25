@@ -72,7 +72,7 @@ function parseStoryData(rawJson) {
 }
 
 module.exports = function (app) {
-  app.get('/download/igstory', async (req, res) => {
+  app.get('/dl/igstory', async (req, res) => {
     try {
       const { user } = req.query
 

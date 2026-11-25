@@ -63,7 +63,7 @@ module.exports = function (app) {
     return result
   }
 
-  app.get('/download/spotify', async (req, res) => {
+  app.get('/dl/spotify', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) {

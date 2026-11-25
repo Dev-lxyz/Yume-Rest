@@ -2,7 +2,7 @@ module.exports = function (app) {
   const axios = require("axios")
   const cheerio = require("cheerio")
 
-  app.get("/download/fdroid", async (req, res) => {
+  app.get("/dl/fdroid", async (req, res) => {
     try {
       const { url } = req.query
 

@@ -3,7 +3,7 @@ const cheerio = require('cheerio')
 
 async function dramaboxSearch(query) {
   const { data: html } = await axios.get(
-    'https://www.dramaboxdb.com/in/search',
+    'https://www.dramaboxdb.com/es/search',
     {
       params: { searchValue: query },
       timeout: 20000

@@ -161,10 +161,7 @@ module.exports = function (app) {
     }
   }
 
-  // ============================
-  //  GET /download/tiktok
-  // ============================
-  app.get('/download/tiktok/v2', async (req, res) => {
+  app.get('/dl/tiktok/v2', async (req, res) => {
     try {
       const { url } = req.query
 

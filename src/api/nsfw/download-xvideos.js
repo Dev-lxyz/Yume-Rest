@@ -2,7 +2,7 @@ module.exports = function (app) {
   const fetch = require("node-fetch")
   const cheerio = require("cheerio")
 
-  app.get("/nsfw/download/xvideos", async (req, res) => {
+  app.get("/nsfw/dl/xvideos", async (req, res) => {
     const { url } = req.query
 
     if (!url || !url.includes("xvideos.com")) {

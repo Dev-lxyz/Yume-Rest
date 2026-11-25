@@ -102,7 +102,7 @@ async function buildM4a(streamUrl) {
 }
 
 module.exports = function (app) {
-  app.get('/download/soundcloud', async (req, res) => {
+  app.get('/dl/soundcloud', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.status(400).json({ status: false, message: 'Falta el parámetro url' })

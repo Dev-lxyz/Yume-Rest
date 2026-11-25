@@ -320,7 +320,7 @@ function detectType(target) {
 module.exports = function (app) {
 
   // ─── RÁPIDO: metadata + URL directa (sin descargar) ───
-  app.get('/download/facebook/v4', async (req, res) => {
+  app.get('/dl/facebook/v4', async (req, res) => {
     try {
       const { url } = req.query
 

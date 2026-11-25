@@ -128,7 +128,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/apkcombo', async (req, res) => {
+  app.get('/dl/apkcombo', async (req, res) => {
     try {
       const { url, slug, app } = req.query
       const input = url || slug || app

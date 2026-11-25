@@ -122,7 +122,7 @@ module.exports = function(app) {
     }
   }
 
-  app.get("/download/facebook", async (req, res) => {
+  app.get("/dl/facebook", async (req, res) => {
     try {
       const { url } = req.query
 

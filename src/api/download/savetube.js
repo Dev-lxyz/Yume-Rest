@@ -7,7 +7,7 @@ module.exports = function (app) {
   )
 
   const cache = new Map()
-  const CACHE_TTL = 1000 * 60 * 10
+  const CACHE_TTL = 1000 * 60 * 1
 
   function decrypt(enc) {
     const b = Buffer.from(
@@ -145,7 +145,7 @@ module.exports = function (app) {
     return result
   }
 
-  app.get('/download/savetube', async (req, res) => {
+  app.get('/dl/savetube', async (req, res) => {
     try {
       const {
         url,

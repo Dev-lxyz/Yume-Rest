@@ -81,8 +81,8 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /download/likee?url=...
-  app.get('/download/likee', async (req, res) => {
+  // GET /dl/likee?url=...
+  app.get('/dl/likee', async (req, res) => {
     try {
       const { url } = req.query
       if (!url) return res.json({ status: false, message: '🍡 Falta el parametro ?url=' })

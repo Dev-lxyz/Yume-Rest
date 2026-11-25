@@ -2,7 +2,7 @@ module.exports = function (app) {
 
   const cache = new Map()
 
-  app.get('/download/soundcloud/v2', async (req, res) => {
+  app.get('/dl/soundcloud/v2', async (req, res) => {
     try {
       const { url, quality } = req.query
 
