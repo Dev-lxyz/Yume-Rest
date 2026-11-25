@@ -1,147 +1,74 @@
-/*
- * Created by : febry.is-a.dev
- * GitHub     : vandebry10-star
- * Date       : 13-07-2026
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
-  const axios = require('axios')
-  const crypto = require('crypto')
+  const API_BASE = 'https://shinobu-uzuki.vercel.app/api/download/v3'
 
-  const seedHex = 'C5D58EF67A7584E4A29F6C35BBC4EB12'
-  const keyBytes = Buffer.from(seedHex, 'hex')
-
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-
-  async function getYt360p(youtubeUrl) {
-    const started = Date.now()
-
-    // 1. Obtener CDN
-    const cdnRes = await axios.get('https://media.savetube.vip/api/random-cdn', {
-      timeout: 15000,
-      headers: { 'User-Agent': UA }
-    })
-    const cdn = cdnRes.data?.cdn
-    if (!cdn) throw new Error('No se pudo obtener CDN')
-
-    // 2. Solicitar info del video
-    const infoRes = await axios.post(
-      `https://${cdn}/v2/info`,
-      { url: youtubeUrl },
-      {
-        timeout: 20000,
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': UA,
-          'Origin': 'https://yt-mp4.net',
-          'Referer': 'https://yt-mp4.net/'
-        }
-      }
+  // ─── Extraer ID de YouTube ───
+  function extractYouTubeId(input) {
+    if (!input) return null
+    const t = input.trim()
+    // Si ya es un ID de 11 caracteres
+    if (/^[a-zA-Z0-9_-]{11}$/.test(t)) return t
+    // Si es una URL de YouTube
+    const m = t.match(
+      /(?:youtu\.be\/|v\/|embed\/|shorts\/|watch\?(?:.*&)?v=)([a-zA-Z0-9_-]{11})/
     )
-
-    const infoJson = infoRes.data
-    if (!infoJson?.status || !infoJson?.data) {
-      throw new Error(infoJson?.message || 'Error al obtener información del video')
-    }
-
-    // 3. Desencriptar AES-128-CBC
-    const rawBuffer = Buffer.from(infoJson.data, 'base64')
-    const iv = rawBuffer.subarray(0, 16)
-    const cipherText = rawBuffer.subarray(16)
-
-    const decipher = crypto.createDecipheriv('aes-128-cbc', keyBytes, iv)
-    let decrypted = decipher.update(cipherText, null, 'utf8')
-    decrypted += decipher.final('utf8')
-
-    const videoData = JSON.parse(decrypted)
-
-    // 4. Buscar SOLO 360p
-    let download = null
-
-    for (const v of videoData.video_formats || []) {
-      const qKey = v.quality || v.height
-      if (qKey === '360' || qKey === 360 || qKey === '360p') {
-        let url = v.url
-        if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
-
-        download = {
-          quality: '360p',
-          resolution: `${v.width || 640}x${v.height || 360}`,
-          label: v.label || 'MP4 video',
-          url
-        }
-        break
-      }
-    }
-
-    // Fallback: la calidad más baja disponible
-    if (!download) {
-      const availableQualities = (videoData.video_formats || [])
-        .map(v => parseInt(v.quality || v.height || 0))
-        .filter(q => q > 0)
-        .sort((a, b) => a - b)
-
-      if (availableQualities.length > 0) {
-        const lowest = availableQualities[0]
-        for (const v of videoData.video_formats || []) {
-          if (parseInt(v.quality || v.height) === lowest) {
-            let url = v.url
-            if (url) url = url + `&title=${encodeURIComponent(videoData.titleSlug)}`
-
-            download = {
-              quality: `${lowest}p`,
-              resolution: `${v.width || 640}x${v.height || lowest}`,
-              label: v.label || `MP4 video ${lowest}p`,
-              url
-            }
-            break
-          }
-        }
-      }
-    }
-
-    return {
-      title: videoData.title,
-      duration: videoData.durationLabel,
-      thumbnail: videoData.thumbnail,
-      download,
-      time_ms: Date.now() - started
-    }
+    return m ? m[1] : null
   }
 
+  // ─── Endpoint principal ───
   app.get('/dl/ytmp4', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, id, quality, type = 'video' } = req.query
+      const input = url || id
 
-      if (!url) {
+      if (!input) {
+        return res.json({ status: false, message: 'Falta ?url= o ?id= (link o ID de YouTube)' })
+      }
+
+      const videoId = extractYouTubeId(input)
+      if (!videoId) {
+        return res.json({ status: false, message: 'No se pudo extraer el ID de YouTube del enlace' })
+      }
+
+      // Construir la URL de la API de Shinobu Uzuki
+      const ytUrl = `https://www.youtube.com/watch?v=${videoId}`
+      const apiUrl = new URL(API_BASE)
+      apiUrl.searchParams.set('url', ytUrl)
+      apiUrl.searchParams.set('type', type)
+      if (quality) apiUrl.searchParams.set('quality', quality)
+
+      // Llamar a la API
+      const response = await fetch(apiUrl.toString(), {
+        headers: {
+          accept: 'application/json',
+          'user-agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+        }
+      })
+
+      if (!response.ok) {
+        const errText = await response.text()
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?url='
+          message: `API error (${response.status}): ${errText.slice(0, 200)}`
         })
       }
 
-      const data = await getYt360p(url)
+      const data = await response.json()
 
-      if (!data.video360 || !data.video360.url) {
+      if (!data.success) {
         return res.json({
           status: false,
-          message: 'No se encontró enlace de descarga.',
-          data
+          message: data.message || 'La API no pudo procesar la descarga'
         })
       }
 
-      res.json({
+      // Devolvemos la respuesta completa de la API (incluye download.url, title, channel, availableFormats, etc.)
+      return res.json({
         status: true,
-        data
+        result: data
       })
-
-    } catch (err) {
-      res.json({
-        status: false,
-        message: err.message
-      })
+    } catch (e) {
+      return res.json({ status: false, message: e.message })
     }
   })
-
 }
