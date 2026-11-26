@@ -1,64 +1,122 @@
+const axios = require("axios")
+
 module.exports = function (app) {
-  const axios = require('axios')
+  async function xSearch(query, num = 10) {
+    const cx = "d2dc5310cabe549a8"
 
-  const CX = 'd2dc5310cabe549a8'
-  const KEY = process.env.GOOGLE_CSE_KEY
+    const ins = axios.create({
+      headers: {
+        "user-agent": "Mozilla/5.0 (Linux; Android 16; SM-F966B Build) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+        "x-client-data": "CJDjygE="
+      },
+      timeout: 30000
+    })
 
-  async function searchX(req, res) {
-    try {
-      if (!KEY) return res.status(500).json({
-        status: false,
-        error: 'Falta GOOGLE_CSE_KEY'
-      })
+    const { data: init } = await ins.get("https://cse.google.com/cse.js", {
+      params: { cx }
+    })
 
-      const q = req.query.q || req.query.query
-      if (!q) return res.status(400).json({
-        status: false,
-        error: 'Ingresa una consulta (?q=)'
-      })
+    const cfg_ = init.match(/}\)\(({[\s\S]*?})\);/)
 
-      const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 10)
-      const start = Math.max(parseInt(req.query.start) || 1, 1)
+    if (!cfg_?.[1]) throw new Error("No se pudo obtener la configuración")
 
-      const query = `site:x.com OR site:twitter.com ${q}`
+    const cfg = JSON.parse(cfg_[1])
 
-      const { data } = await axios.get('https://www.googleapis.com/customsearch/v1', {
-        params: {
-          key: KEY,
-          cx: CX,
-          q: query,
-          num: limit,
-          start
-        },
-        timeout: 15000
-      })
-
-      const results = (data.items || []).map(item => ({
-        title: item.title,
-        link: item.link,
-        snippet: item.snippet,
-        displayLink: item.displayLink,
-        image: item.pagemap?.cse_image?.[0]?.src || null,
-        thumbnail: item.pagemap?.cse_thumbnail?.[0]?.src || null,
-        date: item.pagemap?.metatags?.[0]?.['article:published_time'] ||
-          item.pagemap?.metatags?.[0]?.['og:updated_time'] || null
-      }))
-
-      res.json({
-        status: true,
-        query: q,
-        total: data.searchInformation?.totalResults || '0',
-        time: data.searchInformation?.searchTime || 0,
-        results
-      })
-    } catch (e) {
-      res.status(500).json({
-        status: false,
-        error: e.response?.data?.error?.message || e.message
-      })
+    const params = {
+      rsz: "filtered_cse",
+      num: Math.min(Math.max(Number(num) || 10, 1), 20),
+      hl: "es",
+      source: "gcsc",
+      cselibv: cfg.cselibVersion,
+      cx,
+      q: query,
+      safe: "off",
+      cse_tok: cfg.cse_token,
+      lr: "",
+      cr: "",
+      gl: "pe",
+      filter: 0,
+      sort: "",
+      as_oq: "",
+      as_sitesearch: "",
+      exp: "cc,apo",
+      oq: "",
+      callback: "google.search.cse.api11171",
+      rurl: "https://x.com/"
     }
+
+    const { data: raw } = await ins.get("https://cse.google.com/cse/element/v1", {
+      params
+    })
+
+    const jsonStartIndex = raw.indexOf("{")
+    const jsonEndIndex = raw.lastIndexOf("}")
+
+    if (jsonStartIndex === -1 || jsonEndIndex === -1)
+      throw new Error("Respuesta inválida de Google CSE")
+
+    const jsonData = JSON.parse(raw.slice(jsonStartIndex, jsonEndIndex + 1))
+
+    return (jsonData.results || [])
+      .filter(item => {
+        try {
+          const u = new URL(item.url)
+          const host = u.hostname.replace(/^www\./, "")
+          return (host === "x.com" || host === "twitter.com") &&
+            /\/[^/]+\/status\/\d+/i.test(u.pathname)
+        } catch {
+          return false
+        }
+      })
+      .map(item => {
+        const url = item.url || ""
+        const u = new URL(url)
+        const parts = u.pathname.split("/").filter(Boolean)
+        const username = parts[0] || null
+        const tweetId = parts[2] || null
+        const meta = item.richSnippet?.metatags || {}
+
+        return {
+          title: meta.ogTitle || item.title || "",
+          description: meta.ogDescription || item.richSnippet?.description || item.snippet || "",
+          author: meta.author || meta["twitter:creator"] || username || null,
+          username: username ? `@${username}` : null,
+          user_url: username ? `https://x.com/${username}` : null,
+          tweet_id: tweetId,
+          url,
+          image: meta.ogImage || meta["twitter:image"] || "",
+          date: meta["article:published_time"] || meta["og:updated_time"] || meta["twitter:data1"] || null,
+          site: u.hostname,
+          type: meta["og:type"] || null,
+          lang: meta["og:locale"] || null
+        }
+      })
   }
 
-  app.get('/search/x', searchX)
-  app.get('/x/search', searchX)
+  app.get("/search/x", async (req, res) => {
+    try {
+      const { q, num = 10 } = req.query
+
+      if (!q) {
+        return res.status(400).json({
+          status: false,
+          message: "Falta el parámetro ?q= (termino de búsqueda)"
+        })
+      }
+
+      const result = await xSearch(q, num)
+
+      return res.json({
+        status: true,
+        query: q,
+        total: result.length,
+        result
+      })
+    } catch (e) {
+      return res.status(500).json({
+        status: false,
+        message: e.message
+      })
+    }
+  })
 }
