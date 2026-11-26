@@ -82,7 +82,7 @@ module.exports = function (app) {
       if (!q) {
         return res.status(400).json({
           status: false,
-          message: "Falta el parámetro q"
+          message: "Falta el parámetro ?q= (termino de búsqueda)"
         })
       }
 
