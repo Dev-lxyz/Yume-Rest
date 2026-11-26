@@ -1,22 +1,19 @@
 module.exports = function (app) {
+  const axios = require('axios')
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
   async function buscarYouTube(query, limite = 5) {
     const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=es`
 
-    const res = await fetch(url, {
+    const { data: html } = await axios.get(url, {
       headers: {
         'User-Agent': UA,
         'Accept-Language': 'es-ES,es;q=0.9',
         'Cookie': 'CONSENT=YES+1; SOCS=CAI'
       },
-      signal: AbortSignal.timeout(15000)
+      timeout: 15000
     })
 
-    if (!res.ok)
-      throw new Error(`YouTube HTTP ${res.status}`)
-
-    const html = await res.text()
     const m = html.match(/ytInitialData\s*=\s*(\{.+?\});<\/script>/s)
 
     if (!m)
@@ -71,6 +68,8 @@ module.exports = function (app) {
         data: resultados
       })
     } catch (e) {
+      console.error('[YTSEARCH]', e.message)
+
       return res.status(500).json({
         status: false,
         message: e.message
