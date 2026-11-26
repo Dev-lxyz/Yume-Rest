@@ -1,435 +1,597 @@
 module.exports = function (app) {
-  const axios = require('axios')
   const crypto = require('crypto')
   const fs = require('fs')
   const path = require('path')
 
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
-    'Accept-Language': 'id-ID,id;q=0.9,en-AU;q=0.8,en;q=0.7,en-US;q=0.6'
-  }
+  const APP_ID = 489823
+  const APP_NAME = 'nova_ai'
+  const PACKAGE_NAME = 'com.larus.wolf'
+  const VERSION_NAME = '15.9.0'
+  const VERSION_CODE = 15090030
+  const USER_AGENT = 'com.larus.wolf/15090030 (Linux; U; Android 14; en_US; Pixel 7; Build/UQ1A.240205.004)'
+  const API_BASE = 'https://api-normal-i18n.dola.com'
+  const DEVICE_REGISTER_URL = 'https://ichannel-i18n.ciciai.com/service/2/device_register/'
+  const DEFAULT_BOT_ID = '7241547611541340167'
+  const SESSION_PATH = path.join(__dirname, 'dola_session.json')
+  const REQUEST_TIMEOUT = 180000
+  const LIMIT_CODES = new Set([710022021, 710022020, 710022013, 710012001])
 
-  const APP_ID = 'notegpt_8c92b6'
-  const WASM_URL = 'https://cdn.notegpt.io/notegpt/pages/public/_nuxt/crypto_util_bg.Bd4ztPln.wasm'
-  const BASE_URL = 'https://notegpt.io'
-  const PAGE_URL = `${BASE_URL}/text-to-image`
+  const randHex = len => crypto.randomBytes(len).toString('hex')
+  const makeId = tag => `${tag}-${Date.now()}-${randHex(4)}`
 
-  let wasmExports = null
-  let wasmMemory = null
-  let wasmReady = null
-  let wasmAllocLen = 0
-
-  const encoder = new TextEncoder()
-  const decoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true })
-
-  function mem() { return new Uint8Array(wasmMemory.buffer) }
-
-  function decodeStr(ptr, len) {
-    return decoder.decode(mem().subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0)))
-  }
-
-  function encodeStr(str) {
-    const data = encoder.encode(str)
-    const ptr = wasmExports.__wbindgen_malloc(data.length, 1) >>> 0
-    mem().subarray(ptr, ptr + data.length).set(data)
-    wasmAllocLen = data.length
-    return ptr
-  }
-
-  function handleException(fn, args) {
-    try {
-      return fn.apply(null, args)
-    } catch (err) {
-      const table = wasmExports.__wbindgen_externrefs
-      const alloc = wasmExports.__externref_table_alloc
-      const store = wasmExports.__wbindgen_exn_store
-      if (table && alloc && store) {
-        const ptr = alloc()
-        table.set(ptr, err)
-        store(ptr)
-      }
-      return undefined
-    }
-  }
-
-  function catchException(ptr) {
-    const table = wasmExports.__wbindgen_externrefs
-    const dealloc = wasmExports.__wbindgen_externref_table_dealloc || wasmExports.__externref_table_dealloc
-    const err = table.get(ptr)
-    if (dealloc) dealloc(ptr)
+  function makeErr(msg, code, data) {
+    const err = new Error(msg)
+    if (code !== undefined) err.code = code
+    if (data !== undefined) err.data = data
     return err
   }
 
-  function makeImports() {
-    const i = {}
-
-    i.__wbg___wbindgen_is_falsy_f8005c4864e74c90 = e => !e
-    i.__wbg___wbindgen_is_function_d4c2480b46f29e33 = e => typeof e === 'function'
-    i.__wbg___wbindgen_is_object_e04e3a51a90cde43 = e => typeof e === 'object' && e !== null
-    i.__wbg___wbindgen_is_string_3db04af369717583 = e => typeof e === 'string'
-    i.__wbg___wbindgen_is_undefined_5957b329897cc39c = e => e === undefined
-
-    i.__wbg___wbindgen_throw_bd5a70920abf0236 = (ptr, len) => decodeStr(ptr, len)
-
-    i.__wbg_crypto_38df2bab126b63dc = () => crypto.webcrypto
-    i.__wbg_getHours_defd69626029ce3f = () => new Date().getHours()
-
-    i.__wbg_getRandomValues_c44a50d8cfdaebeb = function () {
-      return handleException((e, t) => e.getRandomValues(t), arguments)
-    }
-    i.__wbg_randomFillSync_6c25eac9869eb53c = function () {
-      return handleException((e, t) => e.randomFillSync(t), arguments)
-    }
-
-    i.__wbg_random_d9645defc0204485 = () => Math.random()
-    i.__wbg_now_cd850b0a28a6e656 = () => Date.now()
-    i.__wbg_new_0_1211b165db93342c = () => new Date()
-    i.__wbg_new_ebde992a0bf6bdf6 = (e, t) => new Error(decodeStr(e, t))
-    i.__wbg_require_b4edbdcf3e2a1ef0 = () => require
-    i.__wbg_versions_276b2795b1c6a219 = () => process.versions
-    i.__wbg_node_84ea875411254db1 = () => process
-    i.__wbg_process_44c7a14e11e9f69e = () => process
-
-    i.__wbg_static_accessor_GLOBAL_44bef9fa6011e260 = () => global
-    i.__wbg_static_accessor_GLOBAL_THIS_13002645baf43d84 = () => globalThis
-    i.__wbg_static_accessor_SELF_91d0abd4d035416c = () => globalThis
-    i.__wbg_static_accessor_WINDOW_513f857c65724fc7 = () => globalThis
-
-    i.__wbg_new_with_length_a90559ebda3954f8 = e => new Uint8Array(e >>> 0)
-    i.__wbg_subarray_fb60755cb1b4a498 = (e, t, n) => e.subarray(t >>> 0, n >>> 0)
-    i.__wbg_length_090b6aa6235450ba = e => e.length
-    i.__wbg_prototypesetcall_7dca54d31cb9d2dc = (e, t, n) => {
-      Uint8Array.prototype.set.call(mem().subarray(e >>> 0, (e >>> 0) + (t >>> 0)), n)
-    }
-
-    i.__wbindgen_cast_0000000000000001 = (e, t) => mem().subarray(e >>> 0, (e >>> 0) + (t >>> 0))
-    i.__wbindgen_cast_0000000000000002 = (e, t) => decodeStr(e, t)
-
-    i.__wbindgen_init_externref_table = () => {
-      const table = wasmExports.__wbindgen_externrefs
-      if (!table) return
-      const base = table.grow(4)
-      table.set(0, undefined)
-      table.set(base, undefined)
-      table.set(base + 1, null)
-      table.set(base + 2, true)
-      table.set(base + 3, false)
-    }
-
-    i.__wbg_call_1aea13500fe8ff6c = function () {
-      return handleException((e, t, n) => e.call(t, n), arguments)
-    }
-    i.__wbg_call_2c4d4c5c3c2c1d6e = function () {
-      return handleException((e, t) => e.call(t), arguments)
-    }
-    i.__wbg_apply = function () {
-      return handleException((e, t, n) => e.apply(t, n), arguments)
-    }
-    i.__wbg_bind = function () {
-      return handleException((e, t, ...args) => e.bind(t, ...args), arguments)
-    }
-    i.__wbg_get = function () {
-      return handleException((e, t) => e[t], arguments)
-    }
-    i.__wbg_set = function (e, t, n) {
-      return handleException(() => { e[t] = n }, [])
-    }
-
-    i.__wbg_newnoargs = (ptr, len) => new Function(decodeStr(ptr, len))
-    i.__wbg_instanceof_Uint8Array = e => e instanceof Uint8Array
-    i.__wbg_buffer = e => e.buffer
-    i.__wbg_byteLength = e => e.byteLength
-    i.__wbg_byteOffset = e => e.byteOffset
-    i.__wbg_subarray = (e, t, n) => e.subarray(t >>> 0, n >>> 0)
-    i.__wbg_length = e => e.length
-    i.__wbg_now = () => Date.now()
-    i.__wbg_error = e => process.stderr.write(String(e) + '\n')
-    i.__wbg_log = e => process.stdout.write(String(e) + '\n')
-    i.__wbg_warn = e => process.stderr.write(String(e) + '\n')
-    i.__wbg_new = () => new Error()
-
+  function emptySession() {
     return {
-      './crypto_util_bg.js': new Proxy(i, {
-        get(target, prop) {
-          if (prop in target) return target[prop]
-          if (typeof prop === 'string' && (prop.startsWith('__wbg_') || prop.startsWith('__wbindgen_'))) {
-            return function () { return undefined }
-          }
-          return undefined
-        }
-      })
+      device: null,
+      bot_id: null,
+      sec_user_id: null,
+      tour_ab_param: null,
+      conversation: null,
+      history: [],
+      stats: { replies: 0 },
+      created_at: Date.now(),
+      updated_at: Date.now()
     }
   }
 
-  async function initWasm() {
-    if (wasmExports) return true
-    if (wasmReady) return wasmReady
-
-    wasmReady = (async () => {
-      const wasmPath = path.join(process.cwd(), 'System', 'crypto_util.wasm')
-      let wasmBuf
-
-      if (fs.existsSync(wasmPath)) {
-        wasmBuf = fs.readFileSync(wasmPath)
-      } else {
-        const res = await axios.get(WASM_URL, { responseType: 'arraybuffer', headers })
-        wasmBuf = Buffer.from(res.data)
-
-        const pat = Buffer.from([0x41, 0xda, 0xa0, 0xc0, 0x00])
-        const idx = wasmBuf.indexOf(pat)
-
-        if (idx !== -1 && idx >= 16) {
-          Buffer.from([0x1a, 0x41, 0x01, 0x01, 0x01, 0x01, 0x01]).copy(wasmBuf, idx - 16)
-        }
-
-        fs.mkdirSync(path.dirname(wasmPath), { recursive: true })
-        fs.writeFileSync(wasmPath, wasmBuf)
-      }
-
-      const module = await WebAssembly.compile(wasmBuf)
-      const instance = await WebAssembly.instantiate(module, makeImports())
-
-      wasmExports = instance.exports
-      wasmMemory = wasmExports.memory
-
-      if (wasmExports.__wbindgen_start) wasmExports.__wbindgen_start()
-
-      return true
-    })()
-
+  function loadSession() {
     try {
-      return await wasmReady
+      const raw = JSON.parse(fs.readFileSync(SESSION_PATH, 'utf8'))
+      if (!raw || typeof raw !== 'object') return emptySession()
+      return {
+        ...emptySession(),
+        ...raw,
+        device: raw.device && typeof raw.device === 'object' ? raw.device : null,
+        conversation: raw.conversation && typeof raw.conversation === 'object' ? raw.conversation : null,
+        history: Array.isArray(raw.history) ? raw.history : [],
+        stats: { replies: Number(raw.stats?.replies) || 0 }
+      }
     } catch {
-      wasmReady = null
-      wasmExports = null
-      wasmMemory = null
-      return false
+      return emptySession()
     }
   }
 
-  function signPayload(body, appId = APP_ID) {
-    function format(v) {
-      if (v === null) return String(v)
-      if (Array.isArray(v)) return JSON.stringify(v)
-      if (typeof v === 'object') {
-        const obj = {}
-        Object.keys(v).sort().forEach(k => { obj[k] = v[k] })
-        return JSON.stringify(obj)
-      }
-      return String(v)
-    }
+  let session = loadSession()
 
-    const query = Object.keys(body)
-      .filter(k => body[k] !== undefined)
-      .sort()
-      .map(k => `${k}=${format(body[k])}`)
-      .join('&')
-
-    let p = 0
-    let l = 0
-
-    try {
-      const appPtr = encodeStr(appId)
-      const appLen = wasmAllocLen
-      const queryPtr = encodeStr(query)
-      const queryLen = wasmAllocLen
-
-      const result = wasmExports.sign(appPtr, appLen, queryPtr, queryLen)
-      p = result[0]
-      l = result[1]
-
-      if (result[3]) {
-        catchException(result[2])
-        return null
-      }
-
-      return decodeStr(p, l)
-    } catch {
-      return null
-    } finally {
-      if (p && l && wasmExports?.__wbindgen_free) {
-        wasmExports.__wbindgen_free(p, l, 1)
-      }
-    }
+  function saveSession() {
+    session.updated_at = Date.now()
+    fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2), { mode: 0o600 })
+    try { fs.chmodSync(SESSION_PATH, 0o600) } catch {}
   }
 
-  function parseCookies(arr) {
-    return Object.fromEntries(
-      (arr || []).map(c => {
-        const pair = c.split(';')[0]
-        const i = pair.indexOf('=')
-        if (i < 0) return []
-        return [pair.slice(0, i).trim(), pair.slice(i + 1).trim()]
-      }).filter(e => e.length)
+  function isDeviceValid(dev) {
+    return Boolean(
+      dev &&
+      /^\d+$/.test(String(dev.device_id || '')) &&
+      /^\d+$/.test(String(dev.install_id || '')) &&
+      dev.ssid
     )
   }
 
-  async function getSession() {
-    const page = await axios.get(PAGE_URL, {
-      headers: { ...headers, Accept: 'text/html' }
-    }).catch(() => ({ headers: {} }))
+  function extractBigId(raw, data, key) {
+    const strVal = data?.[`${key}_str`]
+    if (strVal && /^\d+$/.test(String(strVal))) return String(strVal)
+    const m = raw.match(new RegExp(`"${key}"\\s*:\\s*(\\d+)`))
+    if (m) return m[1]
+    if (data?.[key] !== undefined && /^\d+$/.test(String(data[key]))) return String(data[key])
+    return null
+  }
 
-    const jar = parseCookies(page.headers?.['set-cookie'])
-    const anonId = jar.anonymous_user_id || crypto.randomUUID()
-    const gaRand = Math.floor(Math.random() * 1e9)
-    const nowSec = Math.floor(Date.now() / 1000)
-    const crispId = crypto.randomUUID()
-
-    jar.anonymous_user_id = anonId
-
-    if (!jar._ga) jar._ga = `GA1.2.${gaRand}.${nowSec}`
-    if (!jar._gid) jar._gid = `GA1.2.${gaRand}.${nowSec}`
-
-    jar[`crisp-client%2Fsession%2F${crispId}`] = `session_${crispId}`
-
-    return {
-      Cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ')
+  async function reqJson(url, opts = {}, timeout = REQUEST_TIMEOUT) {
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), timeout)
+    try {
+      const res = await fetch(url, { ...opts, signal: ac.signal })
+      const raw = await res.text()
+      let data = null
+      try { data = JSON.parse(raw) } catch {}
+      if (!res.ok) throw makeErr(`HTTP ${res.status}: ${raw.slice(0, 300)}`, res.status, data || raw)
+      if (!data) throw makeErr('Invalid JSON response', res.status, raw)
+      return { status: res.status, data, raw }
+    } catch (err) {
+      if (err.name === 'AbortError') throw makeErr(`Request timeout (${timeout}ms)`)
+      throw err
+    } finally {
+      clearTimeout(timer)
     }
   }
 
-  async function createJob(prompt) {
-    if (!await initWasm()) {
-      return { error: 'WASM initialization failed' }
-    }
-
-    const session = await getSession()
+  async function registerDevice() {
+    const openudid = randHex(16)
+    const clientudid = crypto.randomUUID()
+    const cdid = crypto.randomUUID()
 
     const payload = {
-      user_prompt: prompt,
-      type: 60,
-      aspect_ratio: '1:1',
-      num: 1,
-      model: '',
-      sub_type: 3,
-      upscale: 2,
-      resolution: '1k',
-      t: Math.floor(Date.now() / 1000),
-      app_id: APP_ID
-    }
-
-    payload.sign = signPayload(payload, APP_ID)
-
-    if (!payload.sign) {
-      return { error: 'Signing failed' }
-    }
-
-    const res = await axios.post(
-      `${BASE_URL}/api/v2/images/start`,
-      payload,
-      {
-        headers: {
-          ...headers,
-          ...session,
-          'Content-Type': 'application/json; charset=UTF-8',
-          Origin: BASE_URL,
-          Referer: PAGE_URL
-        },
-        validateStatus: () => true
-      }
-    ).catch(e => ({ error: e.response?.data || e.message }))
-
-    if (res.error) return { error: res.error }
-
-    const jobId = res.data?.data?.session_id
-    if (!jobId) return { error: res.data }
-
-    return { session, jobId }
-  }
-
-  async function checkJob(jobId, session) {
-    const res = await axios.get(`${BASE_URL}/api/v2/images/status`, {
-      params: { session_id: jobId },
-      headers: {
-        ...headers,
-        ...session,
-        Origin: BASE_URL,
-        Referer: PAGE_URL
+      header: {
+        aid: APP_ID,
+        app_name: APP_NAME,
+        package: PACKAGE_NAME,
+        app_version: VERSION_NAME,
+        app_version_minor: '',
+        version_code: VERSION_CODE,
+        update_version_code: VERSION_CODE,
+        manifest_version_code: VERSION_CODE,
+        device_platform: 'android',
+        os: 'android',
+        os_version: '14',
+        os_api: '34',
+        device_type: 'Pixel 7',
+        device_brand: 'google',
+        device_model: 'Pixel 7',
+        device_manufacturer: 'Google',
+        channel: 'googleplay',
+        tweaked_channel: '',
+        resolution: '1080x2400',
+        dpi: 420,
+        language: 'id',
+        region: 'ID',
+        app_language: 'id',
+        app_region: 'ID',
+        timezone: 7,
+        access: 'wifi',
+        carrier: '',
+        sim_region: '',
+        device_category: 'phone',
+        openudid,
+        clientudid,
+        cdid,
+        sig_hash: '',
+        sdk_version: '4.1.0',
+        sdk_target_version: 29,
+        guest_mode: 1,
+        is_guest: 1,
+        not_request_sender: 1,
+        release_build: '',
+        user_agent: USER_AGENT,
+        google_aid: '',
+        gaid_limited: 0,
+        custom: { real_package_name: PACKAGE_NAME }
       },
-      validateStatus: () => true
-    }).catch(e => ({ error: e.response?.data || e.message }))
-
-    if (res.error) return { error: res.error }
-    return res.data?.data || { error: res.data }
-  }
-
-  async function textToImage(prompt) {
-    const job = await createJob(prompt)
-
-    if (job.error) {
-      return { success: false, error: job.error }
+      magic_tag: 'ss_app_log',
+      _gen_time: Date.now()
     }
 
-    for (let attempt = 0; attempt < 120; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 2500))
+    const { data, raw } = await reqJson(DEVICE_REGISTER_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+        'x-tt-request-tag': 't=0;n=0'
+      },
+      body: JSON.stringify(payload)
+    })
 
-      const result = await checkJob(job.jobId, job.session)
+    const deviceId = extractBigId(raw, data, 'device_id')
+    const installId = extractBigId(raw, data, 'install_id')
 
-      if (result.error) {
-        return { success: false, error: result.error }
-      }
-
-      if (result.status === 'failed') {
-        return { success: false, error: result.message || 'Generation failed' }
-      }
-
-      if (result.status === 'succeeded') {
-        const imageUrl = Array.isArray(result.results?.[0]?.url)
-          ? result.results[0].url[0]
-          : result.results?.[0]?.url
-
-        if (!imageUrl) {
-          return { success: false, error: 'Image URL not found' }
-        }
-
-        return { success: true, job_id: job.jobId, image: imageUrl }
-      }
+    if (!deviceId || !installId || !data?.ssid) {
+      throw makeErr('Failed to register device', data?.code, data)
     }
 
-    return { success: false, error: 'Generation timeout' }
+    return {
+      device_id: deviceId,
+      install_id: installId,
+      ssid: String(data.ssid),
+      openudid,
+      clientudid,
+      cdid,
+      created_at: Date.now()
+    }
   }
 
-  // ============================
-  //  GET /ai/text2image
-  // ============================
-  app.get('/ai/text2image', async (req, res) => {
+  function buildQuery(dev) {
+    return new URLSearchParams({
+      aid: String(APP_ID),
+      app_name: APP_NAME,
+      version_code: String(VERSION_CODE),
+      version_name: VERSION_NAME,
+      manifest_version_code: String(VERSION_CODE),
+      update_version_code: String(VERSION_CODE),
+      device_platform: 'android',
+      os: 'android',
+      os_version: '14',
+      os_api: '34',
+      device_type: 'Pixel 7',
+      device_brand: 'google',
+      channel: 'googleplay',
+      region: 'ID',
+      language: 'id',
+      device_id: String(dev.device_id),
+      install_id: String(dev.install_id),
+      iid: String(dev.install_id),
+      ssid: String(dev.ssid)
+    }).toString().replace(/\+/g, '%20')
+  }
+
+  function buildHeaders(isStream) {
+    const h = {
+      'Content-Type': isStream ? 'application/json; encoding=utf-8' : 'application/json',
+      'User-Agent': USER_AGENT,
+      'x-tt-appid': String(APP_ID),
+      'x-tt-app-name': APP_NAME
+    }
+    if (isStream) h.Accept = 'text/event-stream'
+    return h
+  }
+
+  async function fetchCore(dev) {
+    const url = `${API_BASE}/alice/user/launch/core?${buildQuery(dev)}&source=local_main&has_cache=0`
+    const { data } = await reqJson(url, {
+      method: 'POST',
+      headers: buildHeaders(false),
+      body: JSON.stringify({
+        is_first_cold_start: true,
+        is_first_install_cold_start: true,
+        cold_start_timestamp_ms: Date.now()
+      })
+    })
+
+    if (!data || Number(data.code) !== 0 || !data.data) {
+      throw makeErr(data?.msg || 'Core launch failed', data?.code, data)
+    }
+
+    return data.data
+  }
+
+  async function ensureDevice(opts = {}) {
+    const force = Boolean(opts.force)
+
+    if (!force && isDeviceValid(session.device)) {
+      if (!session.bot_id) session.bot_id = DEFAULT_BOT_ID
+      return session.device
+    }
+
+    session.device = await registerDevice()
+    session.bot_id = null
+    session.sec_user_id = null
+    session.tour_ab_param = null
+    session.conversation = null
+    session.stats = { replies: 0 }
+    saveSession()
+
     try {
-      const { prompt } = req.query
-      const input = prompt
+      const core = await fetchCore(session.device)
+      session.bot_id = core.assistant_bot_id || null
+      session.sec_user_id = core.sec_user_id || null
+      session.tour_ab_param = core.tour_ab_param || null
+    } catch {}
 
-      if (!input) {
-        return res.json({
+    if (!session.bot_id) session.bot_id = DEFAULT_BOT_ID
+    saveSession()
+    return session.device
+  }
+
+  function unwrapText(raw) {
+    if (typeof raw !== 'string') return ''
+    try {
+      const parsed = JSON.parse(raw)
+      if (typeof parsed.text === 'string') return parsed.text
+      if (typeof parsed.content === 'string') return parsed.content
+    } catch {}
+    return raw
+  }
+
+  function createSseReader(onEvent) {
+    let buf = ''
+    const state = { done: false }
+
+    function handleBlock(block) {
+      let ev = 'message'
+      const lines = []
+
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith('event:')) ev = line.slice(6).trim()
+        else if (line.startsWith('data:')) lines.push(line.slice(5).trim())
+      }
+
+      if (ev === 'done') {
+        state.done = true
+        return
+      }
+
+      if (lines.length) onEvent(ev, lines.join('\n'))
+    }
+
+    return {
+      state,
+      push(chunk) {
+        buf += chunk
+        while (!state.done) {
+          const m = buf.match(/\r?\n\r?\n/)
+          if (!m || m.index === undefined) break
+          const block = buf.slice(0, m.index)
+          buf = buf.slice(m.index + m[0].length)
+          handleBlock(block)
+        }
+      },
+      end() {
+        if (buf.trim()) handleBlock(buf)
+        buf = ''
+      }
+    }
+  }
+
+  async function sendOnce(prompt, opts = {}) {
+    const dev = session.device
+    if (!isDeviceValid(dev)) throw makeErr('Device not ready')
+
+    const locMsgId = makeId('loc')
+    const locConvId = session.conversation?.local_id || makeId('lcid')
+
+    const payload = {
+      cmd: 100,
+      sequence_id: locMsgId,
+      uplink_body: {
+        send_message_body: {
+          conversation_id: session.conversation?.id ? String(session.conversation.id) : '',
+          conversation_type: 3,
+          sender_id: '0',
+          content_type: 1,
+          content: prompt,
+          local_message_id: locMsgId,
+          local_conversation_id: locConvId,
+          bot_id: String(session.bot_id || DEFAULT_BOT_ID),
+          bot_type: 0,
+          status: 0,
+          create_time: Math.floor(Date.now() / 1000)
+        }
+      },
+      channel: 3,
+      version: '1'
+    }
+
+    const timeout = Number(opts.timeout) || REQUEST_TIMEOUT
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), timeout)
+    const url = `${API_BASE}/im/sse/send/message?flow_im_arch=v2&${buildQuery(dev)}`
+
+    let res
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: buildHeaders(true),
+        body: JSON.stringify(payload),
+        signal: ac.signal
+      })
+    } catch (err) {
+      clearTimeout(timer)
+      if (err.name === 'AbortError') throw makeErr(`Request timeout (${timeout}ms)`)
+      throw err
+    }
+
+    if (!res.ok) {
+      const raw = await res.text()
+      clearTimeout(timer)
+      throw makeErr(`HTTP ${res.status}: ${raw.slice(0, 300)}`, res.status, raw)
+    }
+
+    let text = ''
+    let replyMsgId = null
+    let ack = null
+    let streamErr = null
+    let nextSeq = null
+    const pending = new Map()
+
+    const writeOut = val => {
+      if (val) text += val
+    }
+
+    const flush = all => {
+      if (nextSeq === null && pending.size) nextSeq = Math.min(...pending.keys())
+      while (nextSeq !== null && pending.has(nextSeq)) {
+        writeOut(pending.get(nextSeq))
+        pending.delete(nextSeq)
+        nextSeq++
+      }
+      if (all && pending.size) {
+        for (const k of [...pending.keys()].sort((a, b) => a - b)) writeOut(pending.get(k))
+        pending.clear()
+      }
+    }
+
+    const sse = createSseReader((ev, raw) => {
+      if (ev !== 'json' || streamErr) return
+      let msg
+      try { msg = JSON.parse(raw) } catch { return }
+
+      const cmd = Number(msg.cmd)
+
+      if (cmd === 100) {
+        const a = msg.downlink_body?.send_message_ack_downlink_body
+        if (a) {
+          ack = {
+            conversation_id: a.conversation_id || null,
+            message_id: a.message_id || null,
+            last_section_id: a.last_section_id || null,
+            message_index: a.message_index ?? null,
+            local_message_id: a.local_message_id || null
+          }
+        }
+        if (msg.status_code && Number(msg.status_code) !== 0) {
+          streamErr = makeErr(msg.status_desc || `Dola error ${msg.status_code}`, msg.status_code, msg)
+        }
+      } else if (cmd === 200) {
+        const item = msg.downlink_body?.new_message_notify?.message
+        if (item && Number(item.user_type) === 2 && Number(item.content_type) === 1) {
+          replyMsgId = item.message_id || replyMsgId
+          writeOut(unwrapText(item.content))
+        }
+      } else if (cmd === 300) {
+        const chunk = msg.downlink_body?.fetch_chunk_message_downlink_body
+        if (chunk) {
+          replyMsgId = chunk.message_id || replyMsgId
+          const val = unwrapText(chunk.content)
+          const seq = Number(chunk.seq_no)
+          if (Number.isFinite(seq)) {
+            if (nextSeq !== null && seq < nextSeq) return
+            pending.set(seq, val)
+            flush(false)
+          } else {
+            writeOut(val)
+          }
+        }
+      } else if (cmd === 50400) {
+        const end = msg.downlink_body?.reply_end_downlink_body
+        if (end?.message_id) replyMsgId = end.message_id
+      }
+    })
+
+    try {
+      if (!res.body) throw makeErr('Empty response body')
+      const reader = res.body.getReader()
+      const dec = new TextDecoder()
+
+      while (!sse.state.done && !streamErr) {
+        const { done, value } = await reader.read()
+        if (done) break
+        sse.push(dec.decode(value, { stream: true }))
+      }
+
+      if (!streamErr) {
+        sse.push(dec.decode())
+        sse.end()
+        flush(true)
+      }
+
+      try { await reader.cancel() } catch {}
+    } catch (err) {
+      if (err.name === 'AbortError') throw makeErr(`Request timeout (${timeout}ms)`)
+      throw err
+    } finally {
+      clearTimeout(timer)
+    }
+
+    if (streamErr) {
+      streamErr.partial = Boolean(text)
+      throw streamErr
+    }
+
+    if (!text.trim()) throw makeErr('Empty reply from Dola')
+
+    const convId = ack?.conversation_id || session.conversation?.id || null
+
+    if (convId) {
+      session.conversation = {
+        id: String(convId),
+        local_id: locConvId,
+        last_section_id: ack?.last_section_id
+          ? String(ack.last_section_id)
+          : session.conversation?.last_section_id || null,
+        message_index: ack?.message_index ?? session.conversation?.message_index ?? null,
+        updated_at: Date.now()
+      }
+    }
+
+    session.stats.replies = (Number(session.stats.replies) || 0) + 1
+
+    session.history.push(
+      { role: 'user', text: prompt, at: Date.now() },
+      { role: 'assistant', text, message_id: replyMsgId, at: Date.now() }
+    )
+
+    if (session.history.length > 200) session.history = session.history.slice(-200)
+    saveSession()
+
+    return {
+      text,
+      conversation_id: convId ? String(convId) : null,
+      message_id: replyMsgId,
+      bot_id: String(session.bot_id || DEFAULT_BOT_ID),
+      device_id: String(dev.device_id),
+      replies: session.stats.replies
+    }
+  }
+
+  async function sendPrompt(prompt, opts = {}) {
+    await ensureDevice()
+    let retried = false
+
+    while (true) {
+      try {
+        return await sendOnce(prompt, opts)
+      } catch (err) {
+        if (!retried && opts.autoReset !== false && !err.partial && LIMIT_CODES.has(Number(err.code))) {
+          await ensureDevice({ force: true })
+          retried = true
+          continue
+        }
+        throw err
+      }
+    }
+  }
+
+  app.get('/ai/dola', async (req, res) => {
+    try {
+      const prompt = String(req.query.text || req.query.prompt || '').trim()
+      if (!prompt) {
+        return res.status(400).json({
           status: false,
-          message: '❀ Falta parametro ?prompt='
+          error: 'Text parameter is required'
         })
       }
 
-      const started = Date.now()
-      const result = await textToImage(input.trim())
-
-      if (!result.success) {
-        return res.json({
-          status: false,
-          message: result.error,
-          time_ms: Date.now() - started
-        })
-      }
-
-      res.json({
-        status: true,
-        data: {
-          prompt: input.trim(),
-          job_id: result.job_id,
-          image: result.image
-        },
-        time_ms: Date.now() - started
+      const result = await sendPrompt(prompt, {
+        stream: false,
+        autoReset: true,
+        timeout: Number(req.query.timeout) || REQUEST_TIMEOUT
       })
 
+      return res.json({
+        status: true,
+        data: result
+      })
     } catch (err) {
-      res.json({
+      return res.status(500).json({
         status: false,
-        message: err.message
+        error: err.message,
+        code: err.code || null
       })
     }
   })
 
+  app.get('/ai/dola/new', (req, res) => {
+    session.conversation = null
+    saveSession()
+    res.json({
+      status: true,
+      message: 'New conversation started'
+    })
+  })
+
+  app.get('/ai/dola/device', async (req, res) => {
+    try {
+      await ensureDevice()
+      res.json({
+        status: true,
+        data: {
+          device_id: session.device?.device_id || null,
+          install_id: session.device?.install_id || null,
+          ssid: session.device?.ssid || null,
+          bot_id: session.bot_id,
+          sec_user_id: session.sec_user_id,
+          conversation: session.conversation,
+          replies: session.stats.replies,
+          tour_ab_param: session.tour_ab_param
+        }
+      })
+    } catch (err) {
+      res.status(500).json({
+        status: false,
+        error: err.message
+      })
+    }
+  })
+
+  app.get('/ai/dola/history', (req, res) => {
+    res.json({
+      status: true,
+      data: session.history
+    })
+  })
 }

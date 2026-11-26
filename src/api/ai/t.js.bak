@@ -1,15 +1,3 @@
-/*
- * Text to Image (NoteGPT)
- * Base  : https://notegpt.io
- * Route : GET /ai/text2image
- *
- * Source : https://whatsapp.com/channel/0029VbDWBmtA89MamPba8q3f
- *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const crypto = require('crypto')
@@ -405,8 +393,8 @@ module.exports = function (app) {
   // ============================
   app.get('/ai/text2image', async (req, res) => {
     try {
-      const { prompt, q } = req.query
-      const input = prompt || q
+      const { prompt } = req.query
+      const input = prompt
 
       if (!input) {
         return res.json({
