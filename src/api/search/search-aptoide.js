@@ -1,130 +1,89 @@
 module.exports = function (app) {
-  const BASE_API = 'https://ws75.aptoide.com/api/7'
-  const CACHE_API = 'https://ws75-cache.aptoide.com/api/7'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+  const ENDPOINTS = [
+    'https://ws75.aptoide.com/api/7/apps/search',
+    'https://ws75.aptoide.com/api/7/listSearch',
+    'https://webservices.aptoide.com/webservices/3/listSearch'
+  ]
 
-  // ─── Normalizar un item de app de Aptoide ───
-  function normalizeApp(item) {
-    const file = item.file || {}
-    const store = item.store || {}
+  const UA_APTOIDE = 'Aptoide/9.20.0 (Android)'
+
+  // ─── Normalizar cada app ───
+  function normalizeApp(a) {
+    const file = a.file || {}
+    const sizeMb = file.filesize
+      ? (file.filesize / 1024 / 1024).toFixed(1) + ' MB'
+      : null
+
     return {
-      id: item.id || item.app_id || null,
-      name: item.name || null,
-      package: item.package || null,
-      version: file.vername || file.version || null,
-      versionCode: file.vercode || null,
-      size: file.filesize || null,
-      md5: file.md5sum || null,
-      icon: item.icon || null,
-      graphic: item.graphic || null,
-      developer: item.developer?.name || item.store?.name || null,
-      store: store.name || null,
-      storeId: store.id || null,
-      downloads: item.stats?.pdownloads || item.stats?.downloads || null,
-      rating: item.stats?.rating?.avg || null,
-      added: item.added || null,
-      modified: item.modified || null,
-      url: item.package ? `https://aptoide.com/app/${item.package}` : null
+      nombre: a.name || 'Sin nombre',
+      package: a.package || null,
+      version: file.vername || null,
+      size: sizeMb,
+      sizeBytes: file.filesize || null,
+      downloads: a.stats?.downloads || 0,
+      rating: a.stats?.rating?.avg || 0,
+      icon: a.icon || null,
+      url_aptoide: a.package ? `https://es.aptoide.com/app/${a.package}` : null,
+      download_url: file.path || file.path_alt || null
     }
   }
 
-  // ─── Normalizar un item de store ───
-  function normalizeStore(item) {
-    return {
-      id: item.id || null,
-      name: item.name || null,
-      username: item.username || null,
-      avatar: item.avatar || null,
-      appsCount: item.apps_count ?? null,
-      downloads: item.downloads ?? null,
-      url: item.username ? `https://${item.username}.aptoide.com` : null
-    }
-  }
-
-  // ─── Endpoint unificado ───
+  // ─── Endpoint ───
   app.get('/search/aptoide', async (req, res) => {
     try {
-      const { q, limit = 20, offset = 0, type = 'apps' } = req.query
+      const { q, limit = 10 } = req.query
 
-      // Validaciones
       if (!q || typeof q !== 'string' || q.trim() === '') {
-        return res.json({ status: false, message: 'Falta el parámetro ?q= (término de búsqueda)' })
+        return res.json({ status: false, message: 'Falta el parámetro ?q= (búsqueda)' })
       }
 
-      const limitNum = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100)
-      const offsetNum = Math.max(parseInt(offset, 10) || 0, 0)
+      const limitNum = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100)
+      const query = q.trim()
 
-      const allowedTypes = ['apps', 'stores']
-      const searchType = allowedTypes.includes(type.toLowerCase()) ? type.toLowerCase() : 'apps'
+      const t0 = Date.now()
+      let json = null
+      let endpointUsado = null
+      let lastRaw = ''
 
-      // Endpoint según tipo
-      const endpoint = searchType === 'stores' ? 'stores/search' : 'apps/search'
-      const params = new URLSearchParams({
-        query: q.trim(),
-        limit: String(limitNum),
-        offset: String(offsetNum)
-      })
-
-      // Intentar primero con el endpoint con caché, luego el directo
-      const urls = [
-        `${CACHE_API}/${endpoint}?${params}`,
-        `${BASE_API}/${endpoint}?${params}`
-      ]
-
-      let data = null
-      let lastError = null
-
-      for (const url of urls) {
+      // Probar endpoints en orden
+      for (const base of ENDPOINTS) {
+        const url = `${base}?query=${encodeURIComponent(query)}&limit=${limitNum}`
         try {
-          const response = await fetch(url, {
+          const r = await fetch(url, {
             headers: {
-              'User-Agent': UA,
+              'User-Agent': UA_APTOIDE,
               Accept: 'application/json'
             }
           })
 
-          if (!response.ok) {
-            lastError = new Error(`HTTP ${response.status}`)
-            continue
-          }
+          const txt = await r.text()
+          lastRaw = txt.slice(0, 200)
 
-          const json = await response.json()
-          if (json && (json.list || json.data)) {
-            data = json
+          if (txt.trim().startsWith('{')) {
+            json = JSON.parse(txt)
+            endpointUsado = url
             break
           }
-        } catch (e) {
-          lastError = e
-        }
+        } catch (_) {}
       }
 
-      if (!data) {
+      if (!json) {
         return res.json({
           status: false,
-          message: lastError?.message || 'No se pudo obtener respuesta de Aptoide'
+          message: 'Ningún endpoint de Aptoide respondió JSON',
+          raw: lastRaw
         })
       }
 
-      // La respuesta de Aptoide suele ser { data: { list: [...] } } o { list: [...] }
-      const list = data.data?.list || data.list || []
-      const total = data.data?.total || data.total || list.length
-      const nextOffset = data.data?.next_offset ?? data.next_offset ?? null
-
-      // Normalizar resultados
-      const results = searchType === 'stores'
-        ? list.map(normalizeStore)
-        : list.map(normalizeApp)
+      const list = json?.datalist?.list || json?.data?.list || json?.list || []
+      const resultados = list.map(normalizeApp)
 
       return res.json({
         status: true,
-        query: q.trim(),
-        type: searchType,
-        limit: limitNum,
-        offset: offsetNum,
-        total,
-        nextOffset,
-        count: results.length,
-        results
+        query,
+        total: resultados.length,
+        speed_ms: Date.now() - t0,
+        resultados
       })
     } catch (e) {
       return res.json({ status: false, message: e.message })
