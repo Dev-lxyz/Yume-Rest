@@ -132,10 +132,10 @@ module.exports = function (app) {
           .trim()
           .replace(/[^a-z0-9_-]/g, '')
 
-        if (id.length < 3 || id.length > 2000) {
+        if (id.length < 3 || id.length > 5000) {
           return res.status(400).json({
             status: false,
-            error: 'ID debe tener entre 3 y 20 caracteres'
+            error: 'ID debe tener entre 3 y 5000 caracteres'
           })
         }
 
@@ -186,7 +186,7 @@ module.exports = function (app) {
     try {
       const { id } = req.params
 
-      if (!/^[a-z0-9_-]{3,2000}$/i.test(id)) {
+      if (!/^[a-z0-9_-]{3,5000}$/i.test(id)) {
         return res.status(404).json({
           status: false,
           error: 'ID inválido'
