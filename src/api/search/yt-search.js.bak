@@ -4,7 +4,7 @@ module.exports = function (app) {
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
-  async function buscarYouTube(query, limite = 30) {
+  async function buscarYouTube(query, limite = 5) {
     const inicio = performance.now()
     const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=es`
 
@@ -37,7 +37,7 @@ module.exports = function (app) {
         const v = item.videoRenderer
         if (!v?.videoId || !v.lengthText) continue
 
-        let fecha = v.publishedTimeText?.runs?.map(r => r.text).join('') || v.publishedTimeText?.simpleText || ''
+        const fecha = v.publishedTimeText?.runs?.map(r => r.text).join('') || v.publishedTimeText?.simpleText || ''
 
         resultados.push({
           id: v.videoId,
