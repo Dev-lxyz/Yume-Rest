@@ -37,7 +37,7 @@ module.exports = function (app) {
         const v = item.videoRenderer
         if (!v?.videoId || !v.lengthText) continue
 
-        let fecha = v.publishedTimeText?.runs?.map(r => r.text).join('') || v.publishedTimeText?.simpleText || ''
+        const fecha = v.publishedTimeText?.runs?.map(r => r.text).join('') || v.publishedTimeText?.simpleText || ''
 
         resultados.push({
           id: v.videoId,
