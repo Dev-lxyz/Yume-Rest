@@ -1,103 +1,162 @@
-module.exports = function (app) {
-  const axios = require('axios')
-
-  const instance = axios.create({
-    timeout: 6000,
-    headers: {
-      'User-Agent': 'Mozilla/5.0',
-      'Accept-Language': 'es-PE,es;q=0.9'
-    }
-  })
-
-  function formatUploaded(t = '') {
-    if (!t) return ''
-    let txt = t.toLowerCase().trim()
-
-    // normaliza cortes tipo "hace 1 a" -> detecta si viene cortado
-    const map = {
-      'a': (n) => n == 1 ? 'año' : 'años',
-      'm': (n) => n == 1 ? 'mes' : 'meses',
-      's': (n) => n == 1 ? 'semana' : 'semanas',
-      'd': (n) => n == 1 ? 'día' : 'días',
-      'h': (n) => n == 1 ? 'hora' : 'horas',
-      'min': (n) => n == 1 ? 'minuto' : 'minutos'
-    }
-
-    // si es "hace X + letra sola"
-    let m = txt.match(/hace\s+(\d+)\s+([a-z]+)$/)
-    if (m) {
-      let num = parseInt(m[1])
-      let key = m[2]
-      if (map[key]) return `hace ${num} ${map[key](num)}`
-      // por si viene "a" cortado de años
-      if (key === 'a' || key === 'an' || key.startsWith('a')) return `hace ${num} ${num == 1 ? 'año' : 'años'}`
-    }
-
-    // reemplazos generales por si youtube manda "1 a", "12 a", etc
-    txt = txt.replace(/(\d+)\s*año/, (_, n) => `${n} ${n == 1 ? 'año' : 'años'}`)
-             .replace(/\b(\d+)\s*a\b/g, (_, n) => `${n} ${n == 1 ? 'año' : 'años'}`)
-             .replace(/\b(\d+)\s*mes\b/g, (_, n) => `${n} ${n == 1 ? 'mes' : 'meses'}`)
-
-    return txt
-  }
-
-  app.get('/search/yt-search', async (req, res) => {
-    try {
-      const { q } = req.query
-
-      if (!q) {
-        return res.status(400).json({
-          status: false,
-          message: "Falta el parámetro 'q'"
-        })
-      }
-
-      const { data } = await instance.get(
-        'https://www.youtube.com/results',
-        { params: { search_query: q } }
-      )
-
-      const match = data.match(/var ytInitialData = (.*?);<\/script>/)
-      if (!match) throw new Error('No se pudo obtener data')
-
-      const json = JSON.parse(match[1])
-
-      const contents =
-        json.contents
-          ?.twoColumnSearchResultsRenderer
-          ?.primaryContents
-          ?.sectionListRenderer
-          ?.contents?.[0]
-          ?.itemSectionRenderer
-          ?.contents || []
-
-      const first = contents.find(v => v.videoRenderer)
-      if (!first) throw new Error('No se encontraron resultados')
-
-      const r = first.videoRenderer
-
-      let views = r.viewCountText?.simpleText || ''
-      views = views.replace(/ vistas?/i, '').trim()
-
-      return res.json({
-        status: true,
-        result: {
-          title: r.title?.runs?.[0]?.text || '',
-          videoId: r.videoId,
-          author: r.ownerText?.runs?.[0]?.text || '',
-          url: 'https://youtu.be/' + r.videoId,
-          duration: r.lengthText?.simpleText || '0:00',
-          views,
-          uploaded: formatUploaded(r.publishedTimeText?.simpleText || ''),
-          thumbnail: r.thumbnail?.thumbnails?.slice(-1)[0]?.url || ''
-        }
-      })
-
-    } catch (e) {
-      return res.status(500).json({
-        status: false,
-        message: e.message
-      })
-    }
-  })
+// ============================================================
+// 🔎 Buscar en YouTube (InnerTube, sin API key)
+//    GET /download/ytsearch?q=resumen+anime&limit=20&hl=es&gl=US&type=all
+//    type: all | video | short
+// ============================================================
+function ytParseDuration(text) {
+  if (!text) return null
+  const parts = String(text).split(':').map(Number)
+  if (parts.some(isNaN)) return null
+  return parts.reduce((acc, p) => acc * 60 + p, 0)
 }
+
+function ytParseViews(text) {
+  if (!text) return null
+  const clean = String(text).replace(/\./g, '')
+  const m = clean.match(/([\d,]+)/)
+  return m ? Number(m[1].replace(/,/g, '')) : null
+}
+
+function ytParseVideo(v) {
+  const thumbs = v.thumbnail?.thumbnails || []
+  const thumb = thumbs[thumbs.length - 1]?.url || null
+  const channel = v.longBylineText?.runs?.[0]?.text
+    || v.shortBylineText?.runs?.[0]?.text
+    || null
+  const channelId = v.longBylineText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId
+    || v.shortBylineText?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId
+    || null
+  const durationText = v.lengthText?.simpleText || null
+  const isLive = !!v.badges?.some(
+    b => b.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_LIVE_NOW'
+  )
+
+  return {
+    type: 'video',
+    video_id: v.videoId,
+    title: v.title?.runs?.[0]?.text || v.title?.simpleText || null,
+    url: `https://www.youtube.com/watch?v=${v.videoId}`,
+    thumbnail: thumb,
+    duration: durationText,
+    duration_seconds: ytParseDuration(durationText),
+    channel,
+    channel_id: channelId,
+    channel_url: channelId ? `https://www.youtube.com/channel/${channelId}` : null,
+    views: ytParseViews(v.viewCountText?.simpleText),
+    views_text: v.viewCountText?.simpleText || null,
+    published: v.publishedTimeText?.simpleText || null,
+    is_live: isLive
+  }
+}
+
+function ytParseShort(s) {
+  const cmd = s.onTap?.innertubeCommand
+  const videoId = cmd?.reelWatchEndpoint?.videoId
+    || cmd?.watchEndpoint?.videoId
+  if (!videoId) return null
+
+  const thumb =
+    s.thumbnail?.overlayThumbnail?.sources?.[0]?.url
+    || s.thumbnail?.sources?.[0]?.url
+    || null
+
+  return {
+    type: 'short',
+    video_id: videoId,
+    title: s.overlayMetadata?.primaryText?.content || null,
+    url: `https://www.youtube.com/shorts/${videoId}`,
+    thumbnail: thumb,
+    duration: null,
+    duration_seconds: null,
+    channel: null,
+    channel_id: null,
+    channel_url: null,
+    views: ytParseViews(s.overlayMetadata?.secondaryText?.content),
+    views_text: s.overlayMetadata?.secondaryText?.content || null,
+    published: null,
+    is_live: false
+  }
+}
+
+app.get('/search/ytsearch', async (req, res) => {
+  try {
+    const { q, limit = 20, hl = 'es', gl = 'US', type = 'all' } = req.query
+
+    if (!q || !String(q).trim()) {
+      return res.status(400).json({
+        status: false,
+        message: 'Falta el parámetro ?q='
+      })
+    }
+
+    const limitNum = Math.min(Math.max(Number(limit) || 20, 1), 50)
+    const typeFilter = ['video', 'short', 'all'].includes(type) ? type : 'all'
+
+    const response = await axios.post(
+      'https://www.youtube.com/youtubei/v1/search',
+      {
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20240101.00.00',
+            hl,
+            gl
+          }
+        },
+        query: q
+      },
+      {
+        headers: {
+          'content-type': 'application/json',
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'accept-language': `${hl},en;q=0.8`
+        },
+        timeout: 15000
+      }
+    )
+
+    const results = []
+    const seen = new Set()
+
+    const walk = obj => {
+      if (!obj || typeof obj !== 'object' || results.length >= limitNum) return
+      if (Array.isArray(obj)) {
+        for (const x of obj) walk(x)
+        return
+      }
+      if (obj.videoRenderer?.videoId && (typeFilter === 'all' || typeFilter === 'video')) {
+        const v = obj.videoRenderer
+        if (!seen.has(v.videoId)) {
+          seen.add(v.videoId)
+          results.push(ytParseVideo(v))
+        }
+      }
+      if (obj.shortsLockupViewModel && (typeFilter === 'all' || typeFilter === 'short')) {
+        const s = ytParseShort(obj.shortsLockupViewModel)
+        if (s && !seen.has(s.video_id)) {
+          seen.add(s.video_id)
+          results.push(s)
+        }
+      }
+      for (const k in obj) walk(obj[k])
+    }
+
+    walk(response.data)
+
+    res.json({
+      status: true,
+      data: {
+        query: q,
+        type: typeFilter,
+        total: results.length,
+        results
+      }
+    })
+  } catch (err) {
+    res.status(502).json({
+      status: false,
+      message: 'No se pudo buscar en YouTube',
+      error: err.message
+    })
+  }
+})

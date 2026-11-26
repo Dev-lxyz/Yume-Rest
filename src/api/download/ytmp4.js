@@ -17,7 +17,7 @@ module.exports = function (app) {
   // ─── Endpoint principal ───
   app.get('/dl/ytmp4', async (req, res) => {
     try {
-      const { url, id, quality, type = 'video' } = req.query
+      const { url, id, quality = '360', type = 'video' } = req.query
       const input = url || id
 
       if (!input) {
