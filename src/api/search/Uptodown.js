@@ -59,7 +59,7 @@ module.exports = function (app) {
     try {
       const query = String(req.query.q || '').trim()
       const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 15)
-      if (!query) return res.json({ status: false, error: 'Falta el parámetro q' })
+      if (!query) return res.json({ status: false, message: 'Falta el paramtero ?q= (término de búsqueda)'' })
 
       const html = await get(`${BASE}/search?query=${encodeURIComponent(query)}`)
       const keywords = extract(html, /<meta\s+name="keywords"\s+content="([^"]+)"/i)
@@ -77,24 +77,24 @@ module.exports = function (app) {
         }
       })
     } catch (e) {
-      res.json({ status: false, error: e.message })
+      res.json({ status: false, message: e.message })
     }
   })
 
   app.get('/download/uptodown', async (req, res) => {
     try {
       const url = String(req.query.url || '').trim()
-      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
+      if (!url) return res.json({ status: false, message: 'Falta el parámetro url' })
 
       let target
       try {
         target = new URL(url)
       } catch {
-        return res.json({ status: false, error: 'URL inválida' })
+        return res.json({ status: false, message: 'URL inválida' })
       }
 
       if (!/uptodown\.com$/i.test(target.hostname) && !/uptodown\.com$/i.test(target.hostname.replace(/^www\./, ''))) {
-        return res.json({ status: false, error: 'URL Uptodown inválida' })
+        return res.json({ status: false, message: 'URL Uptodown inválida' })
       }
 
       const page = target.href.replace(/\/+$/, '')
@@ -128,7 +128,7 @@ module.exports = function (app) {
         }
       })
     } catch (e) {
-      res.json({ status: false, error: e.message })
+      res.json({ status: false, message: e.message })
     }
   })
 }
