@@ -24,8 +24,29 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
+  // 🔧 NUEVO: obtener size del archivo original vía HEAD
+  async function getFileSize(url) {
+    if (!url) return null
+    try {
+      const res = await axios.head(url, {
+        headers: { 'user-agent': HEADERS['User-Agent'] },
+        timeout: 10000,
+        maxRedirects: 5,
+        validateStatus: () => true
+      })
+      const len = Number(res.headers['content-length'] || 0)
+      if (len > 0) {
+        return {
+          bytes: len,
+          size_mb: (len / 1048576).toFixed(2),
+          size: len
+        }
+      }
+    } catch (_) {}
+    return null
+  }
+
   // ==================== SEARCH ====================
-  // 🔧 FIX: baseUrl como parámetro (antes usaba req que no estaba en scope)
   async function searchSpotify(baseUrl, query, limit = 1) {
     const { data } = await axios.get(`${baseUrl}/search/spotify`, {
       params: { q: query, limit },
@@ -364,14 +385,12 @@ module.exports = function (app) {
   // ==================== ENDPOINT: TRACK INDIVIDUAL ====================
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      // 🔧 FIX: quitado 'lyrics'
       const { q, url } = req.query
 
       if (!q && !url) {
         return res.json({ status: false, message: '🍡 Falta el parametro ?q= o ?url=' })
       }
 
-      // 🔧 FIX: baseUrl calculado una sola vez
       const baseUrl = `${req.protocol}://${req.get('host')}`
 
       const cacheKey = url || q
@@ -385,7 +404,6 @@ module.exports = function (app) {
       let trackInfo = null
 
       if (!trackUrl) {
-        // 🔧 FIX: pasa baseUrl
         const results = await searchSpotify(baseUrl, q, 1)
         trackInfo = results[0]
         trackUrl = trackInfo.url
@@ -421,10 +439,9 @@ module.exports = function (app) {
         }
       }
 
-      // ============ SUBIR ARCHIVOS ============
-      // 🔧 FIX: /files/spotify → /file/yt (link instantáneo, sin descarga previa)
-      //    + format: 'mp3' para que no haga HEAD request (más rápido)
-      const [uploadAudio, uploadCover] = await Promise.all([
+      // ============ SUBIR ARCHIVOS + OBTENER SIZE ============
+      // 🔧 FIX: HEAD al mp3 original para obtener size (el /file no devuelve size)
+      const [uploadAudio, uploadCover, fileSize] = await Promise.all([
         axios.get(`https://nexus-cloud-3zf2.onrender.com/file`, {
           params: { url: mp3, format: 'mp3' },
           headers: HEADERS
@@ -432,12 +449,21 @@ module.exports = function (app) {
         axios.get(`${baseUrl}/api/files`, {
           params: { url: cover || metadata.cover || trackInfo?.thumbnail },
           headers: HEADERS
-        }).catch(() => ({ data: { data: {} } }))
+        }).catch(() => ({ data: { data: {} } })),
+        getFileSize(mp3)
       ])
 
       const finalArtist = (trackInfo?.artists && trackInfo.artists.length)
         ? formatArtists(trackInfo.artists)
         : formatArtists(metadata.artist || trackInfo?.artist || 'Desconocido')
+
+      // 🔧 FIX size: prioridad → API del /file → HEAD del mp3 → null
+      const finalSize =
+        uploadAudio.data?.data?.size_mb ||
+        uploadAudio.data?.data?.size ||
+        fileSize?.size_mb ||
+        fileSize?.size ||
+        null
 
       const result = {
         title: trackInfo?.title || metadata.name || null,
@@ -448,11 +474,9 @@ module.exports = function (app) {
         image: uploadCover.data?.data?.dl || cover || metadata.cover || trackInfo?.thumbnail || null,
         link: trackUrl,
         download: uploadAudio.data?.data?.dl || mp3,
-        size: uploadAudio.data?.data?.size_mb || uploadAudio.data?.data?.size || null,
+        size: finalSize,
         server: serverUsed
       }
-
-      // 🔧 FIX: lyrics eliminado
 
       setCache(cacheKey, result)
 
