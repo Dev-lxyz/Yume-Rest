@@ -78,7 +78,7 @@ function ytParseShort(s) {
   }
 }
 
-app.get('/download/ytsearch', async (req, res) => {
+app.get('/search/ytsearch', async (req, res) => {
   try {
     const { q, limit = 20, hl = 'es', gl = 'US', type = 'all' } = req.query
 
