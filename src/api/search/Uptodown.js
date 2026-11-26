@@ -1,220 +1,134 @@
 module.exports = function (app) {
-  const crypto = require('crypto')
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+  const BASE = 'https://es.uptodown.com/android'
 
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
-  const API = 'https://api.uptodown.app'
-  const API_VERSION = '740'
-  const API_KEY_SEED = 'MDGMXUMdvHJBG/vjdFgmqX6LUdy7ecfwvYNd0gyfOCs='
-  const DEFAULT_LANG = 'es'
+  function slugify(s) {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  }
 
-  // ─── Helpers ───
-  const decodeHtml = s => String(s || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .trim()
+  function decode(s = '') {
+    return s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\\u0026/g, '&')
+  }
 
-  async function getAuthToken() {
-    const ts = String(Math.floor(Date.now() / 1000))
-    const hmac = crypto
-      .createHmac('sha256', Buffer.from(API_KEY_SEED, 'utf8'))
-      .update(ts, 'utf8')
-      .digest('hex')
-    const body = new URLSearchParams({ hmac, unixtime: ts, clientID: '8' }).toString()
+  function extract(html, regex) {
+    return decode(html.match(regex)?.[1] || '')
+  }
 
-    const res = await fetch(`${API}/auth/token`, {
-      method: 'POST',
+  async function get(url) {
+    return fetch(url, {
       headers: {
         'User-Agent': UA,
-        'Client-Version': API_VERSION,
-        'Content-Type': 'application/x-www-form-urlencoded'
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       },
-      body
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000)
+    }).then(async r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      return r.text()
     })
-    const json = await res.json()
-    if (!json.token) throw new Error('No se pudo obtener el token de Uptodown')
-    return json.token
   }
 
-  async function getDirectUrl(appId, fileId) {
-    const token = await getAuthToken()
-    const res = await fetch(`${API}/v1/app/${appId}/file/${fileId}`, {
-      headers: {
-        'User-Agent': UA,
-        'Client-Version': API_VERSION,
-        Authorization: `Bearer ${token}`
-      }
-    })
-    const json = await res.json()
-    if (!json.success || !json.data || !json.data.downloadURL) {
-      throw new Error(json.error?.message || `Error Uptodown (HTTP ${res.status})`)
-    }
-    const d = json.data
+  async function appInfo(nombre) {
+    const slug = slugify(nombre)
+    const urls = [
+      `https://${slug}.uptodown.com/android`,
+      `https://es.uptodown.com/android/${slug}`,
+      `https://${slug}.es.uptodown.com/android`
+    ]
+
+    const pages = await Promise.allSettled(urls.map(get))
+    const h = pages.find(x => x.status === 'fulfilled' && x.value.length > 5000)?.value || ''
+
+    if (!h) return { nombre, slug, error: 'No se pudo obtener la página' }
+
     return {
-      url: d.downloadURL,
-      version: d.version || d.versionName || null,
-      size: d.filesize || d.size || null,
-      filename: d.filename || d.fileName || null,
-      packageName: d.packagename || d.packageName || null
+      nombre,
+      slug,
+      url_app: urls[0],
+      url_descargar: urls[0] + '/descargar',
+      version: extract(h, /"softwareVersion"\s*:\s*"([^"]+)"/) || h.match(/version[^0-9]{0,20}(\d+\.\d+[\.\d]*)/i)?.[1] || '',
+      rating: extract(h, /"ratingValue"\s*:\s*"?([0-9.]+)/),
+      size: h.match(/(\d+(?:\.\d+)?\s?(?:MB|GB))/i)?.[0] || '',
+      icon: extract(h, /og:image"\s+content="([^"]+)"/) || extract(h, /"image"\s*:\s*"([^"]+)"/),
+      descripcion: extract(h, /og:description"\s+content="([^"]+)"/).slice(0, 200)
     }
   }
 
-  async function getIds(appUrl) {
-    const urls = [appUrl]
-    if (!appUrl.endsWith('/download')) {
-      urls.push(appUrl.replace(/\/$/, '') + '/download')
-    }
-    for (const u of urls) {
-      try {
-        const res = await fetch(u, { headers: { 'User-Agent': UA } })
-        if (!res.ok) continue
-        const html = await res.text()
-        const appId =
-          html.match(/data-app-id="(\d+)"/)?.[1] ||
-          html.match(/data-code="(\d+)"/)?.[1]
-        const fileId = html.match(/data-file-id="(\d+)"/)?.[1]
-        if (appId && fileId) return { appId, fileId, pageUrl: u }
-      } catch {}
-    }
-    throw new Error('No se pudieron resolver los IDs de la app (appId/fileId)')
-  }
-
-  // ─── Parser de resultados de búsqueda ───
-  const LOCALE_LIST = 'es|en|id|pt|fr|de|it|ru|ar|ja|ko|zh|tr|pl|nl|hi|th|vi|ms|us|www'
-  const APP_URL_REGEX = new RegExp(
-    `href="(https:\\/\\/[^"\\/]+\\.(?:${LOCALE_LIST})\\.uptodown\\.com(?:\\/android)?\\/?)"`,
-    'i'
-  )
-
-  function parseSearchResults(html) {
-    const results = []
-    const seen = new Set()
-
-    const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi
-    for (const m of html.matchAll(anchorRegex)) {
-      const attrs = m[1]
-      const inner = m[2]
-
-      const hrefMatch = attrs.match(APP_URL_REGEX)
-      if (!hrefMatch) continue
-
-      const url = hrefMatch[1]
-      if (seen.has(url)) continue
-      seen.add(url)
-
-      let title = attrs.match(/title="([^"]+)"/)?.[1]
-      if (!title) title = inner.match(/<img[^>]+alt="([^"]+)"/i)?.[1]
-      if (!title) {
-        const text = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-        if (text && text.length < 100) title = text
-      }
-
-      const slug = url.match(/https:\/\/([^.\/]+)\./)?.[1] || null
-      const image = inner.match(/<img[^>]+src="([^"]+)"/i)?.[1] || null
-
-      results.push({
-        title: title ? decodeHtml(title) : (slug || 'Unknown'),
-        slug,
-        url,
-        image
-      })
-    }
-
-    return results
-  }
-
-  // ─── Endpoint: Búsqueda ───
-  app.get('/uptodown/search', async (req, res) => {
+  app.get('/search/uptodown', async (req, res) => {
+    const t0 = Date.now()
     try {
-      const { q, query, lang = DEFAULT_LANG } = req.query
-      const term = q || query
-      if (!term) {
-        return res.json({ status: false, message: 'Falta ?q= (término de búsqueda)' })
-      }
+      const query = String(req.query.q || '').trim()
+      const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 15)
+      if (!query) return res.json({ status: false, error: 'Falta el parámetro q' })
 
-      const searchUrls = [
-        `https://${lang}.uptodown.com/android/search?query=${encodeURIComponent(term)}`,
-        `https://${lang}.uptodown.com/android/buscar/${encodeURIComponent(term)}`,
-        `https://${lang}.uptodown.com/buscar/${encodeURIComponent(term)}`
-      ]
+      const html = await get(`${BASE}/search?query=${encodeURIComponent(query)}`)
+      const keywords = extract(html, /<meta\s+name="keywords"\s+content="([^"]+)"/i)
+      const nombres = [...new Set(keywords.split(',').map(s => s.trim()).filter(Boolean))].slice(0, limit)
 
-      let results = null
-      let usedUrl = null
-      for (const u of searchUrls) {
-        try {
-          const r = await fetch(u, { headers: { 'User-Agent': UA }, redirect: 'follow' })
-          if (!r.ok) continue
-          const text = await r.text()
-          const parsed = parseSearchResults(text)
-          if (parsed.length > 0) {
-            results = parsed
-            usedUrl = r.url
-            break
-          }
-        } catch {}
-      }
+      const resultados = await Promise.all(nombres.map(appInfo))
 
-      if (!results) {
-        return res.json({
-          status: false,
-          message: 'No se encontraron resultados o la búsqueda falló'
-        })
-      }
-
-      return res.json({
+      res.json({
         status: true,
-        query: term,
-        lang,
-        source: usedUrl,
-        total: results.length,
-        results
+        data: {
+          query,
+          total: resultados.length,
+          speed_ms: Date.now() - t0,
+          resultados
+        }
       })
     } catch (e) {
-      return res.json({ status: false, message: e.message })
+      res.json({ status: false, error: e.message })
     }
   })
 
-  // ─── Endpoint: Descarga directa ───
-  app.get('/uptodown/dl', async (req, res) => {
+  app.get('/download/uptodown', async (req, res) => {
     try {
-      const { url, appId, fileId } = req.query
+      const url = String(req.query.url || '').trim()
+      if (!url) return res.json({ status: false, error: 'Falta el parámetro url' })
 
-      let ids
-      if (appId && fileId) {
-        ids = { appId, fileId, pageUrl: null }
-      } else if (url) {
-        if (!/uptodown\.com/i.test(url)) {
-          return res.json({ status: false, message: 'La URL debe ser de uptodown.com' })
-        }
-        ids = await getIds(url)
-      } else {
-        return res.json({
-          status: false,
-          message: 'Falta ?url= (app) o los parámetros ?appId= y ?fileId='
-        })
+      let target
+      try {
+        target = new URL(url)
+      } catch {
+        return res.json({ status: false, error: 'URL inválida' })
       }
 
-      const info = await getDirectUrl(ids.appId, ids.fileId)
+      if (!/uptodown\.com$/i.test(target.hostname) && !/uptodown\.com$/i.test(target.hostname.replace(/^www\./, ''))) {
+        return res.json({ status: false, error: 'URL Uptodown inválida' })
+      }
 
-      return res.json({
+      const page = target.href.replace(/\/+$/, '')
+      const downloadPage = page.endsWith('/descargar') ? page : `${page}/descargar`
+      const html = await get(downloadPage)
+
+      const title = extract(html, /og:title"\s+content="([^"]+)"/) || html.match(/<title>(.*?)<\/title>/i)?.[1] || ''
+      const icon = extract(html, /og:image"\s+content="([^"]+)"/)
+      const version = extract(html, /"softwareVersion"\s*:\s*"([^"]+)"/)
+      const size = html.match(/(\d+(?:\.\d+)?\s?(?:MB|GB))/i)?.[0] || ''
+
+      const links = [...html.matchAll(/href=["']([^"']+)["']/gi)]
+        .map(x => decode(x[1]))
+        .map(x => {
+          try { return new URL(x, downloadPage).href } catch { return '' }
+        })
+        .filter(x => x && /download|descargar/i.test(x) && !/uptodown\.com\/android\/descargar/i.test(x))
+
+      const direct = [...new Set(links)]
+
+      res.json({
         status: true,
-        result: {
-          appId: ids.appId,
-          fileId: ids.fileId,
-          pageUrl: ids.pageUrl,
-          downloadUrl: info.url,
-          filename: info.filename,
-          version: info.version,
-          size: info.size,
-          packageName: info.packageName
+        data: {
+          title: decode(title.replace(/<[^>]+>/g, '').trim()),
+          version,
+          size,
+          icon,
+          url: page,
+          download_page: downloadPage,
+          links: direct
         }
       })
     } catch (e) {
-      return res.json({ status: false, message: e.message })
+      res.json({ status: false, error: e.message })
     }
   })
 }
