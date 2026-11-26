@@ -3461,8 +3461,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query",
-            "lyrics": "Enter lyrics* Ejemplo: &lyrics=true o false"
+            "q": "Enter query"
           }
         },
         {
