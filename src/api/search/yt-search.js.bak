@@ -24,7 +24,7 @@ module.exports = function (app) {
 
     const data = JSON.parse(m[1])
     const secciones = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || []
-    const resultados = []
+    const data = []
 
     for (const sec of secciones) {
       for (const item of sec?.itemSectionRenderer?.contents || []) {
@@ -32,7 +32,7 @@ module.exports = function (app) {
 
         if (!v?.videoId || !v.lengthText) continue
 
-        resultados.push({
+        data.push({
           id: v.videoId,
           titulo: v.title?.runs?.[0]?.text || 'Sin título',
           canal: v.ownerText?.runs?.[0]?.text || 'Desconocido',
@@ -43,37 +43,37 @@ module.exports = function (app) {
           thumb: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`
         })
 
-        if (resultados.length >= limite)
-          return resultados
+        if (data.length >= limite)
+          return data
       }
     }
 
-    return resultados
+    return data
   }
 
-  app.get('/search/youtube', async (req, res) => {
+  app.get('/search/ytsearch', async (req, res) => {
     try {
       const query = req.query.q || req.query.query
 
       if (!query)
         return res.status(400).json({
           status: false,
-          error: 'Query requerida'
+          message: 'Query requerida'
         })
 
       const limite = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 50)
-      const resultados = await buscarYouTube(query, limite)
+      const data = await buscarYouTube(query, limite)
 
       return res.json({
         status: true,
         query,
-        total: resultados.length,
-        resultados
+        total: data.length,
+        data
       })
     } catch (e) {
       return res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })
