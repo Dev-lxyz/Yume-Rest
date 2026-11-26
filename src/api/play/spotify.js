@@ -1,13 +1,3 @@
-/*
- * Spotify Play/Download
- * Routes: GET /api/play/spotify           (track individual)
- *         GET /api/play/spotify/playlist  (playlist/album completa)
- *
- * Creators originales:
- *   - IzzXd (spotidown)
- *   - febry.is-a.dev
- */
-
 module.exports = function (app) {
   const axios = require('axios')
   const cheerio = require('cheerio')
@@ -35,23 +25,14 @@ module.exports = function (app) {
   }
 
   // ==================== SEARCH ====================
-  async function searchSpotify(query, limit = 1) {
-    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify`, {
+  // 🔧 FIX: baseUrl como parámetro (antes usaba req que no estaba en scope)
+  async function searchSpotify(baseUrl, query, limit = 1) {
+    const { data } = await axios.get(`${baseUrl}/search/spotify`, {
       params: { q: query, limit },
       headers: HEADERS
     })
     if (!data.status || !data.tracks?.length) throw new Error('No se encontraron resultados para esa busqueda')
     return data.tracks
-  }
-
-  // ==================== LYRICS ====================
-  async function getLyricsByUrl(spotifyUrl) {
-    const { data } = await axios.get(`${req.protocol}://${req.get('host')}/search/spotify-lyrics`, {
-      params: { url: spotifyUrl },
-      headers: HEADERS
-    })
-    if (!data.status || !data.data) throw new Error('No se pudieron obtener las letras')
-    return data.data
   }
 
   // ==================== SPOTIDOWN v2: HELPER ====================
@@ -383,16 +364,20 @@ module.exports = function (app) {
   // ==================== ENDPOINT: TRACK INDIVIDUAL ====================
   app.get('/api/play/spotify', async (req, res) => {
     try {
-      const { q, url, lyrics } = req.query
+      // 🔧 FIX: quitado 'lyrics'
+      const { q, url } = req.query
 
       if (!q && !url) {
         return res.json({ status: false, message: '🍡 Falta el parametro ?q= o ?url=' })
       }
 
+      // 🔧 FIX: baseUrl calculado una sola vez
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+
       const cacheKey = url || q
       const cached = getCache(cacheKey)
 
-      if (cached && (lyrics !== 'true' || cached.lyrics)) {
+      if (cached) {
         return res.json({ status: true, cached: true, result: cached })
       }
 
@@ -400,7 +385,8 @@ module.exports = function (app) {
       let trackInfo = null
 
       if (!trackUrl) {
-        const results = await searchSpotify(q, 1)
+        // 🔧 FIX: pasa baseUrl
+        const results = await searchSpotify(baseUrl, q, 1)
         trackInfo = results[0]
         trackUrl = trackInfo.url
       }
@@ -436,10 +422,13 @@ module.exports = function (app) {
       }
 
       // ============ SUBIR ARCHIVOS ============
-      const baseUrl = `${req.protocol}://${req.get('host')}`
-
+      // 🔧 FIX: /files/spotify → /file/yt (link instantáneo, sin descarga previa)
+      //    + format: 'mp3' para que no haga HEAD request (más rápido)
       const [uploadAudio, uploadCover] = await Promise.all([
-        axios.get(`${baseUrl}/files/spotify`, { params: { url: mp3, expire: 1 }, headers: HEADERS }),
+        axios.get(`https://nexus-cloud-3zf2.onrender.com/file`, {
+          params: { url: mp3, format: 'mp3' },
+          headers: HEADERS
+        }),
         axios.get(`${baseUrl}/api/files`, {
           params: { url: cover || metadata.cover || trackInfo?.thumbnail },
           headers: HEADERS
@@ -463,20 +452,7 @@ module.exports = function (app) {
         server: serverUsed
       }
 
-      // ============ LYRICS (opcional) ============
-      if (lyrics === 'true') {
-        try {
-          const lyr = await getLyricsByUrl(trackUrl)
-          result.lyrics = {
-            plain: lyr.plainLyrics || null,
-            synced: lyr.syncedLyrics || null,
-            instrumental: lyr.instrumental || false,
-            hasWordSync: lyr.hasWordSync || false
-          }
-        } catch {
-          result.lyrics = null
-        }
-      }
+      // 🔧 FIX: lyrics eliminado
 
       setCache(cacheKey, result)
 
@@ -503,7 +479,6 @@ module.exports = function (app) {
       const started = Date.now()
       const maxTracks = Math.min(Math.max(parseInt(limit) || 20, 1), 100)
 
-      // 1. Metadata + lista de tracks desde SpotiDown v2
       const info = await downloadSpotifyServer1(url)
 
       if (info.type !== 'album_or_playlist') {
@@ -515,7 +490,6 @@ module.exports = function (app) {
 
       const { title, total_tracks, tracks, rawForms, cookie } = info
 
-      // 2. Descargar cada track (en paralelo, con límite)
       const toDownload = rawForms.slice(0, maxTracks)
 
       const results = await Promise.all(
