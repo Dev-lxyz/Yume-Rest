@@ -89,7 +89,7 @@ module.exports = function (app) {
         })()
       ])
 
-      const file = await axios.get(`https://nexus-cloud-3zf2.onrender.com/file/yt`, {
+      const file = await axios.get(`https://nexus-cloud-3zf2.onrender.com/file`, {
         params: {
           url: download.dl,
           expire
