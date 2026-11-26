@@ -1,82 +1,229 @@
 module.exports = function (app) {
-  const BASE = 'https://api-v2.soundcloud.com'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-  let cachedClientId = null
-  let clientIdExpires = 0
+  const fs = require('fs')
+  const path = require('path')
+  const crypto = require('crypto')
+  const { Readable } = require('stream')
+  const { pipeline } = require('stream/promises')
 
-  async function getClientId() {
-    if (cachedClientId && Date.now() < clientIdExpires) return cachedClientId
+  const FILES = path.join(__dirname, 'files')
+  const CACHE_FILE = path.join(__dirname, '.client_id')
+  const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
-    const home = await fetch('https://soundcloud.com/', {
-      headers: { 'user-agent': UA }
+  if (!fs.existsSync(FILES)) fs.mkdirSync(FILES, { recursive: true })
+
+  function getCachedClientId() {
+    try {
+      if (fs.existsSync(CACHE_FILE)) {
+        const id = fs.readFileSync(CACHE_FILE, 'utf8').trim()
+        if (id && id.length === 32) return id
+      }
+    } catch {}
+    return null
+  }
+
+  function saveCachedClientId(id) {
+    try {
+      fs.writeFileSync(CACHE_FILE, id, 'utf8')
+    } catch {}
+  }
+
+  async function scrapeClientId() {
+    const res = await fetch('https://soundcloud.com', {
+      headers: { 'User-Agent': USER_AGENT }
     })
 
-    const html = await home.text()
-    const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)]
-      .map(x => x[1])
-      .filter(x => x.includes('/assets/'))
+    if (!res.ok) throw new Error('No se pudo acceder a SoundCloud')
 
-    for (const src of scripts) {
+    const html = await res.text()
+    const scriptRegex = /<script\s+[^>]*src="([^"]+)"/gi
+    const scriptUrls = []
+    let match
+
+    while ((match = scriptRegex.exec(html)) !== null) {
+      scriptUrls.push(match[1])
+    }
+
+    for (const url of scriptUrls.reverse()) {
       try {
-        const js = await fetch(src.startsWith('http') ? src : `https://soundcloud.com${src}`, {
-          headers: { 'user-agent': UA }
-        }).then(r => r.text())
+        const scriptUrl = new URL(url, 'https://soundcloud.com').href
+        const scriptRes = await fetch(scriptUrl, {
+          headers: { 'User-Agent': USER_AGENT }
+        })
 
-        const match = js.match(/client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']/)
-          || js.match(/["']client_id["']\s*:\s*["']([a-zA-Z0-9]{32})["']/)
+        if (!scriptRes.ok) continue
 
-        if (match) {
-          cachedClientId = match[1]
-          clientIdExpires = Date.now() + 6 * 60 * 60 * 1000
-          return cachedClientId
+        const code = await scriptRes.text()
+        const clientIdMatch =
+          code.match(/client_id[:=]"([a-zA-Z0-9]{32})"/i) ||
+          code.match(/client_id=([a-zA-Z0-9]{32})/i) ||
+          code.match(/client_id:"([a-zA-Z0-9]{32})"/i)
+
+        if (clientIdMatch) {
+          const id = clientIdMatch[1]
+          saveCachedClientId(id)
+          return id
         }
       } catch {}
     }
 
-    throw new Error('No se pudo obtener el Client ID de SoundCloud')
+    throw new Error('No se pudo obtener el client_id')
   }
 
-  async function scFetch(url, clientId) {
-    const res = await fetch(url, {
-      headers: { 'user-agent': UA },
-      redirect: 'follow'
-    })
-
-    if (!res.ok) throw new Error(`SoundCloud HTTP ${res.status}`)
-    return res.json()
+  async function getClientId(forceRefresh = false) {
+    if (!forceRefresh) {
+      const cached = getCachedClientId()
+      if (cached) return cached
+    }
+    return scrapeClientId()
   }
 
-  async function resolveTrack(url, clientId) {
-    const endpoint = `${BASE}/resolve?url=${encodeURIComponent(url)}&client_id=${clientId}`
-    return scFetch(endpoint, clientId)
+  async function callApi(urlBuilder) {
+    let clientId = await getClientId()
+
+    try {
+      let res = await fetch(urlBuilder(clientId), {
+        headers: { 'User-Agent': USER_AGENT }
+      })
+
+      if (res.status === 401) {
+        clientId = await getClientId(true)
+        res = await fetch(urlBuilder(clientId), {
+          headers: { 'User-Agent': USER_AGENT }
+        })
+      }
+
+      if (!res.ok) throw new Error(`SoundCloud API: ${res.status}`)
+      return res.json()
+    } catch (err) {
+      clientId = await getClientId(true)
+
+      const res = await fetch(urlBuilder(clientId), {
+        headers: { 'User-Agent': USER_AGENT }
+      })
+
+      if (!res.ok) throw new Error(`Error API: ${res.status}`)
+      return res.json()
+    }
   }
 
-  async function getStream(track, clientId) {
-    const transcodings = track.media?.transcodings || []
+  function getHighResCover(url) {
+    if (!url) return 'https://soundcloud.com/images/default_album.png'
+    return url.replace('-large.', '-t500x500.')
+  }
 
-    const progressive = transcodings.find(t =>
+  async function resolveTrack(url) {
+    const data = await callApi(clientId =>
+      `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(url)}&client_id=${clientId}`
+    )
+
+    if (data.kind === 'playlist') {
+      throw new Error('La URL corresponde a una playlist, no a una canción')
+    }
+
+    if (data.kind !== 'track') {
+      throw new Error('No se encontró una canción válida')
+    }
+
+    return data
+  }
+
+  async function getDownloadLinks(trackMedia, clientId) {
+    if (!trackMedia?.transcodings?.length) {
+      throw new Error('La canción no tiene streams disponibles')
+    }
+
+    const progressive = trackMedia.transcodings.find(t =>
       t.format?.protocol === 'progressive'
     )
 
-    const selected = progressive || transcodings.find(t =>
-      t.format?.protocol === 'hls' &&
-      /audio\/mpeg|audio\/mp3/i.test(t.format?.mime_type || '')
-    ) || transcodings.find(t =>
-      t.format?.protocol === 'hls'
+    if (!progressive) {
+      throw new Error('Esta canción no dispone de un stream progresivo descargable')
+    }
+
+    const res = await fetch(
+      `${progressive.url}${progressive.url.includes('?') ? '&' : '?'}client_id=${clientId}`,
+      { headers: { 'User-Agent': USER_AGENT } }
     )
 
-    if (!selected) throw new Error('No hay stream disponible para esta canción')
+    if (!res.ok) throw new Error(`Error al obtener stream: ${res.status}`)
 
-    const streamInfo = await scFetch(
-      `${selected.url}${selected.url.includes('?') ? '&' : '?'}client_id=${clientId}`,
-      clientId
-    )
+    const data = await res.json()
+
+    if (!data.url) throw new Error('No se obtuvo el enlace del stream')
 
     return {
-      url: streamInfo.url,
-      protocol: selected.format?.protocol || null,
-      mime_type: selected.format?.mime_type || null,
-      preset: selected.format?.preset || null
+      mp3: data.url,
+      protocol: progressive.format?.protocol || null,
+      mimeType: progressive.format?.mime_type || null
+    }
+  }
+
+  function getExtension(mime) {
+    if (/mpeg|mp3/i.test(mime)) return '.mp3'
+    if (/mp4|aac/i.test(mime)) return '.m4a'
+    if (/ogg/i.test(mime)) return '.ogg'
+    if (/wav/i.test(mime)) return '.wav'
+    if (/webm/i.test(mime)) return '.webm'
+    return '.audio'
+  }
+
+  async function downloadDirect(url) {
+    const track = await resolveTrack(url)
+    const clientId = await getClientId()
+    const downloadLinks = await getDownloadLinks(track.media, clientId)
+
+    const audioRes = await fetch(downloadLinks.mp3, {
+      headers: { 'User-Agent': USER_AGENT }
+    })
+
+    if (!audioRes.ok || !audioRes.body) {
+      throw new Error(`Error descargando audio: ${audioRes.status}`)
+    }
+
+    const mime = audioRes.headers.get('content-type') || downloadLinks.mimeType || 'audio/mpeg'
+    const ext = getExtension(mime)
+    const id = crypto.randomBytes(16).toString('hex')
+    const filename = id + ext
+    const filepath = path.join(FILES, filename)
+
+    try {
+      await pipeline(
+        Readable.fromWeb(audioRes.body),
+        fs.createWriteStream(filepath)
+      )
+    } catch (e) {
+      try {
+        fs.unlinkSync(filepath)
+      } catch {}
+      throw e
+    }
+
+    const stat = fs.statSync(filepath)
+
+    return {
+      id,
+      title: track.title,
+      artist: track.user?.username || 'Unknown Artist',
+      cover: getHighResCover(track.artwork_url),
+      url: track.permalink_url,
+      duration: track.duration,
+      duration_seconds: track.duration ? Math.floor(track.duration / 1000) : null,
+      genre: track.genre || null,
+      description: track.description || null,
+      release_date: track.release_date || track.created_at || null,
+      likes: track.likes_count || 0,
+      plays: track.playback_count || 0,
+      reposts: track.reposts_count || 0,
+      comments: track.comment_count || 0,
+      download: {
+        filename,
+        size: stat.size,
+        size_mb: +(stat.size / 1024 / 1024).toFixed(2),
+        mime,
+        protocol: downloadLinks.protocol
+      },
+      dl: `${id}`,
+      download_url: null
     }
   }
 
@@ -87,7 +234,7 @@ module.exports = function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: 'Falta el parámetro ?url='
+          message: 'Ingresa una URL de SoundCloud'
         })
       }
 
@@ -104,52 +251,54 @@ module.exports = function (app) {
       if (!['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(parsed.hostname)) {
         return res.status(400).json({
           status: false,
-          message: 'URL no válida de SoundCloud'
+          message: 'URL de SoundCloud inválida'
         })
       }
 
-      const clientId = await getClientId()
-      const track = await resolveTrack(url, clientId)
+      const result = await downloadDirect(url)
+      const host = `${req.protocol}://${req.get('host')}`
 
-      if (!track || track.kind !== 'track') {
-        return res.status(400).json({
-          status: false,
-          message: 'La URL no corresponde a una canción válida'
-        })
-      }
-
-      const stream = await getStream(track, clientId)
+      result.download_url = `${host}/file/sc/${result.download.filename}`
 
       return res.json({
         status: true,
-        result: {
-          title: track.title || null,
-          artist: track.user?.username || null,
-          author: track.user?.username || null,
-          author_url: track.user?.permalink_url || null,
-          author_avatar: track.user?.avatar_url || null,
-          thumbnail: track.artwork_url || track.user?.avatar_url || null,
-          duration: track.duration || null,
-          duration_seconds: track.duration ? Math.floor(track.duration / 1000) : null,
-          genre: track.genre || null,
-          tags: track.tag_list || null,
-          description: track.description || null,
-          release_date: track.release_date || track.created_at || null,
-          permalink: track.permalink_url || url,
-          track_id: track.id || null,
-          likes: track.likes_count || 0,
-          plays: track.playback_count || 0,
-          reposts: track.reposts_count || 0,
-          comments: track.comment_count || 0,
-          stream: {
-            protocol: stream.protocol,
-            mime_type: stream.mime_type,
-            preset: stream.preset,
-            url: stream.url
-          },
-          dl: stream.url
-        }
+        result
       })
+    } catch (e) {
+      return res.status(500).json({
+        status: false,
+        message: e.message
+      })
+    }
+  })
+
+  app.get('/file/sc/:filename', (req, res) => {
+    try {
+      const filename = req.params.filename
+
+      if (!/^[a-f0-9]{32}\.(mp3|m4a|ogg|wav|webm|audio)$/i.test(filename)) {
+        return res.status(400).json({
+          status: false,
+          message: 'Archivo inválido'
+        })
+      }
+
+      const filepath = path.join(FILES, filename)
+
+      if (!fs.existsSync(filepath)) {
+        return res.status(404).json({
+          status: false,
+          message: 'Archivo no encontrado'
+        })
+      }
+
+      const stat = fs.statSync(filepath)
+
+      res.setHeader('Content-Length', stat.size)
+      res.setHeader('Content-Disposition', 'attachment; filename="soundcloud' + path.extname(filename) + '"')
+      res.setHeader('Content-Type', 'application/octet-stream')
+
+      return res.sendFile(filepath)
     } catch (e) {
       return res.status(500).json({
         status: false,
