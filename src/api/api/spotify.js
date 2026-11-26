@@ -65,7 +65,7 @@ module.exports = function (app) {
   // ─── Upload desde URL ─────────────────────────────────────
   app.get('/files/spotify', async (req, res) => {
     try {
-      const { url, expire = 60 } = req.query
+      const { url, expire = 10 } = req.query
       if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
 
       const result = await uploadFromUrl(url, parseInt(expire))

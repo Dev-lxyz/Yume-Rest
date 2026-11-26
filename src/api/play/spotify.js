@@ -24,7 +24,7 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // 🔧 NUEVO: obtener size del archivo original vía HEAD
+  // 🔧 Fallback: size del MP3 original vía HEAD (seguro por si /files/spotify no lo da)
   async function getFileSize(url) {
     if (!url) return null
     try {
@@ -439,13 +439,14 @@ module.exports = function (app) {
         }
       }
 
-      // ============ SUBIR ARCHIVOS + OBTENER SIZE ============
-      // 🔧 FIX: HEAD al mp3 original para obtener size (el /file no devuelve size)
+      // ============ SUBIR ARCHIVOS (con fallback de size) ============
+      // 🔧 Vuelto a /files/spotify (expire:1) como antes
+      //    + getFileSize(mp3) en paralelo como fallback si /files/spotify no devuelve size
       const [uploadAudio, uploadCover, fileSize] = await Promise.all([
-        axios.get(`https://nexus-cloud-3zf2.onrender.com/file`, {
-          params: { url: mp3, format: 'mp3' },
+        axios.get(`${baseUrl}/files/spotify`, {
+          params: { url: mp3, expire: 1 },
           headers: HEADERS
-        }),
+        }).catch(() => ({ data: { data: {} } })),
         axios.get(`${baseUrl}/api/files`, {
           params: { url: cover || metadata.cover || trackInfo?.thumbnail },
           headers: HEADERS
@@ -457,7 +458,7 @@ module.exports = function (app) {
         ? formatArtists(trackInfo.artists)
         : formatArtists(metadata.artist || trackInfo?.artist || 'Desconocido')
 
-      // 🔧 FIX size: prioridad → API del /file → HEAD del mp3 → null
+      // 🔧 size: 1° /files/spotify → 2° HEAD al mp3 original
       const finalSize =
         uploadAudio.data?.data?.size_mb ||
         uploadAudio.data?.data?.size ||
