@@ -1,214 +1,189 @@
+const crypto = require('crypto')
+
 module.exports = function (app) {
-  const crypto = require('crypto')
-  const fetch = require('node-fetch')
 
-  const owner = 'Dev-lxyz'
-  const repo = 'upload'
-  const filePath = 'upload/links.json'
-  const token = process.env.GITHUB_TOKEN || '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'
+  // Códigos cortos en memoria: Map<code, item>
+  const shorts = new Map()
+  const DEFAULT_EXPIRE = 60 * 24 * 7 // 7 días por defecto
 
-  let urlMap = {}
-  let shaCache = null
-  let saveTimeout = null
-  let loaded = false
+  // Alfabeto sin caracteres confusos (0/O, 1/l/I)
+  const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
 
-  const githubHeaders = {
-    Authorization: `Bearer ${token}`,
-    Accept: 'application/vnd.github+json',
-    'User-Agent': 'ShortLink-API'
+  function genCode(len = 6) {
+    let code = ''
+    const bytes = crypto.randomBytes(len)
+    for (let i = 0; i < len; i++) code += ALPHABET[bytes[i] % ALPHABET.length]
+    return code
   }
 
-  async function loadLinks() {
-    try {
-      const res = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`,
-        {
-          headers: githubHeaders
-        }
-      )
+  function newCode() {
+    let code
+    do { code = genCode(6) } while (shorts.has(code))
+    return code
+  }
 
-      if (!res.ok) {
-        throw new Error(`GitHub ${res.status}`)
-      }
+  function baseUrl(req) {
+    return `${req.protocol}://${req.get('host')}`
+  }
 
-      const data = await res.json()
+  function normalizeUrl(req, value) {
+    // Si es relativa (/download/stream?token=...), la volvemos absoluta
+    if (value.startsWith('/')) return baseUrl(req) + value
+    const u = new URL(value)
+    if (!['http:', 'https:'].includes(u.protocol)) {
+      throw new Error('Solo http/https permitidos')
+    }
+    return u.toString()
+  }
 
-      shaCache = data.sha
-
-      const content = Buffer
-        .from(data.content.replace(/\n/g, ''), 'base64')
-        .toString('utf8')
-
-      urlMap = JSON.parse(content || '{}')
-      loaded = true
-
-      console.log(`[SHORTLINK] ${Object.keys(urlMap).length} links loaded`)
-    } catch (e) {
-      console.error('[SHORTLINK] Load error:', e.message)
-      urlMap = {}
-      loaded = true
+  function pruneExpired() {
+    const now = Date.now()
+    for (const [code, item] of shorts) {
+      if (item.expiresAt && now > item.expiresAt) shorts.delete(code)
     }
   }
 
-  async function saveLinksNow() {
+  // ============================================================
+  // 🔗 Crear short link
+  //    GET  /short?url=/download/stream?token=xxx
+  //    GET  /short?url=https://...&expire=60&custom=abc
+  //    expire: minutos (0 = nunca expira, default 10080 = 7 días)
+  // ============================================================
+  app.get('/tools/shortlink.php', (req, res) => {
     try {
-      const content = Buffer
-        .from(JSON.stringify(urlMap, null, 2))
-        .toString('base64')
-
-      const res = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`,
-        {
-          method: 'PUT',
-          headers: {
-            ...githubHeaders,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            message: `update links (${Object.keys(urlMap).length})`,
-            content,
-            sha: shaCache
-          })
-        }
-      )
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(
-          data.message || `GitHub ${res.status}`
-        )
-      }
-
-      shaCache = data.content?.sha || shaCache
-
-      console.log('[SHORTLINK] Saved')
-    } catch (e) {
-      console.error('[SHORTLINK] Save error:', e.message)
-    }
-  }
-
-  function saveLinks() {
-    clearTimeout(saveTimeout)
-
-    saveTimeout = setTimeout(async () => {
-      await saveLinksNow()
-      saveTimeout = null
-    }, 5000)
-  }
-
-  loadLinks()
-
-  app.get('/tools/shortlink.php', async (req, res) => {
-    try {
-      if (!loaded) {
-        return res.status(503).json({
-          status: false,
-          error: 'Base de datos cargando...'
-        })
-      }
-
-      let { url, id } = req.query
+      const { url, expire, custom } = req.query
 
       if (!url) {
         return res.status(400).json({
           status: false,
-          error: 'Falta parametro ?url='
+          message: 'Falta el parámetro ?url='
         })
       }
 
-      url = decodeURIComponent(url)
+      const target = normalizeUrl(req, String(url))
 
-      if (!/^https?:\/\//i.test(url)) {
-        return res.status(400).json({
-          status: false,
-          error: 'URL inválida'
-        })
+      // expire en minutos (0 = sin expiración)
+      let minutes = Number(expire)
+      if (!Number.isFinite(minutes) || minutes < 0) minutes = DEFAULT_EXPIRE / 60000
+      if (minutes > 10080) minutes = 10080 // máx 7 días
+
+      let code
+      if (custom) {
+        const c = String(custom).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32)
+        if (!c) throw new Error('custom inválido')
+        if (shorts.has(c)) throw new Error('Ese código ya existe')
+        code = c
+      } else {
+        code = newCode()
       }
 
-      if (id) {
-        id = id
-          .toLowerCase()
-          .trim()
-          .replace(/[^a-z0-9_-]/g, '')
+      const now = Date.now()
+      const expiresAt = minutes > 0 ? now + minutes * 60000 : null
 
-        if (id.length < 3 || id.length > 5000) {
-          return res.status(400).json({
-            status: false,
-            error: 'ID debe tener entre 3 y 5000 caracteres'
-          })
-        }
-
-        if (urlMap[id]) {
-          return res.status(409).json({
-            status: false,
-            error: 'Ese ID ya existe'
-          })
-        }
+      const item = {
+        code,
+        url: target,
+        createdAt: now,
+        expiresAt,
+        clicks: 0,
+        lastClick: null
       }
+      shorts.set(code, item)
 
-      const hash =
-        id ||
-        crypto
-          .createHash('md5')
-          .update(url)
-          .digest('hex')
-          .slice(0, 6)
-
-      urlMap[hash] = url
-
-      saveLinks()
-
-      const protocol =
-        req.headers['x-forwarded-proto'] || 'https'
-
-      const short =
-        `${protocol}://${req.get('host')}/s/${hash}`
+      // Limpieza perezosa
+      if (shorts.size > 500) pruneExpired()
 
       res.json({
         status: true,
         data: {
-          id: hash,
-          short,
-          original_url: url
+          code,
+          short: `${baseUrl(req)}/s/${code}`,
+          url: target,
+          expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+          created_at: new Date(now).toISOString()
         }
       })
-
-    } catch (e) {
-      res.status(500).json({
-        status: false,
-        error: e.message
-      })
+    } catch (err) {
+      res.status(400).json({ status: false, message: err.message })
     }
   })
 
-  app.get('/s/:id', (req, res) => {
-    try {
-      const { id } = req.params
+  // ============================================================
+  // 🚀 Redirigir
+  // ============================================================
+  app.get('/s/:code', (req, res) => {
+    const item = shorts.get(req.params.code)
 
-      if (!/^[a-z0-9_-]{3,5000}$/i.test(id)) {
-        return res.status(404).json({
-          status: false,
-          error: 'ID inválido'
-        })
-      }
-
-      const target = urlMap[id]
-
-      if (!target) {
-        return res.status(404).json({
-          status: false,
-          error: 'URL no encontrada'
-        })
-      }
-
-      return res.redirect(301, target)
-
-    } catch (e) {
-      return res.status(500).json({
+    if (!item) {
+      return res.status(404).json({
         status: false,
-        error: e.message
+        message: 'Short link inexistente'
       })
     }
+
+    if (item.expiresAt && Date.now() > item.expiresAt) {
+      shorts.delete(item.code)
+      return res.status(410).json({
+        status: false,
+        message: 'Short link expirado'
+      })
+    }
+
+    item.clicks++
+    item.lastClick = Date.now()
+
+    res.setHeader('Cache-Control', 'no-store')
+    res.redirect(302, item.url)
+  })
+
+  // ============================================================
+  // ℹ️ Info del short link
+  // ============================================================
+  app.get('/s/:code/info', (req, res) => {
+    const item = shorts.get(req.params.code)
+    if (!item) {
+      return res.status(404).json({ status: false, message: 'No existe' })
+    }
+    res.json({
+      status: true,
+      data: {
+        code: item.code,
+        short: `${baseUrl(req)}/s/${item.code}`,
+        url: item.url,
+        clicks: item.clicks,
+        last_click: item.lastClick ? new Date(item.lastClick).toISOString() : null,
+        created_at: new Date(item.createdAt).toISOString(),
+        expires_at: item.expiresAt ? new Date(item.expiresAt).toISOString() : null
+      }
+    })
+  })
+
+  // ============================================================
+  // 🗑️ Eliminar short link
+  // ============================================================
+  app.delete('/s/:code', (req, res) => {
+    if (!shorts.has(req.params.code)) {
+      return res.status(404).json({ status: false, message: 'No existe' })
+    }
+    shorts.delete(req.params.code)
+    res.json({ status: true, message: 'Short link eliminado' })
+  })
+
+  // ============================================================
+  // 📋 Listar (útil para debug/admin)
+  // ============================================================
+  app.get('/short/list', (req, res) => {
+    pruneExpired()
+    const list = [...shorts.values()]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 100)
+      .map(i => ({
+        code: i.code,
+        short: `${baseUrl(req)}/s/${i.code}`,
+        url: i.url,
+        clicks: i.clicks,
+        expires_at: i.expiresAt ? new Date(i.expiresAt).toISOString() : null
+      }))
+    res.json({ status: true, total: list.length, data: list })
   })
 }
