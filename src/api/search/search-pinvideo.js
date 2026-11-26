@@ -1,7 +1,6 @@
 const axios = require('axios')
 
 module.exports = function (app) {
-  const CX = null
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36'
 
   const ins = axios.create({
@@ -18,11 +17,16 @@ module.exports = function (app) {
 
   function clean(value) {
     return String(value || '')
-      .replace(/\\u0026/g, '&')
-      .replace(/\\u003d/g, '=')
-      .replace(/\\u002f/g, '/')
+      .replace(/\\u0026/gi, '&')
+      .replace(/\\u003d/gi, '=')
+      .replace(/\\u002f/gi, '/')
+      .replace(/\\u003a/gi, ':')
+      .replace(/\\u002e/gi, '.')
+      .replace(/\\u0025/gi, '%')
+      .replace(/\\\//g, '/')
+      .replace(/&amp;/g, '&')
       .replace(/\\/g, '')
-  }
+    }
 
   function getVideo(pin) {
     const lists = [
@@ -34,7 +38,14 @@ module.exports = function (app) {
     for (const list of lists) {
       if (!list) continue
 
-      const preferred = ['V_HLSV4', 'V_720P', 'V_480P', 'V_360P', 'V_EXP7', 'V_EXP6']
+      const preferred = [
+        'V_HLSV4',
+        'V_720P',
+        'V_480P',
+        'V_360P',
+        'V_EXP7',
+        'V_EXP6'
+      ]
 
       for (const key of preferred) {
         if (list[key]?.url) return list[key]
@@ -55,6 +66,7 @@ module.exports = function (app) {
 
   function getAuthor(pin) {
     const p = pin?.pinner || {}
+
     return {
       name: p.full_name || p.name || null,
       username: p.username || null,
@@ -66,6 +78,7 @@ module.exports = function (app) {
 
   function getDate(pin) {
     const date = pin?.created_at || pin?.createdAt || pin?.publish_date || pin?.published_at || null
+
     if (!date) return null
 
     if (typeof date === 'number') {
@@ -77,7 +90,7 @@ module.exports = function (app) {
   }
 
   async function getSize(url) {
-    if (!url) return null
+    if (!url || /\.m3u8(?:\?|$)/i.test(url)) return null
 
     try {
       const r = await axios.head(url, {
@@ -127,12 +140,15 @@ module.exports = function (app) {
       dl: videoUrl,
       size_bytes: null,
       size: null,
-      url: pin?.id ? `https://www.pinterest.com/pin/${id.replace(/^e1_/, '').split('_')[0]}/` : null
+      url: pin?.id
+        ? `https://www.pinterest.com/pin/${id.replace(/^e1_/, '').split('_')[0]}/`
+        : null
     }
   }
 
   async function searchPinterest(query, limit = 10) {
     const sourceUrl = `/search/pins/?q=${encodeURIComponent(query)}`
+
     const data = {
       options: {
         query,
@@ -148,11 +164,12 @@ module.exports = function (app) {
     const r = await ins.get(url)
     const pins = r.data?.resource_response?.data?.results || []
 
-    return pins.map(normalize).filter(x => x.type === 'video')
+    return pins.map((pin, i) => normalize(pin, i)).filter(x => x.type === 'video')
   }
 
   async function fallbackSearch(query, limit) {
     const url = `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(query)}`
+
     const r = await axios.get(url, {
       headers: {
         'user-agent': UA,
@@ -163,9 +180,20 @@ module.exports = function (app) {
     })
 
     const html = String(r.data)
+      .replace(/\\u0026/gi, '&')
+      .replace(/\\u003d/gi, '=')
+      .replace(/\\u002f/gi, '/')
+      .replace(/\\u003a/gi, ':')
+      .replace(/\\\//g, '/')
+      .replace(/&amp;/g, '&')
+
+    const matches = html.match(/https?:\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8)(?:\?[^"'\\\s<>]*)?/gi) || []
+
     const videos = [...new Set(
-      [...html.matchAll(/https:\/\/(?:i\.pinimg\.com\/videos\/|v\.pinimg\.com\/videos\/)[^"\\'\s]+?\.mp4/gi)]
-        .map(m => clean(m[0]))
+      matches
+        .map(clean)
+        .map(url => url.replace(/[),;]+$/, ''))
+        .filter(url => /pinimg\.com\/videos\//i.test(url))
     )].slice(0, limit)
 
     return videos.map((url, i) => ({
@@ -209,7 +237,7 @@ module.exports = function (app) {
       if (!query) {
         return res.status(400).json({
           status: false,
-          error: 'Falta el parámetro q'
+          message: 'Falta el parámetro ?q= (termino de búsqueda)'
         })
       }
 
@@ -228,7 +256,7 @@ module.exports = function (app) {
         result = await fallbackSearch(query, limit)
       }
 
-      // Consultar tamaño de los videos en paralelo
+      // Consultar tamaño de videos MP4 en paralelo
       await Promise.all(result.map(async item => {
         if (!item.dl) return
 
@@ -248,7 +276,7 @@ module.exports = function (app) {
     } catch (e) {
       return res.status(500).json({
         status: false,
-        error: e.message
+        message: e.message
       })
     }
   })
