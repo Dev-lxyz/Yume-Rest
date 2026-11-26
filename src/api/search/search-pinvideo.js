@@ -1,283 +1,186 @@
 const axios = require('axios')
+const { wrapper } = require('axios-cookiejar-support')
+const { CookieJar } = require('tough-cookie')
 
-module.exports = function (app) {
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36'
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
 
-  const ins = axios.create({
+// 🔥 Sesión global con cache de cookies (evita re-login en cada request)
+let client = null
+let jar = null
+let sessionCreatedAt = 0
+const SESSION_TTL = 30 * 60 * 1000 // 30 min
+
+async function getPinterestClient() {
+  const now = Date.now()
+  // Reutiliza si existe y no ha expirado
+  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) {
+    return client
+  }
+  jar = new CookieJar()
+  client = wrapper(axios.create({
+    jar,
+    withCredentials: true,
+    timeout: 15000,
     headers: {
       'user-agent': UA,
-      accept: 'application/json, text/javascript, */*; q=0.01',
-      'x-requested-with': 'XMLHttpRequest',
-      'x-app-version': 'a9be8f4',
-      'x-pinterest-appstate': 'active',
-      referer: 'https://www.pinterest.com/'
+      'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'accept-language': 'en-US,en;q=0.9',
+    }
+  }))
+  await client.get('https://id.pinterest.com/')
+  sessionCreatedAt = now
+  return client
+}
+
+// 🎯 Extraer la mejor URL de video de un pin
+function extractVideo(pin) {
+  const vList = pin.videos?.video_list
+  if (!vList) return null
+
+  // Lista de keys MP4 conocidas (agregamos más por si Pinterest cambia)
+  const MP4_KEYS = ['V_EXP4', 'V_720P', 'V_540P', 'V_480P', 'V_360P', 'V_270P', 'V_240P']
+  // Lista de keys HLS conocidas
+  const HLS_KEYS = ['V_HLSV4', 'V_HLSV3_MOBILE', 'V_HLSV3', 'V_HLS']
+
+  // 1️⃣ Buscar MP4 (preferido)
+  for (const key of MP4_KEYS) {
+    const url = vList[key]?.url
+    if (url && !url.includes('.m3u8')) {
+      const quality = key.replace('V_', '').toLowerCase()
+      return { url, type: 'mp4', quality, key }
+    }
+  }
+
+  // 2️⃣ Fallback: HLS (último recurso) — se devuelve con video_type: 'hls'
+  for (const key of HLS_KEYS) {
+    const url = vList[key]?.url
+    if (url) {
+      return { url, type: 'hls', quality: key === 'V_HLSV4' ? '720p' : 'mobile', key }
+    }
+  }
+
+  return null
+}
+
+async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {}) {
+  const http = await getPinterestClient()
+  const cookieString = await jar.getCookieString('https://id.pinterest.com')
+
+  const sourceUrl = '/search/videos/?q=' + encodeURIComponent(q) + '&rs=content_type_filter&filter_location=1'
+  const dataPayload = JSON.stringify({
+    options: {
+      query: q, scope: 'videos', appliedProductFilters: '---', domains: null, user: null,
+      seoDrawerEnabled: false, applied_unified_filters: null, auto_correction_disabled: false,
+      journey_depth: null, source_id: null, source_module_id: null, source_url: sourceUrl,
+      static_feed: false, selected_one_bar_modules: null, query_pin_sigs: null, page_size: null,
+      price_max: null, price_min: null, query_image_pins: null, request_params: null,
+      top_pin_ids: null, article: null, corpus: null, customized_rerank_type: null,
+      filters: null, rs: 'content_type_filter', redux_normalize_feed: true,
     },
-    timeout: 20000
+    context: {},
   })
 
-  function clean(value) {
-    return String(value || '')
-      .replace(/\\u0026/gi, '&')
-      .replace(/\\u003d/gi, '=')
-      .replace(/\\u002f/gi, '/')
-      .replace(/\\u003a/gi, ':')
-      .replace(/\\u002e/gi, '.')
-      .replace(/\\u0025/gi, '%')
-      .replace(/\\\//g, '/')
-      .replace(/&amp;/g, '&')
-      .replace(/\\/g, '')
-    }
+  const searchUrl = 'https://id.pinterest.com/resource/BaseSearchResource/get/?source_url='
+    + encodeURIComponent(sourceUrl)
+    + '&data=' + encodeURIComponent(dataPayload)
+    + '&_=' + Date.now()
 
-  function getVideo(pin) {
-    const lists = [
-      pin?.videos?.video_list,
-      pin?.story_pin_data?.pages?.[0]?.blocks?.[0]?.video?.video_list,
-      pin?.video?.video_list
-    ]
+  const { data, status } = await http.get(searchUrl, {
+    headers: {
+      'accept': 'application/json, text/javascript, */*; q=0.01',
+      'referer': 'https://id.pinterest.com/search/videos/?q=' + encodeURIComponent(q) + '&rs=content_type_filter&filter_location=1',
+      'x-requested-with': 'XMLHttpRequest',
+      'x-app-version': '8048c97',
+      'x-pinterest-appstate': 'active',
+      'x-pinterest-source-url': sourceUrl,
+      'x-pinterest-pws-handler': 'www/search/[scope].js',
+      'cookie': cookieString,
+    },
+    validateStatus: () => true,
+  })
 
-    for (const list of lists) {
-      if (!list) continue
+  const results = data?.resource_response?.data?.results || []
 
-      const preferred = [
-        'V_HLSV4',
-        'V_720P',
-        'V_480P',
-        'V_360P',
-        'V_EXP7',
-        'V_EXP6'
-      ]
-
-      for (const key of preferred) {
-        if (list[key]?.url) return list[key]
-      }
-
-      const item = Object.values(list).find(v => v?.url)
-      if (item) return item
-    }
-
-    if (pin?.video?.url) return pin.video
-    return null
+  // 📊 Stats para debug
+  const stats = {
+    raw_results: results.length,
+    with_video_list: 0,
+    with_mp4: 0,
+    with_hls_only: 0,
+    no_video: 0,
+    keys_seen: new Set(),
   }
 
-  function getImage(pin) {
-    const imgs = pin?.images || {}
-    return imgs.orig?.url || imgs['736x']?.url || imgs['474x']?.url || null
-  }
+  const videos = []
+  for (const p of results) {
+    const vList = p.videos?.video_list
+    if (!vList) { stats.no_video++; continue }
 
-  function getAuthor(pin) {
-    const p = pin?.pinner || {}
+    stats.with_video_list++
+    // Guardar qué keys trae (para debug)
+    for (const k of Object.keys(vList)) stats.keys_seen.add(k)
 
-    return {
-      name: p.full_name || p.name || null,
-      username: p.username || null,
-      id: p.id || null,
-      image: p.image_small_url || p.image_large_url || p.profile_image || null,
-      url: p.username ? `https://www.pinterest.com/${p.username}/` : null
-    }
-  }
+    const extracted = extractVideo(p)
+    if (!extracted) { stats.no_video++; continue }
 
-  function getDate(pin) {
-    const date = pin?.created_at || pin?.createdAt || pin?.publish_date || pin?.published_at || null
+    if (extracted.type === 'mp4') stats.with_mp4++
+    else stats.with_hls_only++
 
-    if (!date) return null
+    // Si onlyMp4=true, saltamos los HLS
+    if (onlyMp4 && extracted.type !== 'mp4') continue
 
-    if (typeof date === 'number') {
-      return new Date(date > 1e12 ? date : date * 1000).toISOString()
-    }
-
-    const parsed = Date.parse(date)
-    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : date
-  }
-
-  async function getSize(url) {
-    if (!url || /\.m3u8(?:\?|$)/i.test(url)) return null
-
-    try {
-      const r = await axios.head(url, {
-        headers: { 'user-agent': UA },
-        timeout: 8000,
-        maxRedirects: 5
-      })
-
-      const size = Number(r.headers['content-length'])
-      return size > 0 ? size : null
-    } catch {
-      return null
-    }
-  }
-
-  function formatSize(bytes) {
-    if (!bytes) return null
-    if (bytes < 1024) return `${bytes} B`
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`
-    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
-  }
-
-  function normalize(pin, index) {
-    const video = getVideo(pin)
-    const videoUrl = video?.url ? clean(video.url) : null
-    const id = String(pin?.id || pin?.pin_id || `pin_${index}`)
-
-    return {
-      id,
-      type: videoUrl ? 'video' : 'image',
-      title: pin?.grid_title || pin?.title || pin?.alt_text || null,
-      description: pin?.description || pin?.rich_summary?.description || null,
-      date: getDate(pin),
-      likes: pin?.reaction_count ?? pin?.like_count ?? pin?.likes ?? null,
-      saves: pin?.save_count ?? pin?.repin_count ?? null,
-      author: getAuthor(pin),
-      duration: video?.duration || video?.duration_ms || null,
-      width: video?.width || video?.metadata?.width || null,
-      height: video?.height || video?.metadata?.height || null,
-      images: {
-        orig: getImage(pin),
-        '736x': pin?.images?.['736x']?.url || null,
-        '474x': pin?.images?.['474x']?.url || null
-      },
-      video_url: videoUrl,
-      dl: videoUrl,
-      size_bytes: null,
-      size: null,
-      url: pin?.id
-        ? `https://www.pinterest.com/pin/${id.replace(/^e1_/, '').split('_')[0]}/`
-        : null
-    }
-  }
-
-  async function searchPinterest(query, limit = 10) {
-    const sourceUrl = `/search/pins/?q=${encodeURIComponent(query)}`
-
-    const data = {
-      options: {
-        query,
-        scope: 'pins',
-        page_size: limit,
-        bookmarks: []
-      },
-      context: {}
-    }
-
-    const url = `https://www.pinterest.com/resource/BaseSearchResource/get/?source_url=${encodeURIComponent(sourceUrl)}&data=${encodeURIComponent(JSON.stringify(data))}`
-
-    const r = await ins.get(url)
-    const pins = r.data?.resource_response?.data?.results || []
-
-    return pins.map((pin, i) => normalize(pin, i)).filter(x => x.type === 'video')
-  }
-
-  async function fallbackSearch(query, limit) {
-    const url = `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(query)}`
-
-    const r = await axios.get(url, {
-      headers: {
-        'user-agent': UA,
-        accept: 'text/html',
-        referer: 'https://www.pinterest.com/'
-      },
-      timeout: 20000
+    videos.push({
+      id: p.id,
+      title: p.grid_title || p.title || null,
+      description: p.description || null,
+      video: extracted.url,
+      video_type: extracted.type, // 'mp4' | 'hls'
+      quality: extracted.quality,
+      source_key: extracted.key,   // útil para debug
+      thumbnail: p.images?.orig?.url || null,
+      duration: p.videos?.duration || null,
+      link: 'https://www.pinterest.com/pin/' + p.id,
+      pinner: p.pinner?.full_name || null,
+      username: p.pinner?.username || null,
+      likes: p.reaction_counts?.['1'] || 0,
     })
-
-    const html = String(r.data)
-      .replace(/\\u0026/gi, '&')
-      .replace(/\\u003d/gi, '=')
-      .replace(/\\u002f/gi, '/')
-      .replace(/\\u003a/gi, ':')
-      .replace(/\\\//g, '/')
-      .replace(/&amp;/g, '&')
-
-    const matches = html.match(/https?:\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8)(?:\?[^"'\\\s<>]*)?/gi) || []
-
-    const videos = [...new Set(
-      matches
-        .map(clean)
-        .map(url => url.replace(/[),;]+$/, ''))
-        .filter(url => /pinimg\.com\/videos\//i.test(url))
-    )].slice(0, limit)
-
-    return videos.map((url, i) => ({
-      id: `video_${i + 1}`,
-      type: 'video',
-      title: `${query} - Video ${i + 1}`,
-      description: null,
-      date: null,
-      likes: null,
-      saves: null,
-      author: {
-        name: null,
-        username: null,
-        id: null,
-        image: null,
-        url: null
-      },
-      duration: null,
-      width: null,
-      height: null,
-      images: {
-        orig: null,
-        '736x': null,
-        '474x': null
-      },
-      video_url: url,
-      dl: url,
-      size_bytes: null,
-      size: null,
-      url
-    }))
   }
 
-  app.get('/search/pinterestvideo', async (req, res) => {
-    const start = Date.now()
+  const response = {
+    apiStatus: data?.resource_response?.status === 'success' ? 'success' : 'failed',
+    code: status,
+    total: videos.length,
+    videos,
+  }
 
+  if (debug) {
+    response.debug = {
+      raw_results: stats.raw_results,
+      with_video_list: stats.with_video_list,
+      with_mp4: stats.with_mp4,
+      with_hls_only: stats.with_hls_only,
+      no_video: stats.no_video,
+      keys_seen: [...stats.keys_seen],
+    }
+  }
+
+  return response
+}
+
+module.exports = function (app) {
+  app.get('/search/pinterest-video', async (req, res) => {
     try {
-      const query = String(req.query.q || '').trim()
-      const limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 30)
+      const { q, onlyMp4, debug } = req.query
+      if (!q) return res.status(400).json({ status: false, message: 'Falta el parámetro ?q= (termino de búsqueda)' })
 
-      if (!query) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parámetro ?q= (termino de búsqueda)'
-        })
-      }
-
-      let result
-      let method = 'resource'
-
-      try {
-        result = await searchPinterest(query, limit)
-      } catch {
-        method = 'html'
-        result = await fallbackSearch(query, limit)
-      }
-
-      if (!result.length && method === 'resource') {
-        method = 'html'
-        result = await fallbackSearch(query, limit)
-      }
-
-      // Consultar tamaño de videos MP4 en paralelo
-      await Promise.all(result.map(async item => {
-        if (!item.dl) return
-
-        const bytes = await getSize(item.dl)
-        item.size_bytes = bytes
-        item.size = formatSize(bytes)
-      }))
-
-      return res.json({
-        status: true,
-        query,
-        method,
-        total: result.length,
-        speed_ms: Date.now() - start,
-        result
+      const result = await searchPinterestVideos(q, {
+        onlyMp4: onlyMp4 === '1' || onlyMp4 === 'true',
+        debug: debug === '1' || debug === 'true',
       })
-    } catch (e) {
-      return res.status(500).json({
-        status: false,
-        message: e.message
-      })
+
+      return res.json({ status: true, input: q, ...result })
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 }
