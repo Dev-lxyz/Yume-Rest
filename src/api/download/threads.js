@@ -1,188 +1,247 @@
-const axios = require('axios')
-const cheerio = require('cheerio')
+
+const axios = require("axios");
 
 module.exports = function (app) {
+  const DEFAULT_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Upgrade-Insecure-Requests": "1"
+  };
 
-  function getThreadId(url) {
-    let clean = url.split('?')[0].split('&')[0]
-    if (clean.includes('/t/')) clean = clean.split('/t/')[1]
-    else if (clean.includes('/post/')) clean = clean.split('/post/')[1]
-    if (clean.endsWith('/')) clean = clean.slice(0, -1)
-    return clean.split('/').pop()
+  function decodeUrl(raw) {
+    if (typeof raw !== "string" || !raw) return null;
+    return raw.replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/&amp;/g, "&").trim();
   }
 
-  function getUsername(url) {
-    const match = url.match(/threads\.net\/@([^/]+)/)
-    return match ? match[1] : null
+  function unescapeText(raw) {
+    if (typeof raw !== "string" || !raw) return "";
+    return raw.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;/g, "'").trim();
   }
 
-  function findPostObject(obj, targetCode) {
-    if (!obj || typeof obj !== 'object') return null
-    if (Array.isArray(obj)) {
-      for (const item of obj) {
-        const found = findPostObject(item, targetCode)
-        if (found) return found
-      }
-    } else {
-      if (obj.code === targetCode) return obj
-      for (const key in obj) {
-        const found = findPostObject(obj[key], targetCode)
-        if (found) return found
-      }
+  function extractJsonObjects(html) {
+    const results = [];
+    const regex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+    let match;
+    while ((match = regex.exec(html)) !== null) {
+      const body = match[1].trim();
+      if (!body || !(body.startsWith("{") || body.startsWith("["))) continue;
+      try {
+        results.push(JSON.parse(body));
+      } catch (_) {}
     }
-    return null
+    return results;
   }
 
-  function getDurationFromUrl(videoUrl) {
-    try {
-      const urlObj = new URL(videoUrl)
-      const efg = urlObj.searchParams.get('efg')
-      if (efg) {
-        const decoded = Buffer.from(efg, 'base64').toString('utf-8')
-        const data = JSON.parse(decoded)
-        if (data?.duration_s) return Math.round(data.duration_s) + 's'
-      }
-    } catch {}
-    return null
-  }
-
-  function parseMedia(obj, list = [], seenUrls = new Set()) {
-    if (!obj || typeof obj !== 'object') return list
-    if (Array.isArray(obj)) {
-      for (const item of obj) parseMedia(item, list, seenUrls)
-    } else {
-      if (obj.video_versions && Array.isArray(obj.video_versions)) {
-        const best = obj.video_versions[0]
-        if (best?.url) {
-          const cleanUrl = best.url.replace(/\\/g, '').replace(/&amp;/g, '&')
-          if (!seenUrls.has(cleanUrl)) {
-            seenUrls.add(cleanUrl)
-            let duration = obj.video_duration ? Math.round(obj.video_duration) + 's'
-              : obj.duration ? Math.round(obj.duration) + 's' : null
-            if (!duration) duration = getDurationFromUrl(cleanUrl)
-            list.push({
-              type: 'video',
-              width: obj.original_width || null,
-              height: obj.original_height || null,
-              resolution: obj.original_width && obj.original_height
-                ? `${obj.original_width}x${obj.original_height}` : 'Best Quality',
-              duration,
-              url: cleanUrl
-            })
-          }
-        }
-      } else if (obj.image_versions2?.candidates && !obj.video_versions) {
-        const best = obj.image_versions2.candidates[0]
-        if (best?.url) {
-          const cleanUrl = best.url.replace(/\\/g, '').replace(/&amp;/g, '&')
-          if (!seenUrls.has(cleanUrl)) {
-            seenUrls.add(cleanUrl)
-            list.push({
-              type: 'image',
-              width: obj.original_width || best.width || null,
-              height: obj.original_height || best.height || null,
-              resolution: obj.original_width && obj.original_height
-                ? `${obj.original_width}x${obj.original_height}`
-                : best.width && best.height ? `${best.width}x${best.height}` : 'Best Quality',
-              url: cleanUrl
-            })
-          }
-        }
-      }
-      for (const key in obj) {
-        if (key !== 'video_versions' && key !== 'image_versions2' && key !== 'image_versions') {
-          parseMedia(obj[key], list, seenUrls)
-        }
-      }
+  function walkObjects(node, visitor, depth = 0) {
+    if (!node || typeof node !== "object" || depth > 25) return;
+    visitor(node);
+    for (const child of Array.isArray(node) ? node : Object.values(node)) {
+      walkObjects(child, visitor, depth + 1);
     }
-    return list
   }
 
-  function extractInfo(postObj) {
-    if (!postObj) return {}
+  const area = (w, h) => Number(w || 0) * Number(h || 0);
+
+  function bestImage(item) {
+    if (!item || typeof item !== "object") return null;
+    const candidates = item.image_versions2?.candidates || [];
+    if (candidates.length) {
+      const best = [...candidates].sort((a, b) => area(b.width, b.height) - area(a.width, a.height))[0];
+      if (best?.url) return decodeUrl(best.url);
+    }
+    if (Array.isArray(item.display_resources) && item.display_resources.length) {
+      const best = [...item.display_resources].sort((a, b) => area(b.config_width, b.config_height) - area(a.config_width, a.config_height))[0];
+      if (best?.src || best?.url) return decodeUrl(best.src || best.url);
+    }
+    return decodeUrl(item.display_url || null);
+  }
+
+  function bestVideo(item) {
+    if (!item || typeof item !== "object") return null;
+    if (Array.isArray(item.video_versions) && item.video_versions.length) {
+      const best = [...item.video_versions].sort((a, b) => area(b.width, b.height) - area(a.width, a.height))[0];
+      if (best?.url) return decodeUrl(best.url);
+    }
+    return decodeUrl(item.video_url || item.playback_url || null);
+  }
+
+  function getCount(value) {
+    if (value === null || value === undefined) return null;
+    if (typeof value === "number") return value;
+    if (typeof value === "string") {
+      const clean = value.replace(/,/g, "").trim();
+      const match = clean.match(/^([\d.]+)\s*([KMB])?$/i);
+      if (match) {
+        const multiplier = { K: 1e3, M: 1e6, B: 1e9 };
+        return Math.round(Number(match[1]) * (multiplier[(match[2] || "").toUpperCase()] || 1));
+      }
+      const number = Number(clean);
+      return Number.isFinite(number) ? number : null;
+    }
+    return null;
+  }
+
+  function extractPost(html, postUrl) {
+    let post = null;
+    for (const block of extractJsonObjects(html)) {
+      walkObjects(block, obj => {
+        if (post) return;
+        if ((obj.carousel_media || obj.video_versions || obj.image_versions2 || obj.text_post_app_info || obj.caption) && (obj.user || obj.owner || obj.code || obj.pk || obj.id)) {
+          post = obj;
+        }
+      });
+      if (post) break;
+    }
+
+    const meta = prop => {
+      const escaped = prop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = html.match(new RegExp(`<meta[^>]+property=["']${escaped}["'][^>]+content=["']([^"']*)["']`, "i"));
+      return match ? unescapeText(match[1]) : null;
+    };
+
+    const creatorMatch = postUrl.match(/\/@([^/]+)/);
+    const user = post?.user || post?.owner || {};
+    const caption = post?.caption?.text || post?.text_post_app_info?.text_fragments?.fragments?.map(f => f?.plaintext || "").join("") || null;
+    const media = [];
+    const seen = new Set();
+
+    const addMedia = (type, url, duration = null, thumbnail = null) => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      const item = { type, url };
+      if (type === "video") {
+        item.durasi = duration;
+        item.thumbnail = thumbnail;
+      }
+      media.push(item);
+    };
+
+    const rootThumbnail = bestImage(post) || decodeUrl(meta("og:image"));
+    let duration = typeof post?.video_duration === "number" ? post.video_duration : null;
+
+    if (Array.isArray(post?.carousel_media) && post.carousel_media.length) {
+      for (const item of post.carousel_media) {
+        const thumbnail = bestImage(item) || rootThumbnail;
+        const video = bestVideo(item);
+        if (video) {
+          const itemDuration = typeof item.video_duration === "number" ? item.video_duration : null;
+          if (duration === null && itemDuration !== null) duration = itemDuration;
+          addMedia("video", video, itemDuration, thumbnail);
+        } else {
+          addMedia("image", bestImage(item));
+        }
+      }
+    } else if (post) {
+      const video = bestVideo(post);
+      if (video) addMedia("video", video, duration, rootThumbnail);
+      else addMedia("image", rootThumbnail);
+    }
+
+    if (!media.length) {
+      const ogVideo = meta("og:video:secure_url") || meta("og:video:url") || meta("og:video");
+      if (ogVideo) addMedia("video", decodeUrl(ogVideo), duration, rootThumbnail);
+      const regex = /"(?:video_url|playback_url|url)"\s*:\s*"(https?:\\\/\\\/[^"]+\.mp4[^"]*)"/gi;
+      let match;
+      while ((match = regex.exec(html)) !== null) addMedia("video", decodeUrl(match[1]), duration, rootThumbnail);
+      if (!media.length && rootThumbnail) addMedia("image", rootThumbnail);
+    }
+
+    if (duration === null) {
+      const match = html.match(/"video_duration"\s*:\s*([0-9]+(?:\.[0-9]+)?)/);
+      if (match) duration = Number(match[1]);
+    }
+
+    const code = post?.code || post?.shortcode || postUrl.match(/\/post\/([^/?]+)/)?.[1] || null;
+    const author = {
+      username: user.username || creatorMatch?.[1] || null,
+      full_name: user.full_name || null,
+      profile_pic: decodeUrl(user.profile_pic_url || user.profile_pic_url_hd || null),
+      id: user.pk || user.id || null,
+      is_verified: user.is_verified ?? null,
+      followers: getCount(user.follower_count)
+    };
+
+    const stats = {
+      likes: getCount(post?.like_count ?? post?.like_and_view_counts?.like_count),
+      comments: getCount(post?.comment_count),
+      views: getCount(post?.view_count ?? post?.play_count),
+      shares: getCount(post?.reshare_count ?? post?.share_count),
+      quotes: getCount(post?.quote_count)
+    };
+
+    const timestamp = post?.taken_at || post?.taken_at_timestamp || post?.created_at || null;
+    const date = timestamp ? new Date(Number(timestamp) * (Number(timestamp) < 1e12 ? 1000 : 1)).toISOString() : null;
+
     return {
-      caption:       postObj.caption?.text || postObj.text || null,
-      like_count:    postObj.like_count || null,
-      reply_count:   postObj.reply_count || null,
-      repost_count:  postObj.repost_count || null,
-      taken_at:      postObj.taken_at
-        ? new Date(postObj.taken_at * 1000).toISOString() : null,
-      author: {
-        username:    postObj.user?.username || null,
-        full_name:   postObj.user?.full_name || null,
-        avatar:      postObj.user?.profile_pic_url || null,
-        verified:    postObj.user?.is_verified || false,
-        followers:   postObj.user?.follower_count || null,
-      }
-    }
+      title: caption || meta("og:description") || meta("og:title"),
+      author,
+      stats,
+      date,
+      link: postUrl,
+      shortcode: code,
+      durasi: duration,
+      thumbnail: rootThumbnail,
+      total_media: media.length,
+      media_downloads: media
+    };
   }
 
-  app.get('/dl/threads', async (req, res) => {
+  app.get("/download/threads", async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
-      if (!url.includes('threads.')) return res.json({ status: false, message: 'URL debe ser de Threads' })
+      const postUrl = String(req.query.url || "").trim();
 
-      const targetUrl = url.replace('threads.com', 'threads.net')
-      const code = getThreadId(targetUrl)
-      const username = getUsername(targetUrl)
-
-      const response = await axios.get(targetUrl, {
-        headers: {
-          'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_voiced.html)',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.5',
-        }
-      })
-
-      const $ = cheerio.load(response.data)
-      let postObj = null
-
-      $('script[type="application/json"]').each((i, el) => {
-        try {
-          const json = JSON.parse($(el).text().trim())
-          if (!postObj) postObj = findPostObject(json, code)
-        } catch {}
-      })
-
-      const mediaList = []
-      const seenUrls = new Set()
-
-      if (postObj) {
-        parseMedia(postObj, mediaList, seenUrls)
-      } else {
-        $('script[type="application/json"]').each((i, el) => {
-          try {
-            parseMedia(JSON.parse($(el).text().trim()), mediaList, seenUrls)
-          } catch {}
-        })
+      if (!postUrl) {
+        return res.status(400).json({ status: false, error: "El parámetro url es obligatorio" });
       }
 
-      if (!mediaList.length)
-        return res.json({ status: false, error: 'No se encontraron medios en este post' })
+      let parsed;
+      try {
+        parsed = new URL(postUrl);
+      } catch (_) {
+        return res.status(400).json({ status: false, error: "URL no válida" });
+      }
 
-      const info = extractInfo(postObj)
+      if (!["threads.com", "www.threads.com", "threads.net", "www.threads.net"].includes(parsed.hostname)) {
+        return res.status(400).json({ status: false, error: "La URL debe pertenecer a Threads" });
+      }
 
-      res.json({
+      const response = await axios.get(postUrl, {
+        headers: DEFAULT_HEADERS,
+        timeout: 20000,
+        validateStatus: () => true
+      });
+
+      if (response.status < 200 || response.status >= 300) {
+        return res.status(response.status).json({
+          status: false,
+          error: `No se pudo obtener la publicación. HTTP ${response.status}`
+        });
+      }
+
+      const html = typeof response.data === "string" ? response.data : JSON.stringify(response.data);
+      const data = extractPost(html, postUrl);
+
+      if (!data.title && !data.author.username && !data.total_media) {
+        return res.status(404).json({
+          status: false,
+          error: "No se pudieron extraer los datos de la publicación. Threads puede requerir acceso o mostrar una página limitada."
+        });
+      }
+
+      return res.json({
         status: true,
-        code,
-        url: targetUrl,
-        post_url: `https://www.threads.net/@${username || info.author?.username}/post/${code}`,
-        caption:      info.caption,
-        taken_at:     info.taken_at,
-        stats: {
-          likes:    info.like_count,
-          replies:  info.reply_count,
-          reposts:  info.repost_count,
-        },
-        author:       info.author,
-        total_media:  mediaList.length,
-        medias:       mediaList
-      })
-
+        source: "threads",
+        data
+      });
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      return res.status(err.response?.status || 500).json({
+        status: false,
+        error: err.message || "Error al procesar la publicación"
+      });
     }
-  })
-
-}
+  });
+};
