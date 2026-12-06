@@ -1,272 +1,401 @@
-const axios = require('axios')
+
+const axios = require('axios');
 
 module.exports = function (app) {
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-
-  const HEADERS = {
-    'User-Agent': UA,
+  const DEFAULT_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
     'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
     Origin: 'https://www.bilibili.tv',
     Referer: 'https://www.bilibili.tv/'
+  };
+
+  function extractVideoId(rawInput) {
+    if (typeof rawInput !== 'string') return '';
+    const trimmed = rawInput.trim();
+    const match = trimmed.match(/\/video\/(\d+)/i);
+    if (match && match[1]) return match[1];
+    const digitsOnly = trimmed.match(/^\d+$/);
+    return digitsOnly ? digitsOnly[0] : '';
   }
 
-  function extractAid(input) {
-    if (typeof input !== 'string') return ''
-    const m = input.match(/\/video\/(\d+)/i) || input.match(/[?&]aid=(\d+)/i)
-    if (m) return m[1]
-    return /^\d+$/.test(input.trim()) ? input.trim() : ''
+  function normalizeUrl(urlStr) {
+    if (typeof urlStr !== 'string') return '';
+    let clean = urlStr.trim();
+    if (!clean) return '';
+    clean = clean.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    if (clean.startsWith('//')) clean = `https:${clean}`;
+    return clean;
   }
 
-  function normalizeUrl(u) {
-    if (typeof u !== 'string') return ''
-    let c = u.trim()
-    if (!c) return ''
-    c = c.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&')
-    if (c.startsWith('//')) c = 'https:' + c
-    return c
+  function extractMetaContent(html, attrName, attrValue) {
+    const escapedAttr = attrValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re1 = new RegExp(`<meta[^>]*${attrName}=["']${escapedAttr}["'][^>]*content=["']([^"']*)["'][^>]*>`, 'i');
+    const re2 = new RegExp(`<meta[^>]*content=["']([^"']*)["'][^>]*${attrName}=["']${escapedAttr}["'][^>]*>`, 'i');
+    const m = html.match(re1) || html.match(re2);
+    return m && typeof m[1] === 'string' ? m[1].trim() : '';
   }
 
-  function isMp4(u) {
-    if (!u || typeof u !== 'string') return false
-    const c = normalizeUrl(u)
-    if (!/^https?:\/\//i.test(c)) return false
-    const l = c.toLowerCase()
-    if (l.includes('.m4s') || l.includes('.m3u8') || l.includes('.mpd')) return false
-    if (l.includes('/video/') && l.includes('bilibili.tv')) return false
-    let p = ''
-    try { p = new URL(c).pathname.toLowerCase() } catch { p = l.split('?')[0] }
-    return p.endsWith('.mp4')
+  function extractTitle(html) {
+    const ogTitle = extractMetaContent(html, 'property', 'og:title');
+    if (ogTitle) return ogTitle.replace(/\s*\|\s*bilibili$/i, '').trim();
+
+    const titleMatch = html.match(/<title[^>]*>([^<]*)<\/title>/i);
+    if (titleMatch && titleMatch[1]) {
+      return titleMatch[1]
+        .replace(/\s*-\s*Bstation$/i, '')
+        .replace(/\s*\|\s*bilibili$/i, '')
+        .trim();
+    }
+    return '';
   }
 
-  function scoreMp4(u) {
-    const l = u.toLowerCase()
-    let s = 1
-    if (/\.mp4($|[?#])/i.test(u)) s += 5
-    if (/1080|720|480|360/i.test(l)) s += 2
-    if (l.includes('bstarstatic') || l.includes('bilivideo') || l.includes('biliintl') || l.includes('akamaized') || l.includes('cloudfront')) s += 3
-    if (l.includes('watermark') || l.includes('preview_clip')) s -= 2
-    return s
+  function extractThumbnail(html) {
+    const ogImage = normalizeUrl(extractMetaContent(html, 'property', 'og:image'));
+    if (ogImage && !ogImage.includes('share-cover.png')) return ogImage;
+
+    const picMatch = html.match(/https?:(?:\\u002F|\\\/|\/)+pic\.bstarstatic\.com(?:\\u002F|\\\/|\/)+ugc(?:\\u002F|\\\/|\/)+[a-zA-Z0-9._-]+/i);
+    if (picMatch && picMatch[0]) return normalizeUrl(picMatch[0]);
+    return ogImage || '';
   }
 
-  function collectMp4(node, out, depth = 0) {
-    if (!node || depth > 10 || out.size > 150) return
+  function isStrictMp4Url(urlStr) {
+    if (!urlStr || typeof urlStr !== 'string') return false;
+    const clean = normalizeUrl(urlStr);
+    if (!/^https?:\/\//i.test(clean)) return false;
+    const lower = clean.toLowerCase();
+
+    if (lower.includes('.m4s')) return false;
+    if (lower.includes('.m3u8')) return false;
+    if (lower.includes('.mpd')) return false;
+    if (lower.includes('/video/') && lower.includes('bilibili.tv')) return false;
+
+    let pathname = '';
+    try {
+      pathname = new URL(clean).pathname.toLowerCase();
+    } catch (_) {
+      pathname = lower.split('?')[0];
+    }
+
+    return pathname.endsWith('.mp4');
+  }
+
+  function scoreMp4Url(urlStr) {
+    const lower = urlStr.toLowerCase();
+    let score = 1;
+    if (/\.mp4($|[?#])/i.test(urlStr)) score += 5;
+    if (/1080|720|480|360/i.test(lower)) score += 2;
+
+    if (
+      lower.includes('bstarstatic') ||
+      lower.includes('bilivideo') ||
+      lower.includes('biliintl') ||
+      lower.includes('akamaized') ||
+      lower.includes('cloudfront')
+    ) {
+      score += 3;
+    }
+
+    if (lower.includes('watermark') || lower.includes('preview_clip')) score -= 2;
+    return score;
+  }
+
+  function collectMp4FromObject(node, outSet, depth = 0, parentKey = '') {
+    if (!node || depth > 10 || outSet.size > 150) return;
+
     if (typeof node === 'string') {
-      const n = normalizeUrl(node)
-      if (isMp4(n)) out.add(n)
-      return
+      const norm = normalizeUrl(node);
+      if (isStrictMp4Url(norm)) outSet.add(norm);
+      return;
     }
-    if (Array.isArray(node)) { for (const it of node) collectMp4(it, out, depth + 1); return }
+
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i += 1) {
+        collectMp4FromObject(node[i], outSet, depth + 1, parentKey);
+      }
+      return;
+    }
+
     if (typeof node === 'object') {
-      for (const k of Object.keys(node)) {
-        const kl = k.toLowerCase()
-        if (['audio', 'audios', 'dash', 'subtitle', 'subtitles'].includes(kl)) continue
-        if (['url', 'play_url', 'playurl', 'video_url', 'download_url', 'backup_url', 'backupurl', 'durl'].includes(kl) && typeof node[k] === 'string') {
-          const n = normalizeUrl(node[k])
-          if (isMp4(n)) out.add(n)
+      const keys = Object.keys(node);
+
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        const kl = k.toLowerCase();
+
+        if (kl === 'audio' || kl === 'audios' || kl === 'dash' || kl === 'subtitle' || kl === 'subtitles') {
+          continue;
         }
-        collectMp4(node[k], out, depth + 1)
+
+        if (
+          (kl === 'url' ||
+            kl === 'play_url' ||
+            kl === 'playurl' ||
+            kl === 'video_url' ||
+            kl === 'download_url' ||
+            kl === 'backup_url' ||
+            kl === 'backupurl' ||
+            kl === 'durl') &&
+          typeof node[k] === 'string'
+        ) {
+          const norm = normalizeUrl(node[k]);
+          if (isStrictMp4Url(norm)) outSet.add(norm);
+        }
+
+        collectMp4FromObject(node[k], outSet, depth + 1, k);
       }
     }
   }
 
-  function pickBest(set) {
-    let best = '', bestScore = -999
-    for (const u of set) {
-      if (!isMp4(u)) continue
-      const s = scoreMp4(u)
-      if (s > bestScore) { bestScore = s; best = u }
+  function pickBestMp4(candidates) {
+    let bestUrl = '';
+    let bestScore = -999;
+
+    for (const url of candidates) {
+      if (!isStrictMp4Url(url)) continue;
+      const s = scoreMp4Url(url);
+
+      if (s > bestScore) {
+        bestScore = s;
+        bestUrl = url;
+      }
     }
-    return best
+
+    return bestUrl;
   }
 
-  function extractFromHtml(html) {
-    const out = new Set()
-    const patterns = [
+  function extractEmbeddedStateMp4(html) {
+    const candidates = new Set();
+
+    const jsonScriptPatterns = [
       /<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i,
-      /window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i,
-      /window\.__PLAYINFO__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i,
-      /window\.__NUXT__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i
-    ]
-    for (const p of patterns) {
-      const m = html.match(p)
+      /<script[^>]*>[\s\S]*?window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i,
+      /<script[^>]*>[\s\S]*?window\.__PLAYINFO__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i,
+      /<script[^>]*>[\s\S]*?window\.__NUXT__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i
+    ];
+
+    for (let i = 0; i < jsonScriptPatterns.length; i += 1) {
+      const m = html.match(jsonScriptPatterns[i]);
+
       if (m && m[1]) {
-        try { collectMp4(JSON.parse(m[1].trim()), out) } catch {}
+        try {
+          const parsed = JSON.parse(m[1].trim());
+          collectMp4FromObject(parsed, candidates);
+        } catch (_) {}
       }
     }
-    if (out.size) return pickBest(out)
 
-    const norm = html.replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&')
-    const matches = norm.match(/https?:\/\/[^\s"'<>\\)]+\.mp4(?:[?#][^\s"'<>\\)]*)?/gi) || []
-    for (const m of matches) {
-      const c = normalizeUrl(m.replace(/[,;\]}]+$/, ''))
-      if (isMp4(c)) out.add(c)
-    }
-    return pickBest(out)
+    return pickBestMp4(candidates);
   }
 
-  async function getPlayUrl(aid, pageUrl) {
-    const configs = [
-      { s_locale: 'id_ID', platform: 'web', aid, qn: '120', type: '0', device: 'wap', fourk: '1', fnval: '1', fnver: '0' },
-      { s_locale: 'id_ID', platform: 'web', aid, qn: '80', type: '0', device: 'wap', fourk: '1', fnval: '1', fnver: '0' },
-      { s_locale: 'id_ID', platform: 'web', aid, qn: '64', type: '0', device: 'wap', fourk: '0', fnval: '1', fnver: '0' },
-      { s_locale: 'id_ID', platform: 'web', aid, qn: '32', type: '0' },
-      { s_locale: 'id_ID', platform: 'h5', aid, qn: '64', type: '0', fnval: '1' }
-    ]
-    const out = new Set()
-    for (const params of configs) {
+  function extractMp4FromHtml(html) {
+    const fromState = extractEmbeddedStateMp4(html);
+    if (fromState) return fromState;
+
+    const normalizedHtml = html
+      .replace(/\\u002F/gi, '/')
+      .replace(/\\\//g, '/')
+      .replace(/&amp;/g, '&');
+
+    const regexMatches = normalizedHtml.match(/https?:\/\/[^\s"'<>\\)]+\.mp4(?:[?#][^\s"'<>\\)]*)?/gi) || [];
+    const candidates = new Set();
+
+    for (let i = 0; i < regexMatches.length; i += 1) {
+      const clean = normalizeUrl(regexMatches[i].replace(/[,;\]}]+$/, ''));
+      if (isStrictMp4Url(clean)) candidates.add(clean);
+    }
+
+    return pickBestMp4(candidates);
+  }
+
+  async function fetchPlayUrlMp4(aid, pageUrl) {
+    if (!aid) return '';
+
+    const requestConfigs = [
+      {
+        url: 'https://api.bilibili.tv/intl/gateway/web/playurl',
+        params: {
+          s_locale: 'id_ID',
+          platform: 'web',
+          aid,
+          qn: '64',
+          type: '0',
+          device: 'wap',
+          fourk: '0',
+          fnval: '1',
+          fnver: '0'
+        }
+      },
+      {
+        url: 'https://api.bilibili.tv/intl/gateway/web/playurl',
+        params: {
+          s_locale: 'id_ID',
+          platform: 'web',
+          aid,
+          qn: '64',
+          type: '0',
+          device: 'html5',
+          fourk: '0',
+          fnval: '1',
+          fnver: '0'
+        }
+      },
+      {
+        url: 'https://api.bilibili.tv/intl/gateway/web/playurl',
+        params: {
+          s_locale: 'id_ID',
+          platform: 'web',
+          aid,
+          qn: '64',
+          type: '0'
+        }
+      },
+      {
+        url: 'https://api.bilibili.tv/intl/gateway/m/playurl',
+        params: {
+          s_locale: 'id_ID',
+          platform: 'h5',
+          aid,
+          qn: '64',
+          type: '0',
+          fnval: '1'
+        }
+      }
+    ];
+
+    const candidates = new Set();
+
+    for (let i = 0; i < requestConfigs.length; i += 1) {
+      const cfg = requestConfigs[i];
+
       try {
-        const url = params.platform === 'h5'
-          ? 'https://api.bilibili.tv/intl/gateway/m/playurl'
-          : 'https://api.bilibili.tv/intl/gateway/web/playurl'
-        const r = await axios.get(url, {
-          params,
-          headers: { ...HEADERS, Accept: 'application/json, text/plain, */*', Referer: pageUrl },
+        const res = await axios.get(cfg.url, {
+          params: cfg.params,
+          headers: {
+            ...DEFAULT_HEADERS,
+            Accept: 'application/json, text/plain, */*',
+            Referer: pageUrl
+          },
           timeout: 15000,
           validateStatus: () => true
-        })
-        if (r.status >= 200 && r.status < 300 && r.data) {
-          collectMp4(r.data, out)
-          const best = pickBest(out)
-          if (best) return best
+        });
+
+        if (res.status >= 200 && res.status < 300 && res.data) {
+          collectMp4FromObject(res.data, candidates);
+          const best = pickBestMp4(candidates);
+          if (best) return best;
         }
-      } catch {}
+      } catch (_) {}
     }
-    return pickBest(out)
+
+    return pickBestMp4(candidates);
   }
 
-  async function scrape(url) {
-    const r = await axios.get(url, {
-      headers: HEADERS,
-      timeout: 20000,
-      validateStatus: () => true
-    })
+  async function scrape(input) {
+    const sourceUrl = typeof input === 'string' && input.trim() ? input.trim() : '';
 
-    if (r.status < 200 || r.status >= 400 || typeof r.data !== 'string') {
-      throw new Error(`bilibili.tv respondió HTTP ${r.status}`)
+    if (!sourceUrl) {
+      return {
+        ok: false,
+        source: 'bilibili.tv',
+        input: null,
+        status: 400,
+        error: 'El parámetro url es obligatorio'
+      };
     }
 
-    const html = r.data
-    const titleMatch = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
-    const coverMatch = html.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i)
-
-    const title = titleMatch ? titleMatch[1].replace(/\s*\|\s*bilibili$/i, '').trim() : null
-    const cover = coverMatch ? normalizeUrl(coverMatch[1]) : null
-
-    const aid = extractAid(url)
-
-    let downloadUrl = extractFromHtml(html)
-    if (!downloadUrl && aid) downloadUrl = await getPlayUrl(aid, url)
-    if (!isMp4(downloadUrl)) downloadUrl = ''
-
-    if (!downloadUrl) {
-      throw new Error('No se encontró URL .mp4 directa del video')
-    }
-
-    return {
-      title,
-      thumbnail: cover,
-      aid: aid || null,
-      downloadUrl,
-      format: 'mp4'
-    }
-  }
-
-  // ⬇️ /dl/bilibili?url=...&expire=60
-  app.get('/dl/bilibili', async (req, res) => {
     try {
-      const { url, expire = 60 } = req.query
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parámetro ?url='
-        })
-      }
-
-      const aid = extractAid(url)
-      if (!aid) {
-        return res.status(400).json({
-          status: false,
-          message: 'URL de BiliBili inválida'
-        })
-      }
-
-      const data = await scrape(url)
-
-      const BASE = `${req.protocol}://${req.get('host')}`
-
-      const file = await axios.get(`https://nexus-cloud-3zf2.onrender.com/file`, {
-        params: {
-          url: data.downloadUrl,
-          expire
-        },
-        timeout: 60000
-      })
-
-      if (!file.data?.status || !file.data?.data?.dl) {
-        throw new Error('No se pudo generar el enlace personalizado')
-      }
-
-      return res.json({
-        status: true,
-        data: {
-          title: data.title,
-          thumbnail: data.thumbnail,
-          aid: data.aid,
-          format: data.format,
-          dl: file.data.data.dl
-        }
-      })
-
-    } catch (err) {
-      return res.status(500).json({
-        status: false,
-        message: err.message || 'No se pudo descargar el video'
-      })
-    }
-  })
-
-  // ℹ️ /dl/bilibili/info?url=...
-  app.get('/dl/bilibili/info', async (req, res) => {
-    try {
-      const { url } = req.query
-
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parámetro ?url='
-        })
-      }
-
-      const r = await axios.get(url, {
-        headers: HEADERS,
+      const response = await axios.get(sourceUrl, {
+        headers: DEFAULT_HEADERS,
         timeout: 20000,
         validateStatus: () => true
-      })
+      });
 
-      if (r.status < 200 || r.status >= 400 || typeof r.data !== 'string') {
-        throw new Error(`bilibili.tv respondió HTTP ${r.status}`)
+      const status = response.status;
+      const html = typeof response.data === 'string' ? response.data : '';
+
+      if (status < 200 || status >= 400 || !html) {
+        return {
+          ok: false,
+          source: 'bilibili.tv',
+          input: sourceUrl,
+          status,
+          error: `No se pudo obtener la página del video (HTTP ${status})`
+        };
       }
 
-      const html = r.data
-      const titleMatch = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
-      const coverMatch = html.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i)
+      const title = extractTitle(html);
+      const thumbnail = extractThumbnail(html);
+      const aid = extractVideoId(sourceUrl);
 
-      return res.json({
-        status: true,
+      let downloadUrl = extractMp4FromHtml(html);
+
+      if (!downloadUrl && aid) {
+        downloadUrl = await fetchPlayUrlMp4(aid, sourceUrl);
+      }
+
+      if (!isStrictMp4Url(downloadUrl)) downloadUrl = '';
+
+      return {
+        ok: true,
+        source: 'bilibili.tv',
+        input: sourceUrl,
+        status,
         data: {
-          title: titleMatch ? titleMatch[1].replace(/\s*\|\s*bilibili$/i, '').trim() : null,
-          thumbnail: coverMatch ? normalizeUrl(coverMatch[1]) : null,
-          aid: extractAid(url) || null
+          title: title || null,
+          thumbnail: thumbnail || null,
+          downloadUrl: downloadUrl || null,
+          format: downloadUrl ? 'mp4' : null
         }
-      })
-
+      };
     } catch (err) {
-      return res.status(500).json({
-        status: false,
-        message: err.message || 'No se pudo obtener info'
-      })
+      return {
+        ok: false,
+        source: 'bilibili.tv',
+        input: sourceUrl,
+        status: err && err.response ? err.response.status : 0,
+        error: err && err.message ? err.message : 'Ocurrió un error al extraer el video'
+      };
     }
-  })
-}
+  }
+
+  app.get('/download/bilibili', async (req, res) => {
+    const url = req.query.url;
+
+    if (!url) {
+      return res.status(400).json({
+        ok: false,
+        error: 'El parámetro url es obligatorio',
+        example: '/download/bilibili?url=https://www.bilibili.tv/id/video/123456'
+      });
+    }
+
+    let parsed;
+
+    try {
+      parsed = new URL(url);
+    } catch (_) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La URL no es válida'
+      });
+    }
+
+    if (!['bilibili.tv', 'www.bilibili.tv'].includes(parsed.hostname)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Solo se permiten enlaces de bilibili.tv'
+      });
+    }
+
+    if (!extractVideoId(url)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'No se pudo identificar el ID del video'
+      });
+    }
+
+    const result = await scrape(url);
+    return res.status(result.ok ? 200 : result.status || 500).json(result);
+  });
+};
