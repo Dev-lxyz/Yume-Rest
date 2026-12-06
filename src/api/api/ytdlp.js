@@ -110,7 +110,6 @@ module.exports = function (app) {
     }
   })
 
-  // ─── /dl/ytdlp ───
   app.get('/dl/ytdlp', async (req, res) => {
     const { url, q, format } = req.query
     const target = url || (q ? `ytsearch1:${q}` : null)
