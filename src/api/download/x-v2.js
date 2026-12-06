@@ -893,7 +893,7 @@ module.exports = function (app) {
     };
   }
 
-  app.get("/download/twitter", async (req, res) => {
+  app.get("/dl/twitter", async (req, res) => {
     try {
       const url = String(req.query.url || "").trim();
 

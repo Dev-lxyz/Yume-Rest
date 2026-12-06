@@ -1,260 +1,735 @@
-const fs = require('fs')
-const https = require('https')
-const http = require('http')
-const path = require('path')
+
+const axios = require('axios');
+const https = require('https');
+const vm = require('vm');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 
 module.exports = function (app) {
+  const BASE = 'https://chat.deepseek.com/api/v0';
+  const STATIC = 'https://static.deepseek.com/chat/static';
+  const TOKEN_FILE = path.join(process.cwd(), 'token.txt');
 
-  const AUTH_TOKEN = '6BlcX27kt9QGTSn5AffdmdJ9BXNURnT4jeoq8XsmDT4KSB5H4tohd+pDNiDIZO3M'
-  const HIF_LEIM = '4GtkyddaB/QtHQRosDzjN7XBB17zmWBmKTynFHDWe8hat/zVwEwBm+k=.KLuEh0+vYL3DkPZo'
-  const HISTORY_FILE = path.join(__dirname, 'deepseek-history.json')
+  const headers = {
+    'x-client-platform': 'android',
+    'x-client-version': '2.10.0',
+    'x-client-locale': 'id',
+    'x-client-bundle-id': 'com.deepseek.chat',
+    'x-client-timezone-offset': '25200',
+    'x-device-model': 'RMX3085',
+    'x-rangers-id': '7928357543624075270',
+    'x-device-id': '7LZ22sTjo48eR1ML81zTGzz6ezKAFqiSNrzYN6qs46E=',
+    'x-shumei-device-id': 'BXUdpLorzHOxzhmZ+/MYFHxvNrVSuSi1quzJxEEEvvorgg2/h8rTG9qWOV1Smfl4IV7hOzQ6nkZAxx1g+relwvw==',
+    'user-agent': 'DeepSeek/2.10.0 Android/33',
+    accept: 'application/json',
+    'accept-charset': 'UTF-8',
+    'accept-encoding': 'gzip'
+  };
 
-  const RC_U32 = new Uint32Array([
-    0x00000001,0x00000000,0x00008082,0x00000000,0x0000808A,0x80000000,
-    0x80008000,0x80000000,0x0000808B,0x00000000,0x80000001,0x00000000,
-    0x80008081,0x80000000,0x00008009,0x80000000,0x0000008A,0x00000000,
-    0x00000088,0x00000000,0x80008009,0x00000000,0x8000000A,0x00000000,
-    0x8000808B,0x00000000,0x0000008B,0x80000000,0x00008089,0x80000000,
-    0x00008003,0x80000000,0x00008002,0x80000000,0x00000080,0x80000000,
-    0x0000800A,0x00000000,0x8000000A,0x80000000,0x80008081,0x80000000,
-    0x00008080,0x80000000,0x80000001,0x00000000,0x80008008,0x80000000,
-  ])
-  const rho = [0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14]
-  const piMap = [0,10,20,5,15,16,1,11,21,6,7,17,2,12,22,23,8,18,3,13,14,24,9,19,4]
-  const RATE = 136
-  const _c = new Uint32Array(10)
-  const _d = new Uint32Array(10)
-  const _b = new Uint32Array(50)
+  let workerCache = null;
+  let wasmCache = null;
 
-  function keccakF(state) {
-    for (let round = 1; round < 24; round++) {
-      for (let x = 0; x < 5; x++) {
-        _c[2*x] = state[2*x]^state[2*(x+5)]^state[2*(x+10)]^state[2*(x+15)]^state[2*(x+20)]
-        _c[2*x+1] = state[2*x+1]^state[2*(x+5)+1]^state[2*(x+10)+1]^state[2*(x+15)+1]^state[2*(x+20)+1]
-      }
-      for (let x = 0; x < 5; x++) {
-        const nx=(x+1)%5, px=(x+4)%5
-        const clo=_c[2*nx], chi=_c[2*nx+1]
-        _d[2*x]=_c[2*px]^((clo<<1|chi>>>31)>>>0)
-        _d[2*x+1]=_c[2*px+1]^((chi<<1|clo>>>31)>>>0)
-      }
-      for (let i = 0; i < 25; i++) {
-        const x=i%5
-        const lo=state[2*i]^_d[2*x], hi=state[2*i+1]^_d[2*x+1]
-        const k=rho[i]
-        let rlo, rhi
-        if (k===0){rlo=lo;rhi=hi}
-        else if (k<32){rlo=(lo<<k|hi>>>(32-k))>>>0;rhi=(hi<<k|lo>>>(32-k))>>>0}
-        else if (k===32){rlo=hi;rhi=lo}
-        else{const k2=k-32;rlo=(hi<<k2|lo>>>(32-k2))>>>0;rhi=(lo<<k2|hi>>>(32-k2))>>>0}
-        const p=piMap[i]
-        _b[2*p]=rlo;_b[2*p+1]=rhi
-      }
-      for (let y = 0; y < 5; y++) {
-        const rb=5*y
-        const i0=rb,i1=rb+1,i2=rb+2,i3=rb+3,i4=rb+4
-        state[2*i0]=_b[2*i0]^(~_b[2*i1]&_b[2*i2]);state[2*i0+1]=_b[2*i0+1]^(~_b[2*i1+1]&_b[2*i2+1])
-        state[2*i1]=_b[2*i1]^(~_b[2*i2]&_b[2*i3]);state[2*i1+1]=_b[2*i1+1]^(~_b[2*i2+1]&_b[2*i3+1])
-        state[2*i2]=_b[2*i2]^(~_b[2*i3]&_b[2*i4]);state[2*i2+1]=_b[2*i2+1]^(~_b[2*i3+1]&_b[2*i4+1])
-        state[2*i3]=_b[2*i3]^(~_b[2*i4]&_b[2*i0]);state[2*i3+1]=_b[2*i3+1]^(~_b[2*i4+1]&_b[2*i0+1])
-        state[2*i4]=_b[2*i4]^(~_b[2*i0]&_b[2*i1]);state[2*i4+1]=_b[2*i4+1]^(~_b[2*i0+1]&_b[2*i1+1])
-      }
-      state[0]^=RC_U32[2*round];state[1]^=RC_U32[2*round+1]
+  function readToken() {
+    if (process.env.DS_TOKEN) return process.env.DS_TOKEN.trim();
+
+    try {
+      return fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+    } catch (_) {
+      return null;
     }
   }
 
-  function absorb(state, data) {
-    for (let i = 0; i < 17; i++) {
-      const bo=i*8
-      state[2*i]^=(data[bo]|(data[bo+1]<<8)|(data[bo+2]<<16)|(data[bo+3]<<24))>>>0
-      state[2*i+1]^=(data[bo+4]|(data[bo+5]<<8)|(data[bo+6]<<16)|(data[bo+7]<<24))>>>0
-    }
-  }
-
-  function solvePow(challenge, salt, expireAt, difficulty) {
-    const prefixStr = salt+'_'+expireAt+'_'
-    const prefix = Buffer.from(prefixStr)
-    const baseState = new Uint32Array(50)
-    let off = 0
-    while (off+RATE <= prefix.length) { absorb(baseState, prefix.subarray(off)); keccakF(baseState); off+=RATE }
-    const tailLen = prefix.length-off
-    const target = Buffer.from(challenge, 'hex')
-    const t = new Uint32Array(8)
-    for (let i = 0; i < 4; i++) {
-      const bo=i*8
-      t[2*i]=(target[bo]|(target[bo+1]<<8)|(target[bo+2]<<16)|(target[bo+3]<<24))>>>0
-      t[2*i+1]=(target[bo+4]|(target[bo+5]<<8)|(target[bo+6]<<16)|(target[bo+7]<<24))>>>0
-    }
-    const numBuf=Buffer.alloc(20), buf=Buffer.alloc(RATE), s=new Uint32Array(50), buf2=Buffer.alloc(RATE)
-    prefix.copy(buf,0,off)
-    for (let n = 0; n < difficulty; n++) {
-      s.set(baseState)
-      let pos=20
-      if (n===0){pos=19;numBuf[pos]=0x30}
-      else{let tmp=n;while(tmp>0){pos--;numBuf[pos]=0x30+(tmp%10);tmp=Math.floor(tmp/10)}}
-      const numLen=20-pos, totalTail=tailLen+numLen
-      if (totalTail<RATE) {
-        buf.fill(0,tailLen);numBuf.copy(buf,tailLen,pos,pos+numLen)
-        buf[totalTail]=0x06;buf[RATE-1]=0x80
-        absorb(s,buf);keccakF(s)
-      } else {
-        buf.fill(0,tailLen);const fcl=RATE-tailLen
-        numBuf.copy(buf,tailLen,pos,pos+fcl);absorb(s,buf);keccakF(s)
-        const rem=totalTail-RATE;buf2.fill(0)
-        numBuf.copy(buf2,0,pos+fcl,pos+fcl+rem)
-        buf2[rem]=0x06;buf2[RATE-1]=0x80;absorb(s,buf2);keccakF(s)
-      }
-      if(s[0]===t[0]&&s[1]===t[1]&&s[2]===t[2]&&s[3]===t[3]&&s[4]===t[4]&&s[5]===t[5]&&s[6]===t[6]&&s[7]===t[7]) return n
-    }
-    return -1
-  }
-
-  function mkHeaders(extra = {}) {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${AUTH_TOKEN}`,
-      'x-client-bundle-id': 'com.deepseek.chat',
-      'x-client-platform': 'web',
-      'x-client-version': '2.2.0',
-      'x-client-locale': 'es_US',
-      'x-client-timezone-offset': String(-new Date().getTimezoneOffset()),
-      'x-client-timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
-      'x-hif-leim': HIF_LEIM,
-      ...extra,
-    }
-  }
-
-  function apiReq(method, url, hdrs, body, onData) {
+  function download(url) {
     return new Promise((resolve, reject) => {
-      const u = new URL(url)
-      const mod = u.protocol === 'https:' ? https : http
-      const req = mod.request({ hostname: u.hostname, path: u.pathname, method, headers: hdrs }, res => {
-        const ct = res.headers['content-type'] || ''
-        if (onData && ct.includes('text/event-stream')) {
-          let buf='', text='', app=false, rid=null
-          const flush = () => {
-            const ls=buf.split('\n'); buf=ls.pop()||''
-            for (const line of ls) {
-              const t=line.trim()
-              if (!t||t.startsWith('event: ')||!t.startsWith('data: ')) continue
-              const d=t.slice(6); if (d==='[DONE]') continue
-              try {
-                const j=JSON.parse(d)
-                if (j.response_message_id) rid=j.response_message_id
-                let token=''
-                if (j.p==='response/fragments/-1/content'&&j.o==='APPEND'){token=j.v;app=true}
-                else if (app&&typeof j.v==='string') token=j.v
-                else if (!app&&j.v?.response?.fragments?.[0]?.content) token=j.v.response.fragments[0].content
-                if (j.o==='BATCH') app=false
-                if (token){text+=token;onData(token)}
-              } catch {}
-            }
-          }
-          res.on('data', c=>{buf+=c;flush()})
-          res.on('end', ()=>{if(buf.trim()){buf+='\n';flush()}; resolve({text,rid})})
-        } else {
-          let data=''
-          res.on('data', c=>data+=c)
-          res.on('end', ()=>{ try{resolve(JSON.parse(data))}catch{resolve(data)} })
+      https.get(url, res => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`No se pudo descargar recurso: HTTP ${res.statusCode}`));
         }
-      })
-      req.on('error', reject)
-      req.setTimeout(60000, ()=>req.destroy(new Error('Timeout')))
-      if (body) req.write(JSON.stringify(body))
-      req.end()
-    })
+
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('end', () => resolve(Buffer.concat(chunks)));
+        res.on('error', reject);
+      }).on('error', reject);
+    });
   }
 
-  function loadHistory() {
-    try { return JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8')) }
-    catch { return { lastSessionId: null, sessions: {} } }
+  async function loadAssets() {
+    if (!workerCache) {
+      workerCache = (await download(`${STATIC}/33614.25c7f8f220.js`)).toString();
+    }
+
+    if (!wasmCache) {
+      wasmCache = await download(`${STATIC}/sha3_wasm_bg.7b9ca65ddd.wasm`);
+    }
+
+    return {
+      workerScript: workerCache,
+      wasmBuffer: wasmCache
+    };
   }
 
-  function saveHistory(history) {
-    fs.writeFileSync(HISTORY_FILE, JSON.stringify(history, null, 2))
+  function buildPowToken(payload, answer) {
+    return Buffer.from(JSON.stringify({
+      algorithm: payload.algorithm,
+      challenge: payload.challenge,
+      salt: payload.salt,
+      answer,
+      signature: payload.signature,
+      target_path: payload.target_path
+    })).toString('base64');
   }
 
-  async function chat(sessionId, message, systemPrompt, history) {
-    const phRes = await apiReq('POST',
-      'https://chat.deepseek.com/api/v0/chat/create_pow_challenge',
-      mkHeaders(), { target_path: '/api/v0/chat/completion' }
-    )
-    if (phRes.code !== 0) throw new Error('PoW challenge failed')
-    const ch = phRes.data.biz_data.challenge
-    const nonce = solvePow(ch.challenge, ch.salt, ch.expire_at, ch.difficulty || 144000)
-    if (nonce === -1) throw new Error('PoW solving failed')
+  async function solvePow(payload) {
+    const cleanPayload = {
+      algorithm: payload.algorithm,
+      challenge: payload.challenge,
+      salt: payload.salt,
+      difficulty: payload.difficulty,
+      signature: payload.signature,
+      expireAt: payload.expire_at || payload.expireAt
+    };
 
-    const powHeader = Buffer.from(JSON.stringify({
-      algorithm: 'DeepSeekHashV1',
-      challenge: ch.challenge,
-      salt: ch.salt,
-      answer: nonce,
-      signature: ch.signature,
-      target_path: ch.target_path || '/api/v0/chat/completion',
-    })).toString('base64')
+    const { workerScript, wasmBuffer } = await loadAssets();
 
-    if (!history.sessions[sessionId]) history.sessions[sessionId] = { messages: [], lastResponseId: null }
-    const parentId = history.sessions[sessionId].lastResponseId
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('PoW timeout')), 60000);
 
-    let fullText = ''
-    const result = await apiReq('POST',
-      'https://chat.deepseek.com/api/v0/chat/completion',
-      mkHeaders({ 'x-ds-pow-response': powHeader }),
-      {
-        chat_session_id: sessionId,
-        parent_message_id: parentId,
-        model_type: 'default',
-        prompt: message,
-        ref_file_ids: [],
-        thinking_enabled: false,
-        search_enabled: false,
-        action: null,
-        preempt: false,
-        system_prompt: systemPrompt || 'Eres un asistente útil.'
+      const sandbox = {
+        console: {
+          log: () => {},
+          warn: () => {},
+          error: () => {}
+        },
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        TextEncoder,
+        TextDecoder,
+        URL,
+        Response,
+        WebAssembly,
+        crypto,
+        location: {
+          href: `${STATIC}/33614.25c7f8f220.js`,
+          origin: 'https://static.deepseek.com',
+          toString: () => `${STATIC}/33614.25c7f8f220.js`
+        },
+        fetch: async input => {
+          if (String(input).includes('wasm')) {
+            return new Response(wasmBuffer, {
+              headers: { 'content-type': 'application/wasm' }
+            });
+          }
+
+          throw new Error('Blocked ' + input);
+        },
+        postMessage: msg => {
+          if (msg && msg.type === 'pow-answer') {
+            clearTimeout(timer);
+            resolve(buildPowToken(payload, msg.answer.answer));
+          } else if (msg && msg.type === 'pow-error') {
+            clearTimeout(timer);
+            reject(new Error(
+              'PoW error: ' +
+              (msg.error?.message || JSON.stringify(msg.error))
+            ));
+          }
+        }
+      };
+
+      sandbox.self = sandbox;
+      sandbox.window = sandbox;
+      sandbox.globalThis = sandbox;
+
+      const ctx = vm.createContext(sandbox);
+
+      try {
+        vm.runInContext(workerScript, ctx);
+
+        setTimeout(() => {
+          const handler = sandbox.onmessage || sandbox.self.onmessage;
+
+          if (!handler) {
+            clearTimeout(timer);
+            return reject(new Error('Worker no tiene onmessage'));
+          }
+
+          handler({
+            data: {
+              type: 'pow-challenge',
+              challenge: cleanPayload
+            }
+          });
+        }, 500);
+      } catch (error) {
+        clearTimeout(timer);
+        reject(error);
+      }
+    });
+  }
+
+  async function getPowToken(token, targetPath) {
+    const r = await axios.post(`${BASE}/chat/create_pow_challenge`, {
+      target_path: targetPath
+    }, {
+      headers: {
+        ...headers,
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
       },
-      token => { fullText += token }
-    )
+      timeout: 30000
+    });
 
-    const text = result.text || fullText
-    const rid  = result.rid
+    const challenge = r.data?.data?.biz_data?.challenge;
 
-    history.sessions[sessionId].messages.push(
-      { role: 'user', content: message },
-      { role: 'assistant', content: text }
-    )
-    history.sessions[sessionId].lastResponseId = rid
-    history.lastSessionId = sessionId
-    saveHistory(history)
+    if (r.data?.code !== 0 || !challenge) {
+      throw new Error(r.data?.data?.biz_msg || r.data?.message || 'No se pudo obtener el challenge PoW');
+    }
 
-    return { text, sessionId }
+    return solvePow(challenge);
   }
-  
+
+  function checkResponse(data) {
+    const biz = data?.data;
+
+    if (data?.code !== 0 || (biz?.biz_code !== undefined && biz.biz_code !== 0)) {
+      const message = biz?.biz_msg || data?.message || 'Error en DeepSeek';
+
+      if (/too many|frequent|rate limit|demasiad|频繁/i.test(message)) {
+        throw new Error('Límite de solicitudes alcanzado. Espera un momento e inténtalo nuevamente.');
+      }
+
+      throw new Error(message);
+    }
+
+    return biz?.biz_data;
+  }
+
+  async function createSession(token) {
+    const r = await axios.post(`${BASE}/chat_session/create`, {}, {
+      headers: {
+        ...headers,
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json'
+      },
+      timeout: 30000
+    });
+
+    const biz = checkResponse(r.data);
+    const id = biz?.chat_session?.id;
+
+    if (!id) throw new Error('DeepSeek no devolvió el ID de sesión');
+
+    return id;
+  }
+
+  function fragmentOp(state, id, op) {
+    if (!op || typeof op !== 'object') return;
+
+    const frag = state.fragments.get(id) || {
+      id,
+      content: ''
+    };
+
+    if (op.p === 'content' && typeof op.v === 'string') {
+      frag.content = op.o === 'SET'
+        ? op.v
+        : (frag.content || '') + op.v;
+
+      state.fragments.set(id, frag);
+    } else if (op.p === 'references' && Array.isArray(op.v)) {
+      frag.references = op.v;
+      state.fragments.set(id, frag);
+    } else if (op.p === 'results' && Array.isArray(op.v)) {
+      frag.results = op.v;
+      state.fragments.set(id, frag);
+    }
+  }
+
+  function applyEvent(state, data) {
+    if (typeof data === 'string') {
+      if (data === '[DONE]') return;
+
+      try {
+        data = JSON.parse(data);
+      } catch (_) {
+        return;
+      }
+    }
+
+    if (!data || typeof data !== 'object') return;
+
+    if (data.type === 'error' && data.finish_reason) {
+      state.error = data.content || data.finish_reason;
+      state.finishReason = data.finish_reason;
+      return;
+    }
+
+    if (data.v?.response) {
+      const resp = data.v.response;
+
+      if (resp.message_id) state.messageId = resp.message_id;
+
+      for (const f of resp.fragments || []) {
+        state.fragments.set(f.id, { ...f });
+        state.lastId = Math.max(state.lastId, f.id);
+      }
+
+      return;
+    }
+
+    if (data.p === 'response' && data.o === 'BATCH' && Array.isArray(data.v)) {
+      for (const item of data.v) {
+        if (item.p === 'fragments' && Array.isArray(item.v)) {
+          for (const f of item.v) {
+            state.fragments.set(f.id, { ...f });
+            state.lastId = Math.max(state.lastId, f.id);
+          }
+        }
+      }
+
+      return;
+    }
+
+    if (data.p === 'response/fragments' && Array.isArray(data.v)) {
+      for (const f of data.v) {
+        state.fragments.set(f.id, {
+          ...(state.fragments.get(f.id) || {}),
+          ...f
+        });
+
+        state.lastId = Math.max(state.lastId, f.id);
+      }
+
+      return;
+    }
+
+    const batch = typeof data.p === 'string'
+      ? data.p.match(/^response\/fragments\/(-?\d+)$/)
+      : null;
+
+    if (batch && data.o === 'BATCH' && Array.isArray(data.v)) {
+      const id = Number(batch[1]) < 0
+        ? state.lastId
+        : Number(batch[1]);
+
+      for (const op of data.v) fragmentOp(state, id, op);
+      return;
+    }
+
+    const content = typeof data.p === 'string'
+      ? data.p.match(/^response\/fragments\/(-?\d+)\/content$/)
+      : null;
+
+    if (content && typeof data.v === 'string') {
+      const id = Number(content[1]) < 0
+        ? state.lastId
+        : Number(content[1]);
+
+      fragmentOp(state, id, {
+        p: 'content',
+        o: data.o,
+        v: data.v
+      });
+
+      return;
+    }
+
+    if (
+      Array.isArray(data.v) &&
+      data.v.length &&
+      typeof data.v[0] === 'object' &&
+      data.v[0].p
+    ) {
+      for (const op of data.v) {
+        fragmentOp(state, state.lastId, op);
+      }
+
+      return;
+    }
+
+    if (typeof data.v === 'string' && !data.p) {
+      fragmentOp(state, state.lastId, {
+        p: 'content',
+        o: data.o || 'APPEND',
+        v: data.v
+      });
+    }
+  }
+
+  function parseSSE(state, chunk) {
+    state.buffer += chunk.toString();
+
+    const blocks = state.buffer.split(/\r?\n\r?\n/);
+    state.buffer = blocks.pop() || '';
+
+    for (const block of blocks) {
+      let data = '';
+
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith('data:')) {
+          data += (data ? '\n' : '') + line.slice(5).trim();
+        }
+      }
+
+      if (data) applyEvent(state, data);
+    }
+  }
+
+  function collect(state) {
+    const frags = [...state.fragments.values()]
+      .sort((a, b) => a.id - b.id);
+
+    const thinking = frags
+      .filter(f => f.type === 'THINK' && f.content)
+      .map(f => f.content)
+      .join('\n\n')
+      .trim();
+
+    const reply = frags
+      .filter(f => f.type === 'RESPONSE' && f.content)
+      .map(f => f.content)
+      .join('')
+      .trim();
+
+    const searchResults = [];
+    const references = [];
+    const seen = new Set();
+
+    for (const f of frags) {
+      for (const item of f.results || []) {
+        if (item?.url && !seen.has(item.url)) {
+          seen.add(item.url);
+          searchResults.push(item);
+        }
+      }
+
+      for (const item of f.references || []) {
+        if (item) references.push(item);
+      }
+    }
+
+    return {
+      reply,
+      thinking,
+      search_results: searchResults,
+      references,
+      message_id: state.messageId
+    };
+  }
+
+  async function chat(token, prompt, sessionId, parentMessageId = null, opts = {}) {
+    const powToken = await getPowToken(token, '/api/v0/chat/completion');
+
+    const payload = {
+      chat_session_id: sessionId,
+      parent_message_id: parentMessageId,
+      prompt,
+      ref_file_ids: opts.fileIds || [],
+      thinking_enabled: !!opts.thinking,
+      search_enabled: !!opts.search,
+      audio_id: null,
+      preempt: false,
+      model_type: parentMessageId ? null : 'default',
+      action: null,
+      client_stream_id: new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + crypto.randomBytes(8).toString('hex'),
+      shumei_device_id: headers['x-shumei-device-id']
+    };
+
+    const r = await axios.post(`${BASE}/chat/completion`, payload, {
+      headers: {
+        ...headers,
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'x-ds-pow-response': powToken
+      },
+      responseType: 'stream',
+      timeout: 120000,
+      validateStatus: () => true
+    });
+
+    if (r.status < 200 || r.status >= 300) {
+      let message = `DeepSeek respondió HTTP ${r.status}`;
+
+      try {
+        const chunks = [];
+        for await (const chunk of r.data) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        message = body?.data?.biz_msg || body?.message || message;
+      } catch (_) {}
+
+      if (/too many|frequent|rate limit|demasiad|频繁/i.test(message)) {
+        throw new Error('Límite de solicitudes alcanzado. Espera un momento e inténtalo nuevamente.');
+      }
+
+      throw new Error(message);
+    }
+
+    return new Promise((resolve, reject) => {
+      const state = {
+        buffer: '',
+        fragments: new Map(),
+        lastId: 0,
+        messageId: null,
+        error: null,
+        finishReason: null
+      };
+
+      r.data.on('data', chunk => parseSSE(state, chunk));
+
+      r.data.on('end', () => {
+        if (state.buffer.trim()) {
+          parseSSE(state, Buffer.from('\n\n'));
+        }
+
+        if (state.error) {
+          return reject(new Error(
+            state.error +
+            (state.finishReason ? ` (${state.finishReason})` : '')
+          ));
+        }
+
+        resolve(collect(state));
+      });
+
+      r.data.on('error', reject);
+    });
+  }
+
+  async function waitFile(token, fileId) {
+    for (let i = 0; i < 120; i++) {
+      const r = await axios.get(`${BASE}/file/fetch_files`, {
+        params: { file_ids: fileId },
+        headers: {
+          ...headers,
+          authorization: `Bearer ${token}`
+        },
+        timeout: 30000
+      });
+
+      const data = checkResponse(r.data);
+      const files = data?.files || [];
+      const file = files.find(f => f.id === fileId);
+
+      if (file?.status === 'SUCCESS') return file;
+
+      if (file && ['FAILED', 'ERROR'].includes(file.status)) {
+        throw new Error('Falló el procesamiento del archivo');
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+
+    throw new Error('Tiempo de espera agotado al procesar el archivo');
+  }
+
+  async function uploadFile(token, filePath, opts = {}) {
+    if (!fs.existsSync(filePath)) {
+      throw new Error('No se encontró el archivo indicado en filePath');
+    }
+
+    const buf = fs.readFileSync(filePath);
+    const powToken = await getPowToken(token, '/api/v0/file/upload_file');
+    const boundary = '----DeepSeek' + crypto.randomBytes(16).toString('hex');
+
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${path.basename(filePath)}"\r\nContent-Type: application/octet-stream\r\n\r\n`
+      ),
+      buf,
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]);
+
+    const r = await axios.post(`${BASE}/file/upload_file`, body, {
+      headers: {
+        ...headers,
+        authorization: `Bearer ${token}`,
+        'x-ds-pow-response': powToken,
+        'x-thinking-enabled': opts.thinking ? '1' : '0',
+        'x-file-size': String(buf.length),
+        'x-model-type': opts.modelType || 'default',
+        'content-type': `multipart/form-data; boundary=${boundary}`
+      },
+      timeout: 120000,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity
+    });
+
+    const biz = checkResponse(r.data);
+    const fileId = biz?.id;
+
+    if (!fileId) throw new Error('DeepSeek no devolvió el ID del archivo');
+
+    return waitFile(token, fileId);
+  }
+
   app.get('/ai/deepseek', async (req, res) => {
     try {
-      const { prompt, sessionId, system } = req.query
-      if (!prompt) return res.json({ status: false, message: '🍡 Falta parametro ?prompt=' })
+      const prompt = String(req.query.text || req.query.prompt || '').trim();
 
-      const history = loadHistory()
-      let sid = sessionId || history.lastSessionId
-      if (!sid) {
-        const r = await apiReq('POST',
-          'https://chat.deepseek.com/api/v0/chat_session/create',
-          mkHeaders(), {}
-        )
-        sid = r.data.biz_data.chat_session.id
+      if (!prompt) {
+        return res.status(400).json({
+          status: false,
+          message: 'El parámetro text es obligatorio.'
+        });
       }
 
-      const result = await chat(sid, prompt, system || null, history)
+      const token = readToken();
 
-      res.json({
-        status:    true,
-        response:  result.text,
-        sessionId: result.sessionId
-      })
+      if (!token) {
+        return res.status(500).json({
+          status: false,
+          message: 'Token no configurado. Usa DS_TOKEN o crea token.txt.'
+        });
+      }
 
-    } catch (err) {
-      res.json({ status: false, message: err.message })
+      const thinking = ['true', '1', 'yes'].includes(String(req.query.thinking).toLowerCase());
+      const search = ['true', '1', 'yes'].includes(String(req.query.search).toLowerCase());
+
+      let sessionId = req.query.session || req.query.session_id || null;
+      const parentMessageId = req.query.parent_message_id || null;
+
+      if (!sessionId) {
+        sessionId = await createSession(token);
+      }
+
+      const result = await chat(
+        token,
+        prompt,
+        sessionId,
+        parentMessageId,
+        { thinking, search }
+      );
+
+      return res.json({
+        status: true,
+        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
+        model: 'DeepSeek',
+        session_id: sessionId,
+        message_id: result.message_id,
+        parent_message_id: parentMessageId,
+        thinking_enabled: thinking,
+        search_enabled: search,
+        result: {
+          reply: result.reply,
+          thinking: result.thinking || null,
+          search_results: result.search_results,
+          references: result.references
+        }
+      });
+    } catch (error) {
+      return res.status(500).json({
+        status: false,
+        message: error.message || 'Error al consultar DeepSeek.'
+      });
     }
-  })
+  });
 
-}
+  app.post('/ai/deepseek', async (req, res) => {
+    try {
+      const prompt = String(req.body?.text || req.body?.prompt || '').trim();
+
+      if (!prompt) {
+        return res.status(400).json({
+          status: false,
+          message: 'El campo text es obligatorio.'
+        });
+      }
+
+      const token = readToken();
+
+      if (!token) {
+        return res.status(500).json({
+          status: false,
+          message: 'Token no configurado. Usa DS_TOKEN o crea token.txt.'
+        });
+      }
+
+      const toBool = value =>
+        value === true ||
+        ['true', '1', 'yes'].includes(String(value).toLowerCase());
+
+      const thinking = toBool(req.body.thinking);
+      const search = toBool(req.body.search);
+
+      let sessionId = req.body.session || req.body.session_id || null;
+      const parentMessageId = req.body.parent_message_id || null;
+
+      if (!sessionId) {
+        sessionId = await createSession(token);
+      }
+
+      let file = null;
+      let fileIds = [];
+
+      if (req.body.filePath) {
+        file = await uploadFile(token, String(req.body.filePath), { thinking });
+        fileIds = [file.id];
+      }
+
+      const result = await chat(
+        token,
+        prompt,
+        sessionId,
+        parentMessageId,
+        { thinking, search, fileIds }
+      );
+
+      return res.json({
+        status: true,
+        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
+        model: 'DeepSeek',
+        session_id: sessionId,
+        message_id: result.message_id,
+        parent_message_id: parentMessageId,
+        thinking_enabled: thinking,
+        search_enabled: search,
+        file: file ? {
+          id: file.id,
+          name: file.name || path.basename(String(req.body.filePath)),
+          status: file.status
+        } : null,
+        result: {
+          reply: result.reply,
+          thinking: result.thinking || null,
+          search_results: result.search_results,
+          references: result.references
+        }
+      });
+    } catch (error) {
+      return res.status(500).json({
+        status: false,
+        message: error.message || 'Error al consultar DeepSeek.'
+      });
+    }
+  });
+
+  app.get('/ai/deepseek/session', async (req, res) => {
+    try {
+      const token = readToken();
+
+      if (!token) {
+        return res.status(500).json({
+          status: false,
+          message: 'Token no configurado. Usa DS_TOKEN o crea token.txt.'
+        });
+      }
+
+      const sessionId = await createSession(token);
+
+      return res.json({
+        status: true,
+        session_id: sessionId
+      });
+    } catch (error) {
+      return res.status(500).json({
+        status: false,
+        message: error.message || 'No se pudo crear la sesión.'
+      });
+    }
+  });
+};
