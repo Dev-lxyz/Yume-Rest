@@ -1,518 +1,586 @@
-/*
- * X (Twitter) Downloader
- * Base  : https://x.com
- * Route : GET /download/twitter
- *
- * Author : I'am shadow
- * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
- */
+
+const axios = require("axios");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 
 module.exports = function (app) {
-  const axios = require('axios')
+  const SOURCE_URL = "https://x.com/";
+  const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const CACHE_DIR = path.resolve(process.cwd(), ".cache");
+  const CACHE_FILE = path.join(CACHE_DIR, "cf_sessions.json");
+  const CACHE_TTL = 30 * 60 * 1000;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-  const HEADERS = {
-    'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
-    'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-    'accept-language': 'id-ID,id;q=0.9,en-US;q=0.6',
-    'sec-ch-ua': '"Chromium";v="140", "Not?A_Brand";v="8"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Linux"',
-    'sec-fetch-site': 'none',
-    'sec-fetch-mode': 'navigate',
-    'sec-fetch-user': '?1',
-    'sec-fetch-dest': 'document',
-    'upgrade-insecure-requests': '1'
-  }
+  let puppeteer = null;
+  let isCore = false;
 
-  const client = axios.create({
-    timeout: 30000,
-    validateStatus: s => s < 600,
-    transformResponse: [v => v],
-    maxRedirects: 5,
-    headers: HEADERS
-  })
-
-  // ─── Cache 5 min ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
-  }
-
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
-  }
-
-  async function fetchHtml(url) {
+  function loadPuppeteer() {
+    if (puppeteer) return puppeteer;
     try {
-      const res = await client.get(url)
-      return typeof res.data === 'string' ? res.data : String(res.data)
-    } catch {
-      return null
+      puppeteer = require("puppeteer");
+    } catch (_) {
+      try {
+        puppeteer = require("puppeteer-core");
+        isCore = true;
+      } catch (_) {
+        throw new Error("Falta Puppeteer. Instala: npm i puppeteer");
+      }
+    }
+    return puppeteer;
+  }
+
+  function readCache() {
+    try {
+      return JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"));
+    } catch (_) {
+      return {};
     }
   }
 
-  function parseMeta(html) {
-    const meta = {}
-    for (const m of html.matchAll(/<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)"/g)) meta[m[1]] = m[2]
-    for (const m of html.matchAll(/<meta\s+content="([^"]*)"\s+(?:property|name)="([^"]+)"/g)) meta[m[2]] = m[1]
-    return meta
+  function writeCache(data) {
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(data), "utf8");
+    } catch (_) {}
   }
 
-  // ─── Author completo ───
-  function parseAuthor(html) {
-    const store = {}
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):core":\$R\[\d+\]=\{[^}]*name:"([^"]+)",screen_name:"([^"]+)"\}/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].name = m[2]
-      store[k].screen_name = m[3]
+  function getCachedSession(url) {
+    const all = readCache();
+    const session = all[new URL(url).hostname];
+    if (!session) return null;
+    if (Date.now() - session.timestamp > CACHE_TTL) {
+      delete all[new URL(url).hostname];
+      writeCache(all);
+      return null;
     }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):avatar":\$R\[\d+\]=\{[^}]*image_url:"(https?:\/\/[^"]+)"\}/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].avatar_url = m[2].replace(/_normal\./, '_400x400.')
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):relationship_counts":\$R\[\d+\]=\{[^}]*followers:(\d+),following:(\d+)\}/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].followers = parseInt(m[2])
-      store[k].following = parseInt(m[3])
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):tweet_counts":\$R\[\d+\]=\{[^}]*tweets:(\d+)\}/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].tweet_count = parseInt(m[2])
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):verification":\$R\[\d+\]=\{[^}]*is_blue_verified:(!0|!1|true|false)[^}]*verified_type:([^,}]+)/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].is_blue_verified = m[2] === '!0' || m[2] === 'true'
-      const vt = m[3].trim()
-      store[k].verified_type = vt === 'null' ? null : vt.replace(/"/g, '')
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):privacy":\$R\[\d+\]=\{[^}]*protected:(!0|!1|true|false)/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].is_protected = m[2] === '!0' || m[2] === 'true'
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):profile_bio":\$R\[\d+\]=\{[^}]*description:"([^"]*)"\}/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].bio = m[2].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\')
-    }
-
-    for (const m of html.matchAll(/__id:"(VXNlcj[^"]+)",__typename:"User",rest_id:"(\d+)"/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].user_id = m[2]
-    }
-
-    // Location + website + join date
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):location":\$R\[\d+\]=\{[^}]*location:"([^"]*)"/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].location = m[2].replace(/\\n/g, ' ').replace(/\\"/g, '"')
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):website":\$R\[\d+\]=\{[^}]*url:"([^"]*)"/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].website = m[2]
-    }
-
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):profile_metadata":\$R\[\d+\]=\{[^}]*created_at:(\d+)/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].joined_at = parseInt(m[2])
-    }
-
-    // Banner
-    for (const m of html.matchAll(/"client:(VXNlcj[^"]+):banner":\$R\[\d+\]=\{[^}]*url:"(https?:\/\/[^"]+)"/g)) {
-      const k = 'client:' + m[1]
-      store[k] = store[k] || {}
-      store[k].banner_url = m[2]
-    }
-
-    const users = Object.values(store).filter(v => v.name && v.screen_name)
-    if (!users.length) return null
-
-    const u = users[0]
-    return {
-      user_id: u.user_id || null,
-      name: u.name,
-      screen_name: u.screen_name,
-      bio: u.bio || null,
-      location: u.location || null,
-      website: u.website || null,
-      joined_at: u.joined_at || null,
-      joined_at_iso: u.joined_at ? new Date(u.joined_at).toISOString() : null,
-      avatar_url: u.avatar_url || null,
-      banner_url: u.banner_url || null,
-      is_blue_verified: u.is_blue_verified || false,
-      verified_type: u.verified_type || null,
-      is_protected: u.is_protected || false,
-      followers: u.followers || 0,
-      following: u.following || 0,
-      tweet_count: u.tweet_count || 0
-    }
+    return session;
   }
 
-  // ─── Stats del tweet ───
-  function parseTweetStats(html) {
-    const stats = {
-      replies: 0,
-      retweets: 0,
-      likes: 0,
-      quotes: 0,
-      bookmarks: 0
-    }
-
-    // Patrón de stats en el HTML de X
-    const m = html.match(/"VHdlZXQ6[^"]*":details[^}]*?(?:reply_count|replyCount):(\d+)[^}]*?(?:retweet_count|retweetCount):(\d+)[^}]*?(?:favorite_count|favoriteCount):(\d+)/)
-    if (m) {
-      stats.replies = parseInt(m[1])
-      stats.retweets = parseInt(m[2])
-      stats.likes = parseInt(m[3])
-    }
-
-    // Alternativa: buscar cada uno por separado
-    if (!stats.replies) {
-      const r = html.match(/reply_count:(\d+)/)
-      if (r) stats.replies = parseInt(r[1])
-    }
-    if (!stats.retweets) {
-      const r = html.match(/retweet_count:(\d+)/)
-      if (r) stats.retweets = parseInt(r[1])
-    }
-    if (!stats.likes) {
-      const r = html.match(/favorite_count:(\d+)/)
-      if (r) stats.likes = parseInt(r[1])
-    }
-    if (!stats.quotes) {
-      const r = html.match(/quote_count:(\d+)/)
-      if (r) stats.quotes = parseInt(r[1])
-    }
-    if (!stats.bookmarks) {
-      const r = html.match(/bookmark_count:(\d+)/)
-      if (r) stats.bookmarks = parseInt(r[1])
-    }
-
-    // Verificado como "stats" de interacciones por si acaso
-    if (!stats.likes) {
-      const r = html.match(/"likeCount":(\d+)/)
-      if (r) stats.likes = parseInt(r[1])
-    }
-
-    return stats
+  function setCachedSession(url, data) {
+    const all = readCache();
+    all[new URL(url).hostname] = { ...data, timestamp: Date.now() };
+    writeCache(all);
   }
 
-  function parseVideoVariants(html, tweetRelayId) {
-    const variants = []
+  function findChrome() {
+    const roots = [
+      path.join(process.cwd(), "chrome"),
+      path.join(process.cwd(), ".cache", "puppeteer", "chrome"),
+      path.join(os.homedir(), ".cache", "puppeteer", "chrome")
+    ];
 
-    if (tweetRelayId) {
-      const variantRe = new RegExp(
-        `"client:${tweetRelayId}:media_entities2:\\d+:video_info:variants:\\d+":\\$R\\[\\d+\\]=\\{[^}]*bitrate:(\\d+|null),content_type:"([^"]+)",url:"([^"]+)"\\}`,
-        'g'
-      )
+    const bins = [
+      "chrome-linux64/chrome",
+      "chrome-linux/chrome",
+      "chrome-win64/chrome.exe",
+      "chrome-win32/chrome.exe",
+      "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    ];
 
-      for (const m of html.matchAll(variantRe)) {
-        variants.push({
-          bitrate: m[1] === 'null' ? null : parseInt(m[1]),
-          content_type: m[2],
-          url: m[3]
-        })
+    for (const root of roots) {
+      let versions = [];
+      try {
+        versions = fs.readdirSync(root).sort().reverse();
+      } catch (_) {
+        continue;
+      }
+      for (const version of versions) {
+        for (const bin of bins) {
+          const file = path.join(root, version, bin);
+          if (fs.existsSync(file)) return file;
+        }
       }
     }
 
-    if (!variants.length) {
-      const genericRe = /"ApiMediaEntityVideoVariant",bitrate:(\d+|null),content_type:"([^"]+)",url:"(https?:\/\/video\.twimg\.com[^"]+)"/g
-      for (const m of html.matchAll(genericRe)) {
-        variants.push({
-          bitrate: m[1] === 'null' ? null : parseInt(m[1]),
-          content_type: m[2],
-          url: m[3]
-        })
-      }
-    }
+    const candidates = [
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+      process.env.CHROME_PATH,
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/google-chrome",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/snap/bin/chromium",
+      "/data/data/com.termux/files/usr/bin/chromium-browser",
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+    ].filter(Boolean);
 
-    const seen = new Set()
-    const deduped = []
-    for (const v of variants) {
-      if (!seen.has(v.url)) {
-        seen.add(v.url)
-        deduped.push(v)
+    return candidates.find(file => {
+      try {
+        return fs.existsSync(file);
+      } catch (_) {
+        return false;
       }
-    }
-
-    return deduped.sort((a, b) => {
-      if (a.bitrate === null) return 1
-      if (b.bitrate === null) return -1
-      return b.bitrate - a.bitrate
-    })
+    }) || null;
   }
 
-  // ─── Obtener size + resolución con HEAD ───
-  async function enrichVariants(variants) {
-    if (!variants.length) return variants
+  async function launchBrowser() {
+    const p = loadPuppeteer();
+    const args = [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--disable-infobars",
+      "--disable-blink-features=AutomationControlled",
+      "--window-size=1366,768",
+      "--lang=id-ID",
+      "--mute-audio"
+    ];
 
-    const results = await Promise.allSettled(
-      variants.map(async (v) => {
-        try {
-          const head = await client.head(v.url, {
-            timeout: 8000,
-            headers: HEADERS,
-            validateStatus: () => true
-          })
+    const base = {
+      headless: true,
+      args,
+      defaultViewport: { width: 1366, height: 768 },
+      ignoreDefaultArgs: ["--enable-automation"]
+    };
 
-          const length = head.headers['content-length']
-          const size = length ? parseInt(length) : null
+    const exe = findChrome();
+    const tries = [];
 
-          // Extraer resolución de la URL (ej: /1280x720/)
-          const resMatch = v.url.match(/\/(\d{2,4})x(\d{2,4})\//)
-          const width = resMatch ? parseInt(resMatch[1]) : null
-          const height = resMatch ? parseInt(resMatch[2]) : null
+    if (isCore) {
+      if (!exe) throw new Error("Chrome no encontrado. Configura PUPPETEER_EXECUTABLE_PATH.");
+      tries.push({ ...base, executablePath: exe });
+    } else {
+      tries.push(base);
+      if (exe) tries.push({ ...base, executablePath: exe });
+    }
 
-          return {
-            ...v,
-            size,
-            size_mb: size ? +(size / 1024 / 1024).toFixed(2) : null,
+    let lastError;
+    for (const options of tries) {
+      try {
+        return await p.launch(options);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
+  }
+
+  async function closeBrowser(browser) {
+    if (!browser) return;
+    try {
+      await browser.close();
+    } catch (_) {
+      try {
+        const proc = browser.process && browser.process();
+        if (proc) proc.kill("SIGKILL");
+      } catch (_) {}
+    }
+  }
+
+  async function prepare(page, browser) {
+    let version = "135.0.0.0";
+    try {
+      const match = String(await browser.version()).match(/(\d+\.\d+\.\d+\.\d+)/);
+      if (match) version = match[1];
+    } catch (_) {}
+
+    const platform = process.platform === "win32"
+      ? "Windows NT 10.0; Win64; x64"
+      : process.platform === "darwin"
+        ? "Macintosh; Intel Mac OS X 10_15_7"
+        : "X11; Linux x86_64";
+
+    const userAgent = `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`;
+
+    await page.setUserAgent(userAgent);
+    await page.setExtraHTTPHeaders({
+      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
+    });
+
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+      Object.defineProperty(navigator, "languages", { get: () => ["id-ID", "id", "en-US", "en"] });
+      Object.defineProperty(navigator, "plugins", { get: () => [1, 2, 3, 4, 5] });
+      window.chrome = window.chrome || { runtime: {} };
+    });
+
+    return userAgent;
+  }
+
+  async function bypassCloudflare(targetUrl, forceFresh = false) {
+    if (!forceFresh) {
+      const cached = getCachedSession(targetUrl);
+      if (cached && cached.html && !cached.html.includes("Just a moment...")) return cached;
+    }
+
+    let browser;
+    try {
+      browser = await launchBrowser();
+      const page = await browser.newPage();
+      const userAgent = await prepare(page, browser);
+
+      await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 35000 });
+
+      const start = Date.now();
+      while (Date.now() - start < 20000) {
+        const challenged = await page.evaluate(() => {
+          const title = document.title || "";
+          const body = document.body?.innerText || "";
+          return title.includes("Just a moment...") ||
+            title.includes("Attention Required!") ||
+            body.includes("Checking your browser before accessing") ||
+            body.includes("Verify you are human") ||
+            body.includes("Verifying you are human");
+        }).catch(() => true);
+
+        if (!challenged) break;
+        await sleep(1000);
+      }
+
+      const cookies = await page.cookies();
+      const html = await page.content();
+
+      const session = {
+        html,
+        cookies,
+        cookieString: cookies.map(c => `${c.name}=${c.value}`).join("; "),
+        userAgent,
+        url: targetUrl
+      };
+
+      if (!html.includes("Just a moment...")) setCachedSession(targetUrl, session);
+      return session;
+    } finally {
+      await closeBrowser(browser);
+    }
+  }
+
+  function extractTweetId(input) {
+    if (typeof input !== "string") return null;
+    const value = input.trim();
+    const match = value.match(/(?:x\.com|twitter\.com)\/(?:[^/]+\/)?status(?:es)?\/(\d+)/i);
+    if (match) return match[1];
+    return /^\d+$/.test(value) ? value : null;
+  }
+
+  function bestVideoVariant(variants) {
+    if (!Array.isArray(variants) || !variants.length) return null;
+    const mp4 = variants
+      .filter(v => v && typeof v.url === "string" && v.content_type === "video/mp4")
+      .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    return mp4[0] || variants.find(v => v && typeof v.url === "string") || null;
+  }
+
+  function originalPhotoUrl(rawUrl) {
+    if (!rawUrl) return null;
+    try {
+      const url = new URL(rawUrl);
+      if (url.searchParams.has("name")) url.searchParams.set("name", "orig");
+      return url.toString();
+    } catch (_) {
+      return rawUrl;
+    }
+  }
+
+  function extractMedia(entities) {
+    const output = [];
+    const seen = new Set();
+
+    for (const item of Array.isArray(entities) ? entities : []) {
+      if (!item || typeof item !== "object") continue;
+
+      const preview = item.media_url_https || item.media_url || null;
+      const width = item.original_info?.width || null;
+      const height = item.original_info?.height || null;
+
+      if (item.type === "photo") {
+        const url = originalPhotoUrl(preview);
+        if (url && !seen.has(url)) {
+          seen.add(url);
+          output.push({ type: "photo", width, height, thumbnail: preview, url });
+        }
+      } else if (item.type === "video" || item.type === "animated_gif") {
+        const variant = bestVideoVariant(item.video_info?.variants);
+        if (variant?.url && !seen.has(variant.url)) {
+          seen.add(variant.url);
+          output.push({
+            type: item.type === "animated_gif" ? "gif" : "video",
             width,
             height,
-            resolution: width && height ? `${width}x${height}` : null
-          }
-        } catch {
-          const resMatch = v.url.match(/\/(\d{2,4})x(\d{2,4})\//)
-          const width = resMatch ? parseInt(resMatch[1]) : null
-          const height = resMatch ? parseInt(resMatch[2]) : null
-
-          return {
-            ...v,
-            size: null,
-            size_mb: null,
-            width,
-            height,
-            resolution: width && height ? `${width}x${height}` : null
-          }
-        }
-      })
-    )
-
-    return results.map((r, i) => r.status === 'fulfilled' ? r.value : variants[i])
-  }
-
-  function parseMedia(html, meta, tweetRelayId) {
-    const mediaItems = []
-
-    const hasVideo = html.includes('video.twimg.com/amplify_video') ||
-      html.includes('video.twimg.com/ext_tw_video') ||
-      html.includes('video.twimg.com/tweet_video')
-
-    if (hasVideo) {
-      const thumbMatch =
-        html.match(/itemProp="thumbnailUrl"\s+content="([^"]+)"/) ||
-        html.match(/content="([^"]+)"\s+itemProp="thumbnailUrl"/) ||
-        html.match(/amplify_video_thumb\/[^/]+\/img\/([A-Za-z0-9_.-]+\.jpg)/)
-
-      const thumbUrl = thumbMatch
-        ? (thumbMatch[0].includes('http') ? thumbMatch[1] : `https://pbs.twimg.com/amplify_video_thumb/${thumbMatch[0].match(/amplify_video_thumb\/(\d+)/)?.[1]}/img/${thumbMatch[1]}`)
-        : null
-
-      const durationMatch = html.match(/itemProp="duration"\s+content="([^"]+)"/) ||
-        html.match(/content="([^"]+)"\s+itemProp="duration"/)
-
-      const widthMatch = html.match(/itemProp="width"\s+content="(\d+)"/) ||
-        html.match(/content="(\d+)"\s+itemProp="width"/)
-
-      const heightMatch = html.match(/itemProp="height"\s+content="(\d+)"/) ||
-        html.match(/content="(\d+)"\s+itemProp="height"/)
-
-      const variants = parseVideoVariants(html, tweetRelayId)
-
-      const mp4Variants = variants.filter(v => v.content_type === 'video/mp4')
-      const m3u8Variants = variants.filter(v => v.content_type !== 'video/mp4')
-
-      const isGif = html.includes('tweet_video') && !html.includes('amplify_video')
-
-      mediaItems.push({
-        type: isGif ? 'gif' : 'video',
-        thumbnail_url: thumbUrl,
-        duration_iso: durationMatch ? durationMatch[1] : null,
-        width: widthMatch ? parseInt(widthMatch[1]) : null,
-        height: heightMatch ? parseInt(heightMatch[1]) : null,
-        variants: mp4Variants,
-        playlist: m3u8Variants.length ? m3u8Variants[0].url : null,
-        best_url: mp4Variants.length ? mp4Variants[0].url : (m3u8Variants.length ? m3u8Variants[0].url : null)
-      })
-    }
-
-    if (!hasVideo || !mediaItems.length) {
-      const photoUrls = new Set()
-
-      if (meta['og:image']) {
-        const url = meta['og:image'].replace(/:[a-z]+$/, '')
-        photoUrls.add({
-          type: 'photo',
-          url,
-          width: parseInt(meta['og:image:width'] || '0') || null,
-          height: parseInt(meta['og:image:height'] || '0') || null
-        })
-      }
-
-      for (const m of html.matchAll(/pbs\.twimg\.com\/media\/([A-Za-z0-9_-]+\.\w+)/g)) {
-        const url = `https://pbs.twimg.com/media/${m[1]}`
-        if (![...photoUrls].some(p => p.url === url)) {
-          photoUrls.add({ type: 'photo', url, width: null, height: null })
-        }
-      }
-
-      for (const p of photoUrls) mediaItems.push(p)
-    }
-
-    return mediaItems
-  }
-
-  function getTweetRelayId(tweetId) {
-    return Buffer.from(`Tweet:${tweetId}`).toString('base64')
-  }
-
-  function extractTweetId(url) {
-    const m = String(url).match(/status\/(\d+)/)
-    return m ? m[1] : null
-  }
-
-  async function xdl(tweetUrl) {
-    const cleanUrl = String(tweetUrl).split('?')[0]
-    const html = await fetchHtml(cleanUrl)
-
-    if (!html) throw new Error('No se pudo obtener el HTML de X')
-
-    const meta = parseMeta(html)
-
-    const tweetId = extractTweetId(cleanUrl)
-    const tweetRelayId = tweetId ? getTweetRelayId(tweetId) : null
-
-    const author = parseAuthor(html)
-    const stats = parseTweetStats(html)
-
-    const viewsMatch = html.match(/"ViewCountInfo"[^}]*count:"(\d+)"/)
-    const views = viewsMatch ? parseInt(viewsMatch[1]) : null
-
-    const tweetTextRe = html.match(/full_text:"((?:[^"\\]|\\.)*)"/g)
-    let tweetText = meta['og:description'] || null
-    if (tweetTextRe) {
-      const candidates = tweetTextRe
-        .map(s => s.slice('full_text:"'.length, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\'))
-        .filter(t => t.length > 0 && !t.includes('\\u'))
-      if (candidates.length) tweetText = candidates[0]
-    }
-
-    const createdAt = meta['article:published_time'] || null
-    const createdAtMs = (() => {
-      const m = html.match(/"VHdlZXQ6[^"]*":details[^}]*created_at_ms:(\d+)/)
-      if (m) return parseInt(m[1])
-      return createdAt ? new Date(createdAt).getTime() : null
-    })()
-
-    let media = parseMedia(html, meta, tweetRelayId)
-
-    // Enriquecer variants con size + resoluciones
-    for (const item of media) {
-      if (item.variants && item.variants.length) {
-        item.variants = await enrichVariants(item.variants)
-        if (item.variants.length) {
-          item.best_url = item.variants[0].url
-          item.best_size = item.variants[0].size
-          item.best_size_mb = item.variants[0].size_mb
-          item.best_resolution = item.variants[0].resolution
+            duracion: item.video_info?.duration_millis
+              ? Math.round(item.video_info.duration_millis / 1000)
+              : null,
+            bitrate: Number(variant.bitrate) || null,
+            thumbnail: preview,
+            url: variant.url
+          });
         }
       }
     }
 
-    const mediaType = (() => {
-      if (!media.length) return 'text'
-      const types = [...new Set(media.map(m => m.type))]
-      if (types.includes('video')) return 'video'
-      if (types.includes('gif')) return 'gif'
-      return 'photo'
-    })()
+    return output;
+  }
+
+  function getStats(tweet) {
+    return {
+      likes: tweet.favorite_count ?? null,
+      reposts: tweet.retweet_count ?? null,
+      comments: tweet.reply_count ?? null,
+      quotes: tweet.quote_count ?? null,
+      views: tweet.views?.count ? Number(tweet.views.count) : null,
+      bookmarks: tweet.bookmark_count ?? null
+    };
+  }
+
+  function formatDate(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
 
     return {
-      tweet: {
-        tweet_id: tweetId,
-        url: `https://x.com/${meta['twitter:creator']?.replace('@', '') || 'i'}/status/${tweetId}`,
-        text: tweetText,
-        created_at: createdAt,
-        timestamp_ms: createdAtMs,
-        views,
+      iso: date.toISOString(),
+      readable: new Intl.DateTimeFormat("es-PE", {
+        dateStyle: "full",
+        timeStyle: "long",
+        timeZone: "America/Lima"
+      }).format(date),
+      timestamp: Math.floor(date.getTime() / 1000)
+    };
+  }
+
+  function formatDuration(seconds) {
+    if (seconds === null || seconds === undefined) return null;
+    const total = Math.max(0, Math.floor(Number(seconds)));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return null;
+    const units = ["B", "KB", "MB", "GB"];
+    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 3);
+    return `${(bytes / Math.pow(1024, index)).toFixed(2)} ${units[index]}`;
+  }
+
+  async function getFileInfo(url) {
+    try {
+      const response = await axios.head(url, {
+        timeout: 10000,
+        maxRedirects: 5,
+        validateStatus: () => true
+      });
+
+      const bytes = Number(response.headers["content-length"]) || null;
+      return {
+        size_bytes: bytes,
+        size: formatBytes(bytes),
+        content_type: response.headers["content-type"] || null
+      };
+    } catch (_) {
+      return { size_bytes: null, size: null, content_type: null };
+    }
+  }
+
+  async function requestTweet(tweetId, session) {
+    const headers = {
+      Accept: "application/json, text/plain, */*",
+      Referer: "https://platform.twitter.com/",
+      "User-Agent": session?.userAgent || DEFAULT_UA
+    };
+
+    if (session?.cookieString) headers.Cookie = session.cookieString;
+
+    return axios.get("https://cdn.syndication.twimg.com/tweet-result", {
+      params: { id: tweetId, token: "x" },
+      headers,
+      timeout: 15000,
+      validateStatus: () => true
+    });
+  }
+
+  async function fetchTweet(tweetId) {
+    let response = await requestTweet(tweetId, null);
+    if (response.status !== 403 && response.status !== 503) return response;
+
+    for (const fresh of [false, true]) {
+      try {
+        const session = await bypassCloudflare(SOURCE_URL, fresh);
+        response = await requestTweet(tweetId, session);
+        if (response.status !== 403 && response.status !== 503) return response;
+      } catch (_) {}
+    }
+
+    return response;
+  }
+
+  async function scrape(input) {
+    const tweetId = extractTweetId(input);
+    if (!tweetId) {
+      return { status: false, error: "URL o ID de X/Twitter no válido." };
+    }
+
+    const response = await fetchTweet(tweetId);
+
+    if (response.status < 200 || response.status >= 300 || !response.data || typeof response.data !== "object") {
+      return { status: false, error: `No se pudo obtener el estado. HTTP ${response.status}` };
+    }
+
+    const tweet = response.data;
+
+    if (tweet.__typename === "TweetTombstone" || (!tweet.text && !tweet.user)) {
+      return { status: false, error: "La publicación no está disponible, fue eliminada o es privada." };
+    }
+
+    const user = tweet.user && typeof tweet.user === "object" ? tweet.user : {};
+    const username = user.screen_name || null;
+    const handle = username ? `@${username}` : null;
+
+    const mediaEntities = Array.isArray(tweet.mediaDetails) && tweet.mediaDetails.length
+      ? tweet.mediaDetails
+      : Array.isArray(tweet.entities?.media)
+        ? tweet.entities.media
+        : [];
+
+    let title = typeof tweet.text === "string" ? tweet.text : "";
+
+    for (const item of mediaEntities) {
+      if (item?.url) title = title.split(item.url).join("");
+    }
+
+    title = title.trim();
+
+    const media = extractMedia(mediaEntities);
+    const created = formatDate(tweet.created_at);
+    const totalDuration = media.reduce((sum, item) => sum + (Number(item.duracion) || 0), 0);
+
+    const author = {
+      name: user.name || null,
+      username,
+      handle,
+      id: user.id_str || user.id || null,
+      description: user.description || null,
+      avatar: user.profile_image_url_https?.replace("_normal", "_400x400") || null,
+      banner: user.profile_banner_url || null,
+      verified: user.verified ?? user.is_blue_verified ?? null,
+      followers: user.followers_count ?? null,
+      following: user.friends_count ?? null,
+      posts: user.statuses_count ?? null,
+      location: user.location || null,
+      profile_url: username ? `https://x.com/${username}` : null
+    };
+
+    const stats = getStats(tweet);
+    const isVideo = media.some(item => item.type === "video");
+    const isGif = media.some(item => item.type === "gif");
+    const isPhoto = media.some(item => item.type === "photo");
+
+    const type = media.length > 1
+      ? "carousel"
+      : isVideo
+        ? "video"
+        : isGif
+          ? "gif"
+          : isPhoto
+            ? "photo"
+            : "text";
+
+    const postUrl = username
+      ? `https://x.com/${username}/status/${tweetId}`
+      : `https://x.com/i/status/${tweetId}`;
+
+    const downloads = await Promise.all(media.map(async (item, index) => {
+      const info = await getFileInfo(item.url);
+      return {
+        index: index + 1,
+        type: item.type,
+        url: item.url,
+        thumbnail: item.thumbnail || null,
+        duracion: item.duracion ?? null,
+        duracion_format: formatDuration(item.duracion),
+        width: item.width ?? null,
+        height: item.height ?? null,
+        bitrate: item.bitrate ?? null,
+        size_bytes: info.size_bytes,
+        size: info.size,
+        content_type: info.content_type,
+        download: {
+          url: item.url,
+          filename: `${tweetId}_${index + 1}.${item.type === "photo" ? "jpg" : item.type === "gif" ? "mp4" : "mp4"}`
+        }
+      };
+    }));
+
+    const totalBytes = downloads.reduce((sum, item) => sum + (item.size_bytes || 0), 0);
+    const bitrateValues = media.filter(item => item.bitrate).map(item => item.bitrate);
+    const maxBitrate = bitrateValues.length ? Math.max(...bitrateValues) : null;
+
+    return {
+      status: true,
+      source: "x",
+      result: {
+        id: tweetId,
+        type,
+        title: title || `Publicación de ${handle || "X"}`,
+        link: postUrl,
+        date: created,
+        author,
         stats,
-        media_type: mediaType,
-        media
-      },
-      author
-    }
+        media_count: media.length,
+        duration_seconds: totalDuration || null,
+        duration_format: formatDuration(totalDuration),
+        media: downloads,
+        download: downloads.map(item => item.download),
+        total_size_bytes: totalBytes || null,
+        total_size: formatBytes(totalBytes),
+        speed: {
+          bitrate_bps: maxBitrate,
+          bitrate_mbps: maxBitrate ? Number((maxBitrate / 1000000).toFixed(2)) : null,
+          note: maxBitrate
+            ? "Bitrate de la variante multimedia seleccionada; no representa la velocidad real de tu conexión."
+            : "X no proporcionó el bitrate de esta publicación."
+        }
+      }
+    };
   }
 
-  // ============================
-  //  GET /dl/twitter
-  // ============================
-  app.get('/dl/twitter', async (req, res) => {
+  app.get("/download/twitter", async (req, res) => {
     try {
-      const { url } = req.query
+      const url = String(req.query.url || "").trim();
 
       if (!url) {
-        return res.json({
+        return res.status(400).json({
           status: false,
-          message: '❀ Falta parametro ?url='
-        })
+          error: "El parámetro url es obligatorio."
+        });
       }
 
-      if (!/^https?:\/\/(www\.)?(x\.com|twitter\.com)\/.+/i.test(url)) {
-        return res.json({
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch (_) {
+        return res.status(400).json({
           status: false,
-          message: '❀ URL de X/Twitter inválida'
-        })
+          error: "La URL no es válida."
+        });
       }
 
-      const cached = getCache(url)
-      if (cached) {
-        return res.json({
-          status: true,
-          cached: true,
-          data: cached
-        })
+      if (!["x.com", "www.x.com", "twitter.com", "www.twitter.com"].includes(parsed.hostname)) {
+        return res.status(400).json({
+          status: false,
+          error: "Solo se permiten enlaces de X/Twitter."
+        });
       }
 
-      const started = Date.now()
-      const result = await xdl(url)
+      const result = await scrape(url);
 
-      setCache(url, result)
+      if (!result.status) {
+        return res.status(404).json(result);
+      }
 
-      res.json({
-        status: true,
-        cached: false,
-        data: result,
-        time_ms: Date.now() - started
-      })
-
+      return res.json(result);
     } catch (err) {
-      res.json({
+      return res.status(500).json({
         status: false,
-        message: err.message
-      })
+        error: err.message || "Error interno al procesar la publicación."
+      });
     }
-  })
-
-}
+  });
+};
