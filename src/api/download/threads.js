@@ -190,12 +190,12 @@ module.exports = function (app) {
     };
   }
 
-  app.get("/download/threads", async (req, res) => {
+  app.get("/dl/threads", async (req, res) => {
     try {
       const postUrl = String(req.query.url || "").trim();
 
       if (!postUrl) {
-        return res.status(400).json({ status: false, error: "El parámetro url es obligatorio" });
+        return res.status(400).json({ status: false, message: "El parámetro ?url= es obligatorio" });
       }
 
       let parsed;
@@ -218,7 +218,7 @@ module.exports = function (app) {
       if (response.status < 200 || response.status >= 300) {
         return res.status(response.status).json({
           status: false,
-          error: `No se pudo obtener la publicación. HTTP ${response.status}`
+          message: `No se pudo obtener la publicación. HTTP ${response.status}`
         });
       }
 
@@ -228,7 +228,7 @@ module.exports = function (app) {
       if (!data.title && !data.author.username && !data.total_media) {
         return res.status(404).json({
           status: false,
-          error: "No se pudieron extraer los datos de la publicación. Threads puede requerir acceso o mostrar una página limitada."
+          message: "No se pudieron extraer los datos de la publicación. Threads puede requerir acceso o mostrar una página limitada."
         });
       }
 
@@ -240,7 +240,7 @@ module.exports = function (app) {
     } catch (err) {
       return res.status(err.response?.status || 500).json({
         status: false,
-        error: err.message || "Error al procesar la publicación"
+        message: err.message || "Error al procesar la publicación"
       });
     }
   });
