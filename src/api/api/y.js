@@ -4,11 +4,9 @@ module.exports = function (app) {
   const https = require('https')
   const { execSync } = require('child_process')
 
-  // Carpeta donde se guardará el binario (ajusta si quieres)
   const BIN_DIR = path.join(__dirname, 'bin')
   const BIN_PATH = path.join(BIN_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
 
-  // URL oficial del release (siempre apunta a la última versión)
   const DOWNLOAD_URLS = {
     win32: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',
     linux: 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux',
@@ -23,8 +21,8 @@ module.exports = function (app) {
     throw new Error(`Plataforma no soportada: ${platform}`)
   }
 
-  // Descarga un archivo siguiendo redirecciones (GitHub usa redirects)
-  function downloadFile(url, destPath, redirects = 5) {
+  // ─── Descarga en memoria (evita ETXTBSY: el fd se cierra antes de escribir) ───
+  function downloadToBuffer(url, redirects = 5) {
     return new Promise((resolve, reject) => {
       if (redirects <= 0) return reject(new Error('Demasiadas redirecciones'))
 
@@ -33,10 +31,9 @@ module.exports = function (app) {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         }
       }, (res) => {
-        // Seguir redirecciones (301, 302, 307, 308)
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          res.resume() // liberar memoria
-          return downloadFile(res.headers.location, destPath, redirects - 1)
+          res.resume()
+          return downloadToBuffer(res.headers.location, redirects - 1)
             .then(resolve)
             .catch(reject)
         }
@@ -46,18 +43,10 @@ module.exports = function (app) {
           return reject(new Error(`HTTP ${res.statusCode} al descargar yt-dlp`))
         }
 
-        const file = fs.createWriteStream(destPath)
-        res.pipe(file)
-
-        file.on('finish', () => {
-          file.close()
-          resolve()
-        })
-
-        file.on('error', (err) => {
-          fs.unlink(destPath, () => {})
-          reject(err)
-        })
+        const chunks = []
+        res.on('data', c => chunks.push(c))
+        res.on('end', () => resolve(Buffer.concat(chunks)))
+        res.on('error', reject)
       })
 
       req.on('error', reject)
@@ -68,68 +57,85 @@ module.exports = function (app) {
     })
   }
 
-  // Verifica si el binario ya existe y es ejecutable
+  // ─── Ejecuta --version con reintento ante ETXTBSY ───
+  function getVersionWithRetry(retries = 3) {
+    for (let i = 0; i < retries; i++) {
+      try {
+        return execSync(`"${BIN_PATH}" --version`, {
+          timeout: 10000,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe']
+        }).trim()
+      } catch (err) {
+        const msg = String(err.message || '')
+        if ((msg.includes('Text file busy') || msg.includes('ETXTBSY')) && i < retries - 1) {
+          // busy-wait corto para liberar el fd
+          const start = Date.now()
+          while (Date.now() - start < 500) { /* spin */ }
+          continue
+        }
+        throw err
+      }
+    }
+    throw new Error('No se pudo ejecutar yt-dlp tras varios reintentos')
+  }
+
   function isInstalled() {
     try {
       if (!fs.existsSync(BIN_PATH)) return false
-      // En Unix, verificar permisos de ejecución
       if (process.platform !== 'win32') {
         fs.accessSync(BIN_PATH, fs.constants.X_OK)
       }
-      // Verificar que realmente funciona (versión rápida)
-      const out = execSync(`"${BIN_PATH}" --version`, { timeout: 5000, encoding: 'utf8' })
-      return !!out.trim()
+      return !!getVersionWithRetry(1)
     } catch {
       return false
     }
   }
 
   async function installYtDlp() {
-    // Crear carpeta si no existe
     if (!fs.existsSync(BIN_DIR)) {
       fs.mkdirSync(BIN_DIR, { recursive: true })
     }
 
-    // Si ya está instalado, no hacer nada
     if (isInstalled()) {
-      const version = execSync(`"${BIN_PATH}" --version`, { encoding: 'utf8' }).trim()
+      const version = getVersionWithRetry()
       return { installed: false, already: true, path: BIN_PATH, version }
     }
 
-    // Descargar
     const url = getDownloadUrl()
-    const tmpPath = BIN_PATH + '.tmp'
 
-    try {
-      await downloadFile(url, tmpPath)
+    // 1) Descargar a memoria (nada de streams → fd nunca queda abierto)
+    const buffer = await downloadToBuffer(url)
 
-      // Renombrar (evita dejar archivo corrupto si falla a mitad)
-      if (fs.existsSync(BIN_PATH)) fs.unlinkSync(BIN_PATH)
-      fs.renameSync(tmpPath, BIN_PATH)
+    // 2) Si existe binario previo, borrarlo primero
+    if (fs.existsSync(BIN_PATH)) {
+      try { fs.unlinkSync(BIN_PATH) } catch {}
+    }
 
-      // Dar permisos de ejecución en Unix/Mac
-      if (process.platform !== 'win32') {
-        fs.chmodSync(BIN_PATH, 0o755)
-      }
+    // 3) Escribir de una sola vez (writeFileSync cierra el fd inmediatamente)
+    fs.writeFileSync(BIN_PATH, buffer)
 
-      // Verificar que funciona
-      const version = execSync(`"${BIN_PATH}" --version`, { timeout: 10000, encoding: 'utf8' }).trim()
+    // 4) Permisos en Unix/Mac
+    if (process.platform !== 'win32') {
+      fs.chmodSync(BIN_PATH, 0o755)
+    }
 
-      return {
-        installed: true,
-        already: false,
-        path: BIN_PATH,
-        version,
-        platform: process.platform
-      }
-    } catch (err) {
-      // Limpiar si falló
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath)
-      throw err
+    // 5) Pequeña espera defensiva (Render/overlayfs a veces tarda en liberar)
+    await new Promise(r => setTimeout(r, 300))
+
+    // 6) Verificar con reintento
+    const version = getVersionWithRetry()
+
+    return {
+      installed: true,
+      already: false,
+      path: BIN_PATH,
+      version,
+      platform: process.platform,
+      size_mb: +(buffer.length / 1024 / 1024).toFixed(2)
     }
   }
 
-  // ─── ENDPOINT ───
   app.get('/install/ytdlp', async (req, res) => {
     try {
       const started = Date.now()
