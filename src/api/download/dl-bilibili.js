@@ -359,7 +359,7 @@ module.exports = function (app) {
     }
   }
 
-  app.get('/download/bilibili', async (req, res) => {
+  app.get('/dl/bilibili', async (req, res) => {
     const url = req.query.url;
 
     if (!url) {

@@ -1,177 +1,164 @@
+const axios = require('axios')
 
 module.exports = function (app) {
-  const BASE_URL = 'https://music.youtube.com'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+  const BASE_URL = 'https://p.savenow.to'
+  const API_KEY = 'dfcb6d76f2f6a9894gjkege8a4ab232222'
+  const REFERER = 'https://en.loader.to/'
 
-  let cachedContext = null
-  let lastContextTime = 0
+  const FORMATS = [
+    'mp3', 'm4a', 'webm', 'aac',
+    'flac', 'opus', 'ogg', 'wav',
+    '144', '240', '360', '480',
+    '720', '1080', '1440', '4k'
+  ]
 
-  async function getInnertubeConfig() {
-    const now = Date.now()
-    if (cachedContext && now - lastContextTime < 1800000) return cachedContext
+  const HEADERS = {
+    accept: '*/*',
+    'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+    'cache-control': 'no-cache',
+    pragma: 'no-cache',
+    referer: REFERER
+  }
 
-    const [musicHtml, visitorData] = await Promise.all([
-      fetch(BASE_URL, {
-        headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' }
-      }).then(async r => {
-        if (!r.ok) throw new Error(`YouTube Music HTTP ${r.status}`)
-        return r.text()
-      }),
-      fetch('https://www.youtube.com/sw.js_data')
-        .then(r => r.text())
-        .then(t => JSON.parse(t.slice(5))[0][2][0][0][13])
-        .catch(() => undefined)
-    ])
+  const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-    const clientVersion = musicHtml.match(/"INNERTUBE_CLIENT_VERSION":\s*"([^"]+)"/)?.[1] || '1.20261011.16.00'
+  function isYouTubeUrl(url) {
+    try {
+      const p = new URL(url)
+      const host = p.hostname.toLowerCase()
+      return (
+        ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtu.be'].includes(host) &&
+        ['http:', 'https:'].includes(p.protocol)
+      )
+    } catch {
+      return false
+    }
+  }
 
-    cachedContext = {
-      clientVersion,
-      visitorData
+  async function apiGet(url) {
+    const r = await axios.get(url, {
+      headers: HEADERS,
+      timeout: 30000,
+      validateStatus: () => true
+    })
+    if (!r.data || typeof r.data !== 'object') {
+      throw new Error(`Respuesta inválida de savenow (HTTP ${r.status})`)
+    }
+    if (r.status < 200 || r.status >= 300) {
+      throw new Error(r.data.error || `HTTP ${r.status}`)
+    }
+    return r.data
+  }
+
+  async function getDownload(url, format = 'mp4') {
+    if (!isYouTubeUrl(url)) throw new Error('URL de YouTube inválida')
+
+    const fmt = String(format).toLowerCase()
+    if (!FORMATS.includes(fmt)) {
+      throw new Error(`Formato no soportado. Opciones: ${FORMATS.join(', ')}`)
     }
 
-    lastContextTime = now
-    return cachedContext
-  }
-
-  function extractVideoId(input) {
-    if (!input) return null
-    const str = String(input).trim()
-    const m = str.match(/(?:youtu\.be\/|music\.youtube\.com\/(?:watch\?v=|watch\?.+&v=)|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([a-zA-Z0-9_-]{11})/)
-    if (m) return m[1]
-    if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str
-    return null
-  }
-
-  async function getAudioStream(videoIdOrUrl) {
-    const videoId = extractVideoId(videoIdOrUrl)
-    if (!videoId) throw new Error('URL o VideoId inválido')
-
-    const cfg = await getInnertubeConfig()
-
-    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
-      },
-      body: JSON.stringify({
-        context: {
-          client: {
-            clientName: 'VISIONOS',
-            clientVersion: '1.02',
-            deviceMake: 'Apple',
-            deviceModel: 'RealityDevice17,1',
-            osName: 'visionOS',
-            osVersion: '26.5.23O471',
-            visitorData: cfg.visitorData,
-            hl: 'en',
-            gl: 'US'
-          }
-        },
-        videoId
-      })
+    const params = new URLSearchParams({
+      format: fmt,
+      url,
+      apikey: API_KEY,
+      add_info: '1'
     })
 
-    if (!res.ok) throw new Error(`Player HTTP ${res.status}`)
+    const data = await apiGet(`${BASE_URL}/api/v2/download?${params}`)
 
-    const data = await res.json()
-    if (data.playabilityStatus?.status !== 'OK') {
-      throw new Error(data.playabilityStatus?.reason || 'No se pudo reproducir')
+    if (!data.success) {
+      throw new Error(data.error || 'No se pudo iniciar la descarga')
     }
 
-    const afs = data.streamingData?.adaptiveFormats || []
-    const m4a = afs.find(f => f.itag === 140 && f.url)
-    const webm = afs.find(f => f.itag === 251 && f.url)
-    const best = m4a || webm || afs.find(f => f.mimeType?.includes('audio') && f.url)
+    if (data.url || data.download_url) {
+      return createResult(data, data, fmt)
+    }
 
-    if (!best) throw new Error('No se encontró stream de audio')
+    if (!data.id) {
+      throw new Error('No se recibió ID del proceso')
+    }
 
-    const url = best.contentLength
-      ? `${best.url}&range=0-${Number(best.contentLength) - 1}`
-      : best.url
+    return pollDownload(data, fmt)
+  }
 
+  async function pollDownload(initial, format) {
+    for (let i = 1; i <= 60; i++) {
+      const params = new URLSearchParams({
+        id: initial.id,
+        _: Date.now().toString()
+      })
+
+      const data = await apiGet(`${BASE_URL}/api/progress?${params}`)
+
+      if (data.download_url || data.url) {
+        return createResult(initial, data, format)
+      }
+
+      if (data.error || /fail|error|gagal/i.test(data.text || '')) {
+        throw new Error(data.text || data.error || 'La descarga falló')
+      }
+
+      await sleep(1500)
+    }
+
+    throw new Error('Timeout esperando la descarga. Intenta de nuevo.')
+  }
+
+  function createResult(initial, data, format) {
     return {
-      videoId,
-      url,
-      mimeType: best.mimeType?.split(';')[0] || 'audio/mp4',
-      format: best.mimeType?.includes('mp4') ? 'm4a (aac)' : 'webm (opus)',
-      bitrate: best.bitrate || null,
-      audioQuality: best.audioQuality || null,
-      contentLength: best.contentLength ? parseInt(best.contentLength, 10) : null
+      title: initial.info?.title || 'YouTube Content',
+      thumbnail: initial.info?.image || null,
+      format,
+      filename: data.filename || null,
+      dl: data.download_url || data.url || initial.download_url || initial.url,
+      expires_in: data.expires_in || null
     }
   }
 
-  function formatSize(bytes) {
-    if (!bytes) return null
-    return bytes < 1048576
-      ? `${(bytes / 1024).toFixed(2)} KB`
-      : `${(bytes / 1048576).toFixed(2)} MB`
-  }
-
-  app.get('/download/ytmusic', async (req, res) => {
+  // ⬇️ /dl/ytmp3?url=...&format=mp3
+  app.get('/dl/ytmp3', async (req, res) => {
     try {
-      const input = req.query.url || req.query.id
+      const { url, format = 'mp3' } = req.query
 
-      if (!input) {
+      if (!url) {
         return res.status(400).json({
           status: false,
-          message: 'El parámetro url o id es requerido',
-          example: '/download/ytmusic?url=https://youtu.be/VIDEO_ID'
+          message: 'Falta el parámetro ?url='
         })
       }
 
-      const audio = await getAudioStream(input)
+      if (!isYouTubeUrl(url)) {
+        return res.status(400).json({
+          status: false,
+          message: 'URL de YouTube inválida'
+        })
+      }
+
+      const data = await getDownload(url, format)
 
       return res.json({
         status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-        data: {
-          videoId: audio.videoId,
-          url: `https://youtu.be/${audio.videoId}`,
-          download: {
-            url: audio.url,
-            mimeType: audio.mimeType,
-            format: audio.format,
-            bitrate: audio.bitrate,
-            audioQuality: audio.audioQuality,
-            contentLength: audio.contentLength,
-            size: formatSize(audio.contentLength)
-          }
-        }
+        data
       })
-    } catch (e) {
+
+    } catch (err) {
       return res.status(500).json({
         status: false,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-        message: e.message
+        message: err.message || 'No se pudo descargar'
       })
     }
   })
 
-  app.get('/t', async (req, res) => {
-    try {
-      const input = req.query.url || req.query.id
-
-      if (!input) {
-        return res.status(400).json({
-          status: false,
-          message: 'El parámetro url o id es requerido'
-        })
+  // ℹ️ /dl/savenow/formats
+  app.get('/dl/savenow/formats', (_req, res) => {
+    res.json({
+      status: true,
+      data: {
+        formats: FORMATS,
+        audio: ['mp3', 'm4a', 'aac', 'flac', 'opus', 'ogg', 'wav'],
+        video: ['144', '240', '360', '480', '720', '1080', '1440', '4k', 'webm']
       }
-
-      const audio = await getAudioStream(input)
-
-      return res.json({
-        status: true,
-        creator: "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
-        data: audio
-      })
-    } catch (e) {
-      return res.status(500).json({
-        status: false,
-        message: e.message
-      })
-    }
+    })
   })
 }
