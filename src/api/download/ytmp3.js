@@ -38,7 +38,7 @@ module.exports = function (app) {
   async function apiGet(url) {
     const r = await axios.get(url, {
       headers: HEADERS,
-      timeout: 30000,
+      timeout: 60000,
       validateStatus: () => true
     })
     if (!r.data || typeof r.data !== 'object') {
