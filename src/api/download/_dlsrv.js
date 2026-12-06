@@ -4,23 +4,78 @@ const { spawn } = require('node:child_process')
 const axios = require('axios')
 const { pipeline } = require('stream/promises')
 
+// ─────────────────────────────────────────────────────────────
+// Error classes
+// ─────────────────────────────────────────────────────────────
+class HttpError extends Error {
+  constructor(message, status = 502, details = null, hint = null) {
+    super(message)
+    this.name = 'HttpError'
+    this.status = status
+    this.details = details
+    this.hint = hint
+  }
+}
+
+class UpstreamError extends Error {
+  constructor(message, details = null, hint = null) {
+    super(message)
+    this.name = 'UpstreamError'
+    this.status = 502
+    this.details = details
+    this.hint = hint
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Detección de plataforma
+// ─────────────────────────────────────────────────────────────
+const IS_VERCEL = !!process.env.VERCEL
+const IS_RENDER = !!process.env.RENDER
+const IS_REPLIT = !!(process.env.REPL_ID || process.env.REPL_SLUG)
+const TMP_DIR = process.env.TMP_DIR || '/tmp'
+const DEFAULT_HTTP_TIMEOUT = IS_VERCEL ? 8000 : 20000
+
+function platformInfo() {
+  return {
+    vercel: IS_VERCEL,
+    render: IS_RENDER,
+    replit: IS_REPLIT,
+    node: process.version
+  }
+}
+
 module.exports = function (app) {
 
   const BASE_URL = 'https://music.youtube.com'
   const COOKIE_PATH = path.join(__dirname, 'ytmusic.txt')
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
 
-  const FILTER_PARAMS = {
-    songs: 'EgWKAQIIAWoSEAUQAxAJEAoQERAQEAQQDhAV',
-    videos: 'EgWKAQIQAWoSEAUQAxAJEAoQERAQEAQQDhAV',
-    albums: 'EgWKAQIYAWoSEAUQAxAJEAoQERAQEAQQDhAV',
-    artists: 'EgWKAQIgAWoSEAUQAxAJEAoQERAQEAQQDhAV',
-    playlists: 'EgeKAQQoADgBahIQBRADEAkQChAREBAQBBAOEBU%3D',
-    community_playlists: 'EgeKAQQoAEABahIQBRADEAkQChAREBAQBBAOEBU%3D'
-  }
-
   let cachedContext = null
   let lastContextTime = 0
+
+  // ─────────────────────────────────────────────────────────────
+  // Errores → respuesta JSON detallada
+  // ─────────────────────────────────────────────────────────────
+  function sendError(res, err) {
+    const status = err.status || 500
+    const payload = {
+      status: false,
+      error: {
+        name: err.name || 'Error',
+        message: err.message || 'Error desconocido',
+        status
+      },
+      platform: platformInfo()
+    }
+    if (err.details) payload.error.details = err.details
+    if (err.hint) payload.error.hint = err.hint
+    if (process.env.NODE_ENV !== 'production' && err.stack) {
+      payload.error.stack = String(err.stack).split('\n').slice(0, 6)
+    }
+    if (!res.headersSent) res.status(status).json(payload)
+    else if (!res.writableEnded) { try { res.end() } catch {} }
+  }
 
   // ─────────────────────────────────────────────────────────────
   // COOKIES
@@ -28,6 +83,7 @@ module.exports = function (app) {
   function parseCookies(input = null) {
     if (input === false || input === '') return ''
     if (input && typeof input === 'string' && input.includes('=')) return input.trim()
+
     if (input && typeof input === 'string' && existsSync(input)) {
       try {
         return readFileSync(input, 'utf8')
@@ -43,9 +99,10 @@ module.exports = function (app) {
 
     const ytCookPath = path.join(__dirname, 'ytcook.txt')
     const target = existsSync(COOKIE_PATH) ? COOKIE_PATH
-      : existsSync('ytmusic.txt') ? 'ytmusic.txt'
+      : existsSync(path.join(process.cwd(), 'ytmusic.txt')) ? path.join(process.cwd(), 'ytmusic.txt')
       : existsSync(ytCookPath) ? ytCookPath
-      : existsSync('ytcook.txt') ? 'ytcook.txt' : ''
+      : existsSync(path.join(process.cwd(), 'ytcook.txt')) ? path.join(process.cwd(), 'ytcook.txt')
+      : ''
 
     if (!target) return ''
     try {
@@ -70,23 +127,35 @@ module.exports = function (app) {
       return cachedContext
     }
 
-    const [musicHtml, visitorData] = await Promise.all([
-      fetch(BASE_URL, {
-        headers: {
-          'User-Agent': UA,
-          'Accept-Language': 'en-US,en;q=0.9',
-          ...(cookieHeader ? { Cookie: cookieHeader } : {})
-        }
-      }).then(r => r.text()),
-      fetch('https://www.youtube.com/sw.js_data', {
-        headers: cookieHeader ? { Cookie: cookieHeader } : {}
-      }).then(r => r.text())
-        .then(t => JSON.parse(t.slice(5))[0][2][0][0][13])
-        .catch(() => undefined)
-    ])
+    let musicHtml, visitorData
+    try {
+      [musicHtml, visitorData] = await Promise.all([
+        fetch(BASE_URL, {
+          headers: {
+            'User-Agent': UA,
+            'Accept-Language': 'en-US,en;q=0.9',
+            ...(cookieHeader ? { Cookie: cookieHeader } : {})
+          }
+        }).then(r => {
+          if (!r.ok) throw new UpstreamError(`music.youtube.com respondió ${r.status}`)
+          return r.text()
+        }),
+        fetch('https://www.youtube.com/sw.js_data', {
+          headers: cookieHeader ? { Cookie: cookieHeader } : {}
+        }).then(r => r.text())
+          .then(t => JSON.parse(t.slice(5))[0][2][0][0][13])
+          .catch(() => undefined)
+      ])
+    } catch (err) {
+      throw new UpstreamError('No se pudo obtener la config de YouTube Music', err.message, 'Verifica tu conexión a internet o tu IP')
+    }
 
     const apiKey = musicHtml.match(/"INNERTUBE_API_KEY":\s*"([^"]+)"/)?.[1]
     const clientVersion = musicHtml.match(/"INNERTUBE_CLIENT_VERSION":\s*"([^"]+)"/)?.[1] || '1.20261011.16.00'
+
+    if (!apiKey) {
+      throw new UpstreamError('No se encontró INNERTUBE_API_KEY en music.youtube.com', null, 'YouTube puede estar bloqueando tu IP o sirviendo una versión diferente')
+    }
 
     cachedContext = {
       apiKey, clientVersion, visitorData, cookieHeader,
@@ -105,12 +174,27 @@ module.exports = function (app) {
   // HELPERS
   // ─────────────────────────────────────────────────────────────
   function extractVideoId(input) {
-    if (!input) return null
-    const str = String(input).trim()
-    if (str.startsWith('MPREb_') || str.startsWith('UC') || str.startsWith('VL') || str.startsWith('PL')) return null
-    const urlMatch = str.match(/(?:youtu\.be\/|music\.youtube\.com\/(?:watch\?v=|watch\?.+&v=)|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([a-zA-Z0-9_-]{11})/)
-    if (urlMatch) return urlMatch[1]
-    if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str
+    const raw = String(input ?? '').trim()
+    if (!raw) return null
+    if (
+      raw.startsWith('MPREb_') || raw.startsWith('UC') ||
+      raw.startsWith('VL') || raw.startsWith('PL') || raw.startsWith('FEmusic_')
+    ) return null
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw
+    const patterns = [
+      /[?&]v=([A-Za-z0-9_-]{11})/,
+      /youtu\.be\/([A-Za-z0-9_-]{11})/,
+      /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
+      /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
+      /youtube\.com\/live\/([A-Za-z0-9_-]{11})/,
+      /youtube\.com\/v\/([A-Za-z0-9_-]{11})/,
+      /music\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})/,
+      /youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{11})/
+    ]
+    for (const p of patterns) {
+      const m = raw.match(p)
+      if (m) return m[1]
+    }
     return null
   }
 
@@ -127,243 +211,172 @@ module.exports = function (app) {
     return str
   }
 
+  function isYouTubeUrl(raw) {
+    const text = String(raw ?? '').trim()
+    if (!text) return false
+    const candidate = /^https?:\/\//i.test(text) ? text : `https://${text}`
+    try {
+      const url = new URL(candidate)
+      const host = (url.hostname || '').toLowerCase()
+      if (host === 'youtu.be' && url.pathname.length > 1) return true
+      if (/(^|\.)youtube\.com$/.test(host) || /(^|\.)youtube-nocookie\.com$/.test(host)) {
+        const p = url.pathname || ''
+        if (p === '/watch' && url.searchParams.get('v')) return true
+        if (/^\/(shorts|embed|live|v)\/[^/]+/.test(p)) return true
+      }
+      return false
+    } catch { return false }
+  }
+
+  function formatDuration(seconds) {
+    const total = Number(seconds)
+    if (!total || Number.isNaN(total)) return null
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    const s = Math.floor(total % 60)
+    return h
+      ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${m}:${String(s).padStart(2, '0')}`
+  }
+
+  function requireVideoId(input, paramName = 'url') {
+    const id = extractVideoId(input)
+    if (!id) {
+      throw new HttpError(
+        `El parámetro ?${paramName}= no es un videoId válido ni una URL de YouTube`,
+        400,
+        { received: String(input ?? '').slice(0, 200) },
+        'Pasa un videoId de 11 caracteres o una URL como https://music.youtube.com/watch?v=xxxx'
+      )
+    }
+    return id
+  }
+
   async function apiRequest(endpoint, payload, options = {}) {
     const cookieOpt = options.cookie !== undefined ? options.cookie : options.cookies
     const cfg = await getInnertubeConfig(cookieOpt)
     const url = `${BASE_URL}/youtubei/v1/${endpoint}?key=${cfg.apiKey}`
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Origin': BASE_URL,
-        'Referer': `${BASE_URL}/`,
-        'User-Agent': UA,
-        ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
-      },
-      body: JSON.stringify({ context: cfg.context, ...payload })
-    })
-    if (!res.ok) throw new Error(`YouTube Music API error: HTTP ${res.status}`)
-    return res.json()
-  }
 
-  function parseFlexColumn(item, index) {
-    return item?.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
-  }
+    let res
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Origin': BASE_URL,
+          'Referer': `${BASE_URL}/`,
+          'User-Agent': UA,
+          ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
+        },
+        body: JSON.stringify({ context: cfg.context, ...payload })
+      })
+    } catch (err) {
+      throw new UpstreamError(`Fallo de red en ${endpoint}`, err.message)
+    }
 
-  function parseResponsiveItem(item) {
-    const ir = item.musicResponsiveListItemRenderer
-    if (!ir) return null
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      throw new UpstreamError(
+        `YouTube Music ${endpoint} respondió HTTP ${res.status}`,
+        text.slice(0, 300),
+        res.status === 403 ? 'Tu IP puede estar bloqueada por YouTube' : null
+      )
+    }
 
-    const col0Runs = parseFlexColumn(ir, 0)
-    const col1Runs = parseFlexColumn(ir, 1)
-    const col2Runs = parseFlexColumn(ir, 2)
-
-    const title = col0Runs[0]?.text || ''
-    const firstCol1 = col1Runs[0]?.text || ''
-
-    const artists = col1Runs
-      .filter(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('UC'))
-      .map(r => ({ name: r.text, id: r.navigationEndpoint?.browseEndpoint?.browseId }))
-
-    const albumRun = col1Runs.find(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('MPREb_'))
-      || col2Runs.find(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('MPREb_'))
-    const album = albumRun ? { name: albumRun.text, id: albumRun.navigationEndpoint?.browseEndpoint?.browseId } : null
-
-    const durationRun = col1Runs.find(r => /^\d+:\d+$/.test(r.text))
-      || col2Runs.find(r => /^\d+:\d+$/.test(r.text))
-      || ir.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]
-    const duration = durationRun?.text || null
-
-    const playsRun = col1Runs.find(r => r.text.includes('plays') || r.text.includes('views'))
-      || col2Runs.find(r => r.text.includes('plays') || r.text.includes('views'))
-    const plays = playsRun?.text || null
-
-    const videoId = ir.playlistItemData?.videoId
-      || ir.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
-      || col0Runs[0]?.navigationEndpoint?.watchEndpoint?.videoId
-
-    const browseId = col0Runs[0]?.navigationEndpoint?.browseEndpoint?.browseId
-      || ir.navigationEndpoint?.browseEndpoint?.browseId
-
-    const thumbnails = ir.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
-    const thumbnail = thumbnails.length ? thumbnails[thumbnails.length - 1].url : null
-
-    let itemType = 'unknown'
-    if (firstCol1.toLowerCase().includes('song')) itemType = 'song'
-    else if (firstCol1.toLowerCase().includes('video')) itemType = 'video'
-    else if (firstCol1.toLowerCase().includes('artist')) itemType = 'artist'
-    else if (firstCol1.toLowerCase().includes('album') || firstCol1.toLowerCase().includes('ep')) itemType = 'album'
-    else if (firstCol1.toLowerCase().includes('playlist')) itemType = 'playlist'
-    else if (videoId) itemType = 'song'
-    else if (browseId?.startsWith('UC')) itemType = 'artist'
-    else if (browseId?.startsWith('MPREb_')) itemType = 'album'
-    else if (browseId?.startsWith('VL')) itemType = 'playlist'
-
-    return { type: itemType, title, videoId: videoId || null, browseId: browseId || null, artists, album, duration, plays, thumbnail, thumbnails }
+    try {
+      return await res.json()
+    } catch (err) {
+      throw new UpstreamError(`Respuesta no JSON en ${endpoint}`, err.message)
+    }
   }
 
   // ─────────────────────────────────────────────────────────────
-  // CORE (búsqueda, streams, etc.)
+  // STREAM DE AUDIO
   // ─────────────────────────────────────────────────────────────
-  async function search(query, options = {}) {
-    if (!query || !query.trim()) throw new Error('Search query cannot be empty')
-    const filter = (options.filter || 'all').toLowerCase()
-    const payload = { query: query.trim() }
-    if (FILTER_PARAMS[filter]) payload.params = FILTER_PARAMS[filter]
-
-    const data = await apiRequest('search', payload, options)
-    const sections = data.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
-
-    if (filter !== 'all') {
-      const shelf = sections[0]?.musicShelfRenderer
-      const contents = shelf?.contents || []
-      return contents.map(parseResponsiveItem).filter(Boolean)
-    }
-
-    let topResult = null
-    const topCard = sections.find(s => s.musicCardShelfRenderer)?.musicCardShelfRenderer
-    if (topCard) {
-      const title = topCard.title?.runs?.[0]?.text
-      const subtitleRuns = topCard.subtitle?.runs || []
-      const fullSubtitle = subtitleRuns.map(r => r.text).join('')
-      const videoId = topCard.onTap?.watchEndpoint?.videoId || topCard.buttons?.[0]?.buttonRenderer?.command?.watchEndpoint?.videoId
-      const browseId = topCard.onTap?.browseEndpoint?.browseId
-      const thumbs = topCard.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
-      topResult = {
-        title, type: subtitleRuns[0]?.text || 'top', subtitle: fullSubtitle,
-        videoId: videoId || null, browseId: browseId || null,
-        thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null, thumbnails: thumbs
-      }
-    }
-
-    const songs = [], videos = [], albums = [], artists = [], playlists = []
-
-    for (const s of sections) {
-      if (s.itemSectionRenderer) {
-        for (const it of (s.itemSectionRenderer.contents || [])) {
-          const parsed = parseResponsiveItem(it)
-          if (!parsed) continue
-          if (parsed.type === 'song') songs.push(parsed)
-          else if (parsed.type === 'video') videos.push(parsed)
-          else if (parsed.type === 'album') albums.push(parsed)
-          else if (parsed.type === 'artist') artists.push(parsed)
-          else if (parsed.type === 'playlist') playlists.push(parsed)
-        }
-      } else if (s.musicShelfRenderer) {
-        const shelfTitle = (s.musicShelfRenderer.title?.runs?.[0]?.text || '').toLowerCase()
-        for (const it of (s.musicShelfRenderer.contents || [])) {
-          const parsed = parseResponsiveItem(it)
-          if (!parsed) continue
-          if (shelfTitle.includes('song')) songs.push(parsed)
-          else if (shelfTitle.includes('video')) videos.push(parsed)
-          else if (shelfTitle.includes('album')) albums.push(parsed)
-          else if (shelfTitle.includes('artist')) artists.push(parsed)
-          else if (shelfTitle.includes('playlist')) playlists.push(parsed)
-        }
-      }
-    }
-
-    return { query: query.trim(), topResult, songs, videos, albums, artists, playlists }
-  }
-
   async function getAudioStream(videoIdOrUrl, options = {}) {
     const cookieOpt = options.cookie !== undefined ? options.cookie : options.cookies
-    let videoId = extractVideoId(videoIdOrUrl)
-    let candidates = []
-
-    if (!videoId) {
-      const sRes = await search(videoIdOrUrl, options)
-      candidates = [sRes.topResult?.videoId, ...sRes.songs.map(s => s.videoId), ...sRes.videos.map(v => v.videoId)].filter(Boolean)
-    } else {
-      candidates = [videoId]
-    }
-
+    const videoId = requireVideoId(videoIdOrUrl)
     const cfg = await getInnertubeConfig(cookieOpt)
 
-    async function fetchStreamForId(id) {
-      try {
-        const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-            ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
+    let res
+    try {
+      res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+          ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'VISIONOS', clientVersion: '1.02',
+              deviceMake: 'Apple', deviceModel: 'RealityDevice17,1',
+              osName: 'visionOS', osVersion: '26.5.23O471',
+              visitorData: cfg.visitorData, hl: 'en', gl: 'US'
+            }
           },
-          body: JSON.stringify({
-            context: {
-              client: {
-                clientName: 'VISIONOS', clientVersion: '1.02',
-                deviceMake: 'Apple', deviceModel: 'RealityDevice17,1',
-                osName: 'visionOS', osVersion: '26.5.23O471',
-                visitorData: cfg.visitorData, hl: 'en', gl: 'US'
-              }
-            },
-            videoId: id
-          })
+          videoId
         })
-        const data = await res.json()
-        if (data.playabilityStatus?.status !== 'OK') return null
-
-        const afs = data.streamingData?.adaptiveFormats || []
-        const m4aTrack = afs.find(f => f.itag === 140 && f.url)
-        const webmTrack = afs.find(f => f.itag === 251 && f.url)
-        const bestAudio = m4aTrack || webmTrack || afs.find(f => f.mimeType?.includes('audio') && f.url)
-        if (!bestAudio) return null
-
-        const url = bestAudio.contentLength
-          ? `${bestAudio.url}&range=0-${Number(bestAudio.contentLength) - 1}`
-          : bestAudio.url
-
-        return {
-          videoId: id, itag: bestAudio.itag,
-          format: bestAudio.mimeType?.includes('mp4') ? 'm4a (aac)' : 'webm (opus)',
-          mimeType: bestAudio.mimeType?.split(';')[0],
-          bitrate: bestAudio.bitrate, audioQuality: bestAudio.audioQuality,
-          contentLength: bestAudio.contentLength ? parseInt(bestAudio.contentLength, 10) : null,
-          url
-        }
-      } catch { return null }
+      })
+    } catch (err) {
+      throw new UpstreamError('Fallo de red pidiendo el player', err.message)
     }
 
-    for (const id of candidates) {
-      const s = await fetchStreamForId(id)
-      if (s) return s
+    if (!res.ok) {
+      throw new UpstreamError(`Player respondió HTTP ${res.status}`, null,
+        res.status === 403 ? 'YouTube puede estar bloqueando tu IP' : null)
     }
 
-    if (videoId) {
-      try {
-        const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`)
-        if (oembedRes.ok) {
-          const oembed = await oembedRes.json()
-          const cleanAuthor = (oembed.author_name || '').replace(/\s*-\s*Topic/i, '').trim()
-          const query = `${cleanAuthor} ${oembed.title}`.trim()
-          const sRes = await search(query)
-          const altCandidates = [sRes.topResult?.videoId, ...sRes.songs.map(s => s.videoId), ...sRes.videos.map(v => v.videoId)].filter(id => id && id !== videoId)
-          for (const altId of altCandidates) {
-            const s = await fetchStreamForId(altId)
-            if (s) return s
-          }
-        }
-      } catch {}
+    const data = await res.json()
+
+    if (data.playabilityStatus?.status !== 'OK') {
+      throw new UpstreamError(
+        `Video no reproducible: ${data.playabilityStatus?.status || 'desconocido'}`,
+        data.playabilityStatus?.reason || null,
+        'El video puede ser privado, tener restricción regional o requerir login (cookie)'
+      )
     }
 
-    return null
+    const afs = data.streamingData?.adaptiveFormats || []
+    const m4aTrack = afs.find(f => f.itag === 140 && f.url)
+    const webmTrack = afs.find(f => f.itag === 251 && f.url)
+    const bestAudio = m4aTrack || webmTrack || afs.find(f => f.mimeType?.includes('audio') && f.url)
+
+    if (!bestAudio) {
+      throw new UpstreamError(
+        'No se encontró stream de audio en el player',
+        `formatos disponibles: ${afs.map(f => f.itag).join(', ')}`,
+        'Prueba pasando una cookie con ?cookie=...'
+      )
+    }
+
+    const url = bestAudio.contentLength
+      ? `${bestAudio.url}&range=0-${Number(bestAudio.contentLength) - 1}`
+      : bestAudio.url
+
+    return {
+      videoId,
+      itag: bestAudio.itag,
+      format: bestAudio.mimeType?.includes('mp4') ? 'm4a (aac)' : 'webm (opus)',
+      mimeType: bestAudio.mimeType?.split(';')[0],
+      bitrate: bestAudio.bitrate,
+      audioQuality: bestAudio.audioQuality,
+      contentLength: bestAudio.contentLength ? parseInt(bestAudio.contentLength, 10) : null,
+      url
+    }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // LYRICS / QUEUE
+  // ─────────────────────────────────────────────────────────────
   async function getLyrics(videoIdOrUrl) {
-    let videoId = extractVideoId(videoIdOrUrl)
-    if (!videoId) {
-      const sRes = await search(videoIdOrUrl, { filter: 'songs' })
-      const first = Array.isArray(sRes) ? sRes[0] : sRes?.songs?.[0]
-      if (first?.videoId) videoId = first.videoId
-    }
-    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
-
+    const videoId = requireVideoId(videoIdOrUrl)
     const nextData = await apiRequest('next', { videoId })
     const tabs = nextData.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || []
     const lyricsTab = tabs.find(t => t.tabRenderer?.endpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_TRACK_LYRICS')
     const browseId = lyricsTab?.tabRenderer?.endpoint?.browseEndpoint?.browseId
-    if (!browseId) return { lyrics: null, source: null }
+    if (!browseId) return { videoId, lyrics: null, source: null, hint: 'Este track no tiene lyrics disponibles' }
 
     const browseData = await apiRequest('browse', { browseId })
     const shelf = browseData.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer
@@ -373,9 +386,7 @@ module.exports = function (app) {
   }
 
   async function getQueue(videoIdOrUrl) {
-    const videoId = extractVideoId(videoIdOrUrl)
-    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
-
+    const videoId = requireVideoId(videoIdOrUrl)
     const nextData = await apiRequest('next', { videoId, playlistId: `RDAMVM${videoId}` })
     const tab0 = nextData.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.[0]
     const queueList = tab0?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents || []
@@ -396,14 +407,11 @@ module.exports = function (app) {
     return { videoId, total: queue.length, queue }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // TRACK
+  // ─────────────────────────────────────────────────────────────
   async function getTrack(videoIdOrUrl, options = {}) {
-    let videoId = extractVideoId(videoIdOrUrl)
-    if (!videoId) {
-      const sRes = await search(videoIdOrUrl, { filter: 'songs' })
-      const first = Array.isArray(sRes) ? sRes[0] : sRes?.songs?.[0]
-      if (first?.videoId) videoId = first.videoId
-    }
-    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
+    const videoId = requireVideoId(videoIdOrUrl)
 
     const [playerData, audio] = await Promise.all([
       apiRequest('player', { videoId }, options),
@@ -412,18 +420,14 @@ module.exports = function (app) {
 
     const vd = playerData.videoDetails || {}
     const lengthSeconds = parseInt(vd.lengthSeconds, 10) || 0
-    const mins = Math.floor(lengthSeconds / 60)
-    const secs = String(lengthSeconds % 60).padStart(2, '0')
-    const durationText = `${mins}:${secs}`
-
     const thumbs = vd.thumbnail?.thumbnails || []
     const thumbnail = thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
 
     let lyrics = null
-    if (options.lyrics) lyrics = await getLyrics(videoId)
+    if (options.lyrics) lyrics = await getLyrics(videoId).catch(() => null)
 
     let queue = null
-    if (options.queue || options.related) queue = await getQueue(videoId)
+    if (options.queue || options.related) queue = await getQueue(videoId).catch(() => null)
 
     return {
       videoId,
@@ -431,7 +435,7 @@ module.exports = function (app) {
       author: vd.author || null,
       channelId: vd.channelId || null,
       durationSeconds: lengthSeconds,
-      duration: durationText,
+      duration: formatDuration(lengthSeconds),
       thumbnail, thumbnails: thumbs,
       audio,
       ...(lyrics ? { lyrics: lyrics.lyrics, lyricsSource: lyrics.source } : {}),
@@ -439,9 +443,12 @@ module.exports = function (app) {
     }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // ALBUM / ARTIST / PLAYLIST
+  // ─────────────────────────────────────────────────────────────
   async function getAlbum(browseIdOrUrl, options = {}) {
     const browseId = extractBrowseId(browseIdOrUrl)
-    if (!browseId) throw new Error('Invalid album browseId or URL')
+    if (!browseId) throw new HttpError('browseId de álbum inválido', 400)
 
     const res = await apiRequest('browse', { browseId }, options)
     const tc = res.contents?.twoColumnBrowseResultsRenderer
@@ -476,7 +483,7 @@ module.exports = function (app) {
 
   async function getArtist(browseIdOrUrl, options = {}) {
     const browseId = extractBrowseId(browseIdOrUrl)
-    if (!browseId) throw new Error('Invalid artist browseId or URL')
+    if (!browseId) throw new HttpError('browseId de artista inválido', 400)
 
     const res = await apiRequest('browse', { browseId }, options)
     const hdr = res.header?.musicImmersiveHeaderRenderer
@@ -491,8 +498,12 @@ module.exports = function (app) {
     for (const s of sections) {
       if (s.musicShelfRenderer) {
         for (const it of (s.musicShelfRenderer.contents || [])) {
-          const parsed = parseResponsiveItem(it)
-          if (parsed) topSongs.push(parsed)
+          const ir = it.musicResponsiveListItemRenderer
+          if (!ir) continue
+          const trackTitle = ir.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text
+          const videoId = ir.playlistItemData?.videoId
+          const duration = ir.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text || null
+          if (trackTitle) topSongs.push({ title: trackTitle, videoId: videoId || null, duration })
         }
       } else if (s.musicCarouselShelfRenderer) {
         const title = (s.musicCarouselShelfRenderer.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.map(r => r.text).join('') || '').toLowerCase()
@@ -520,7 +531,7 @@ module.exports = function (app) {
 
   async function getPlaylist(browseIdOrUrl, options = {}) {
     const browseId = extractBrowseId(browseIdOrUrl)
-    if (!browseId) throw new Error('Invalid playlist browseId or URL')
+    if (!browseId) throw new HttpError('browseId de playlist inválido', 400)
 
     const res = await apiRequest('browse', { browseId }, options)
     const tc = res.contents?.twoColumnBrowseResultsRenderer
@@ -555,7 +566,10 @@ module.exports = function (app) {
     return { browseId, title, subtitle, secondSubtitle, description, thumbnail, thumbnails: thumbs, totalTracks: tracks.length, tracks }
   }
 
-  async function getCharts(country = 'US', options = {}) {
+  // ─────────────────────────────────────────────────────────────
+  // CHARTS / EXPLORE
+  // ─────────────────────────────────────────────────────────────
+  async function getCharts(country = 'US') {
     const res = await apiRequest('browse', { browseId: 'FEmusic_charts' })
     const sections = res.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
     const topArtists = []
@@ -590,7 +604,7 @@ module.exports = function (app) {
     return { country, topArtists }
   }
 
-  async function getExplore(options = {}) {
+  async function getExplore() {
     const res = await apiRequest('browse', { browseId: 'FEmusic_explore' })
     const sections = res.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
     const categories = []
@@ -616,13 +630,29 @@ module.exports = function (app) {
     return { totalCategories: categories.length, categories }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // DESCARGA / MP3
+  // ─────────────────────────────────────────────────────────────
   function convertToMp3(inputBuffer) {
     return new Promise((resolve, reject) => {
-      const proc = spawn('ffmpeg', ['-i', 'pipe:0', '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', '-f', 'mp3', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] })
+      const proc = spawn('ffmpeg', ['-i', 'pipe:0', '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', '-f', 'mp3', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'] })
       const chunks = []
+      let stderr = ''
       proc.stdout.on('data', c => chunks.push(c))
+      proc.stderr.on('data', c => { stderr += c.toString() })
       proc.stdout.on('end', () => resolve(Buffer.concat(chunks)))
-      proc.on('error', reject)
+      proc.on('error', err => {
+        reject(new UpstreamError(
+          'ffmpeg no está disponible en este entorno',
+          err.message,
+          IS_VERCEL ? 'Vercel no incluye ffmpeg. Usa format=m4a o despliega en Render/Replit con ffmpeg instalado.' : 'Instala ffmpeg: pkg install ffmpeg (Termux) o apt install ffmpeg'
+        ))
+      })
+      proc.on('close', code => {
+        if (code !== 0 && chunks.length === 0) {
+          reject(new UpstreamError(`ffmpeg terminó con código ${code}`, stderr.slice(0, 300)))
+        }
+      })
       proc.stdin.write(inputBuffer)
       proc.stdin.end()
     })
@@ -630,9 +660,9 @@ module.exports = function (app) {
 
   async function download(urlOrId, options = {}) {
     const audio = await getAudioStream(urlOrId, options)
-    if (!audio || !audio.url) throw new Error('Failed to resolve audio stream for this track')
+    if (!audio || !audio.url) throw new UpstreamError('No se pudo resolver el stream de audio')
 
-    const effectiveId = audio.videoId || extractVideoId(urlOrId)
+    const effectiveId = audio.videoId
     const track = await getTrack(effectiveId, options).catch(() => ({}))
     const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
     const cleanAuthor = (track.author || 'YouTube Music').replace(/[/\\?%*:|"<>]/g, '_')
@@ -648,7 +678,7 @@ module.exports = function (app) {
 
     if (options.save || options.outputPath || options.buffer || wantMp3 || options.whatsapp) {
       const res = await fetch(audio.url, { headers: { 'User-Agent': UA } })
-      if (!res.ok) throw new Error(`Failed to download audio stream: HTTP ${res.status}`)
+      if (!res.ok) throw new UpstreamError(`Fallo al bajar el stream: HTTP ${res.status}`)
       const rawBuffer = Buffer.from(await res.arrayBuffer())
       buffer = wantMp3 ? await convertToMp3(rawBuffer) : rawBuffer
 
@@ -656,7 +686,7 @@ module.exports = function (app) {
         savedPath = options.outputPath
         writeFileSync(savedPath, buffer)
       } else if (options.save) {
-        savedPath = path.join('/tmp', filename)
+        savedPath = path.join(TMP_DIR, filename)
         writeFileSync(savedPath, buffer)
       }
     }
@@ -679,10 +709,15 @@ module.exports = function (app) {
     }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // THUMBNAIL
+  // ─────────────────────────────────────────────────────────────
   async function getThumbnail(urlOrId, options = {}) {
     const videoId = extractVideoId(urlOrId)
     const browseId = !videoId ? extractBrowseId(urlOrId) : null
-    if (!videoId && !browseId) throw new Error('Invalid YouTube Music video ID, browse ID, or URL')
+    if (!videoId && !browseId) {
+      throw new HttpError('URL/ID inválido para thumbnail', 400, { received: String(urlOrId ?? '').slice(0, 200) })
+    }
 
     let title = ''
     let rawThumbnail = null
@@ -730,14 +765,14 @@ module.exports = function (app) {
     let savedPath = null
     if (options.save || options.outputPath || options.buffer) {
       const res = await fetch(selectedUrl, { headers: { 'User-Agent': UA } })
-      if (!res.ok) throw new Error(`Failed to fetch thumbnail: HTTP ${res.status}`)
+      if (!res.ok) throw new UpstreamError(`Fallo al bajar la imagen: HTTP ${res.status}`)
       buffer = Buffer.from(await res.arrayBuffer())
       if (options.outputPath) {
         savedPath = options.outputPath
         writeFileSync(savedPath, buffer)
       } else if (options.save) {
         const cleanName = (title || 'thumbnail').replace(/[/\\?%*:|"<>]/g, '_')
-        savedPath = path.join('/tmp', `${cleanName}.jpg`)
+        savedPath = path.join(TMP_DIR, `${cleanName}.jpg`)
         writeFileSync(savedPath, buffer)
       }
     }
@@ -751,256 +786,181 @@ module.exports = function (app) {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // PIPE DE AUDIO (stream / download)
+  // ─────────────────────────────────────────────────────────────
+  async function streamAudio(req, res, disposition) {
+    const { url, format = 'm4a' } = req.query
+    if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
+
+    const cookie = req.query.cookie
+    const wantMp3 = String(format).toLowerCase() === 'mp3'
+
+    if (wantMp3) {
+      const result = await download(url, { buffer: true, format: 'mp3', cookie })
+      if (!result.buffer) throw new UpstreamError('No se generó el MP3')
+      res.setHeader('Content-Type', 'audio/mpeg')
+      res.setHeader('Content-Length', result.buffer.length)
+      res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(result.filename)}"`)
+      res.setHeader('Cache-Control', 'no-store')
+      return res.send(result.buffer)
+    }
+
+    const audio = await getAudioStream(url, { cookie })
+    if (!audio?.url) throw new UpstreamError('No se pudo obtener el stream')
+
+    const track = await getTrack(url, { cookie }).catch(() => ({}))
+    const cleanArtist = (track.artist || 'Unknown').replace(/[/\\?%*:|"<>]/g, '_')
+    const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
+    const filename = `${cleanArtist} - ${cleanTitle}.m4a`
+
+    let upstream
+    try {
+      upstream = await axios.get(audio.url, {
+        responseType: 'stream',
+        headers: { 'User-Agent': UA },
+        timeout: DEFAULT_HTTP_TIMEOUT,
+        maxRedirects: 5,
+        validateStatus: s => s >= 200 && s < 400
+      })
+    } catch (err) {
+      throw new UpstreamError('Fallo al abrir el stream de audio', err.message)
+    }
+
+    res.setHeader('Content-Type', audio.mimeType || 'audio/mp4')
+    if (audio.contentLength) res.setHeader('Content-Length', audio.contentLength)
+    res.setHeader('Content-Disposition', `${disposition}; filename="${encodeURIComponent(filename)}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Accept-Ranges', 'bytes')
+
+    res.on('close', () => {
+      if (upstream.data && !upstream.data.destroyed) upstream.data.destroy()
+    })
+
+    await pipeline(upstream.data, res)
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // RUTAS
   // ─────────────────────────────────────────────────────────────
 
-  // ============================================================
-  // 🔎 /music/search?q=xxx&filter=songs|videos|albums|artists|playlists
-  // ============================================================
-  app.get('/music/search', async (req, res) => {
-    try {
-      const { q, filter = 'all' } = req.query
-      if (!q) return res.status(400).json({ status: false, message: 'Falta ?q=' })
-      const data = await search(q, { filter, cookie: req.query.cookie })
-      res.json({ status: true, filter, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+  // 🩺 /music/health
+  app.get('/music/health', async (_req, res) => {
+    res.json({
+      status: true,
+      ok: true,
+      platform: platformInfo(),
+      ffmpeg: await new Promise(resolve => {
+        const p = spawn('ffmpeg', ['-version'], { stdio: 'ignore' })
+        p.on('error', () => resolve(false))
+        p.on('close', code => resolve(code === 0))
+      })
+    })
   })
 
-  // ============================================================
   // 🎵 /music/track?url=xxx&lyrics=true&queue=true
-  // ============================================================
   app.get('/music/track', async (req, res) => {
     try {
       const { url, lyrics, queue } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getTrack(url, {
         lyrics: lyrics === 'true',
         queue: queue === 'true',
         cookie: req.query.cookie
       })
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
-  // ▶️ /music/stream?url=xxx          → inline (m4a)
-  // ▶️ /music/stream?url=xxx&format=mp3 → inline (mp3)
-  // ============================================================
+  // ▶️ /music/stream?url=xxx&format=m4a|mp3
   app.get('/music/stream', async (req, res) => {
     try {
-      const { url, format = 'm4a' } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const cookie = req.query.cookie
-      const wantMp3 = String(format).toLowerCase() === 'mp3'
-
-      if (wantMp3) {
-        const result = await download(url, { buffer: true, format: 'mp3', cookie })
-        if (!result.buffer) throw new Error('No se generó el MP3')
-        res.setHeader('Content-Type', 'audio/mpeg')
-        res.setHeader('Content-Length', result.buffer.length)
-        res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(result.filename)}"`)
-        res.setHeader('Cache-Control', 'no-store')
-        return res.send(result.buffer)
-      }
-
-      const audio = await getAudioStream(url, { cookie })
-      if (!audio?.url) throw new Error('No se pudo obtener el stream')
-
-      const track = await getTrack(url, { cookie }).catch(() => ({}))
-      const cleanArtist = (track.artist || 'Unknown').replace(/[/\\?%*:|"<>]/g, '_')
-      const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
-      const filename = `${cleanArtist} - ${cleanTitle}.m4a`
-
-      const upstream = await axios.get(audio.url, {
-        responseType: 'stream',
-        headers: { 'User-Agent': UA },
-        timeout: 30000,
-        maxRedirects: 5,
-        validateStatus: s => s >= 200 && s < 400
-      })
-
-      res.setHeader('Content-Type', audio.mimeType || 'audio/mp4')
-      if (audio.contentLength) res.setHeader('Content-Length', audio.contentLength)
-      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(filename)}"`)
-      res.setHeader('Cache-Control', 'no-store')
-      res.setHeader('Accept-Ranges', 'bytes')
-
-      res.on('close', () => {
-        if (upstream.data && !upstream.data.destroyed) upstream.data.destroy()
-      })
-
-      await pipeline(upstream.data, res)
-    } catch (e) {
-      if (!res.headersSent) res.status(502).json({ status: false, message: e.message })
-      else if (!res.writableEnded) { try { res.end() } catch {} }
-    }
+      await streamAudio(req, res, 'inline')
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
-  // ⬇️ /music/download?url=xxx&format=m4a|mp3 → attachment
-  // ============================================================
+  // ⬇️ /music/download?url=xxx&format=m4a|mp3
   app.get('/music/download', async (req, res) => {
     try {
-      const { url, format = 'm4a' } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const cookie = req.query.cookie
-      const wantMp3 = String(format).toLowerCase() === 'mp3'
-
-      if (wantMp3) {
-        const result = await download(url, { buffer: true, format: 'mp3', cookie })
-        if (!result.buffer) throw new Error('No se generó el MP3')
-        res.setHeader('Content-Type', 'audio/mpeg')
-        res.setHeader('Content-Length', result.buffer.length)
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`)
-        res.setHeader('Cache-Control', 'no-store')
-        return res.send(result.buffer)
-      }
-
-      const audio = await getAudioStream(url, { cookie })
-      if (!audio?.url) throw new Error('No se pudo obtener el stream')
-
-      const track = await getTrack(url, { cookie }).catch(() => ({}))
-      const cleanArtist = (track.artist || 'Unknown').replace(/[/\\?%*:|"<>]/g, '_')
-      const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
-      const filename = `${cleanArtist} - ${cleanTitle}.m4a`
-
-      const upstream = await axios.get(audio.url, {
-        responseType: 'stream',
-        headers: { 'User-Agent': UA },
-        timeout: 30000,
-        maxRedirects: 5,
-        validateStatus: s => s >= 200 && s < 400
-      })
-
-      res.setHeader('Content-Type', audio.mimeType || 'audio/mp4')
-      if (audio.contentLength) res.setHeader('Content-Length', audio.contentLength)
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
-      res.setHeader('Cache-Control', 'no-store')
-      res.setHeader('Accept-Ranges', 'bytes')
-
-      res.on('close', () => {
-        if (upstream.data && !upstream.data.destroyed) upstream.data.destroy()
-      })
-
-      await pipeline(upstream.data, res)
-    } catch (e) {
-      if (!res.headersSent) res.status(502).json({ status: false, message: e.message })
-      else if (!res.writableEnded) { try { res.end() } catch {} }
-    }
+      await streamAudio(req, res, 'attachment')
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 📝 /music/lyrics?url=xxx
-  // ============================================================
   app.get('/music/lyrics', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getLyrics(url)
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 📻 /music/queue?url=xxx
-  // ============================================================
   app.get('/music/queue', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getQueue(url)
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 💿 /music/album?url=xxx
-  // ============================================================
   app.get('/music/album', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getAlbum(url, { cookie: req.query.cookie })
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 🎤 /music/artist?url=xxx
-  // ============================================================
   app.get('/music/artist', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getArtist(url, { cookie: req.query.cookie })
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 📋 /music/playlist?url=xxx
-  // ============================================================
   app.get('/music/playlist', async (req, res) => {
     try {
       const { url } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
       const data = await getPlaylist(url, { cookie: req.query.cookie })
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 🏆 /music/charts?country=US
-  // ============================================================
   app.get('/music/charts', async (req, res) => {
     try {
       const { country = 'US' } = req.query
-      const data = await getCharts(country, { cookie: req.query.cookie })
+      const data = await getCharts(country)
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 🌍 /music/explore
-  // ============================================================
   app.get('/music/explore', async (req, res) => {
     try {
-      const data = await getExplore({ cookie: req.query.cookie })
+      const data = await getExplore()
       res.json({ status: true, data })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
-  // ============================================================
   // 🖼️ /music/thumbnail?url=xxx&quality=hd&buffer=true
-  // ============================================================
   app.get('/music/thumbnail', async (req, res) => {
     try {
       const { url, quality = 'ultra_hd', buffer = 'false' } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      if (!url) throw new HttpError('Falta el parámetro ?url=', 400)
 
       if (buffer === 'true') {
         const result = await getThumbnail(url, { quality, buffer: true, cookie: req.query.cookie })
-        if (!result.buffer) throw new Error('No se pudo descargar la imagen')
+        if (!result.buffer) throw new UpstreamError('No se pudo descargar la imagen')
         res.setHeader('Content-Type', 'image/jpeg')
         res.setHeader('Content-Length', result.buffer.length)
         res.setHeader('Cache-Control', 'public, max-age=3600')
@@ -1009,9 +969,7 @@ module.exports = function (app) {
 
       const result = await getThumbnail(url, { quality, cookie: req.query.cookie })
       res.json({ status: true, data: result })
-    } catch (e) {
-      res.status(502).json({ status: false, message: e.message })
-    }
+    } catch (e) { sendError(res, e) }
   })
 
 }
