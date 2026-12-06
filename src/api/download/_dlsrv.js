@@ -1,595 +1,1017 @@
-const { createHash } = require('node:crypto')
-const { inflateRawSync } = require('node:zlib')
-const vm = require('node:vm')
-
-const base = 'https://embed.dlsrv.online'
-const check = 'https://check.dlsrv.online'
-const ua =
-  'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36'
-
-const quals = {
-  mp4: [720, 1080, 480, 360, 240, 144],
-  mp3: [320, 256, 192, 128]
-}
-
-const rdStatus = new Set([301, 302, 303, 307, 308])
-const retryAble = /HTTP (401|403|429|5\d\d)/
-
-const hdr = {
-  'User-Agent': ua,
-  'sec-ch-ua': '"Google Chrome";v="155", "Chromium";v="155", "Not(A:Brand";v="24"',
-  'sec-ch-ua-mobile': '?1',
-  'sec-ch-ua-platform': '"Android"',
-  'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7,ms;q=0.6,vi;q=0.5,ru;q=0.4'
-}
-
-const navHdr = {
-  Accept:
-    'text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
-  'upgrade-insecure-requests': '1',
-  'sec-fetch-site': 'cross-site',
-  'sec-fetch-mode': 'navigate',
-  'sec-fetch-dest': 'iframe',
-  referer: 'https://ssyoutube.me/'
-}
-
-const apiHdr = {
-  origin: base,
-  'sec-fetch-site': 'same-origin',
-  'sec-fetch-mode': 'cors',
-  'sec-fetch-dest': 'empty'
-}
-
-const dlHdr = {
-  ...hdr,
-  Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
-  'sec-fetch-site': 'same-site',
-  'sec-fetch-mode': 'navigate',
-  'sec-fetch-dest': 'document'
-}
-
-const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
-
-function addCookie(jar, res) {
-  let set = []
-  try {
-    if (typeof res?.headers?.getSetCookie === 'function') {
-      set = res.headers.getSetCookie()
-    }
-    if (!set.length) {
-      const raw = res?.headers?.get?.('set-cookie')
-      if (raw) set = [raw]
-    }
-  } catch {}
-  if (!set.length) return jar
-  const map = new Map((jar ? jar.split('; ') : []).map((p) => p.split('=')))
-  for (const c of set) {
-    const p = c.split(';')[0].trim()
-    const i = p.indexOf('=')
-    if (i > 0) map.set(p.slice(0, i), p.slice(i + 1))
-  }
-  return [...map].map(([k, v]) => `${k}=${v}`).join('; ')
-}
-
-function getId(input) {
-  const s = String(input ?? '').trim()
-  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s
-  const pat = [
-    /[?&]v=([A-Za-z0-9_-]{11})/,
-    /youtu\.be\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/live\/([A-Za-z0-9_-]{11})/,
-    /\/([A-Za-z0-9_-]{11})(?:[?/#]|$)/
-  ]
-  for (const p of pat) {
-    const m = s.match(p)
-    if (m) return m[1]
-  }
-  throw new Error(`No es un link de YouTube válido: ${input}`)
-}
-
-function sortQ(fmt, want) {
-  const n = Number(want)
-  const list = [...new Set([n, ...quals[fmt]])].filter((q) => q > 0 && Number.isFinite(q))
-  return list.sort((a, b) => Math.abs(a - n) - Math.abs(b - n) || b - a)
-}
-
-function rnd(seed, len) {
-  let st = 0x811c9dc5
-  for (let i = 0; i < seed.length; i++) {
-    st ^= seed.charCodeAt(i)
-    st += (st << 1) + (st << 4) + (st << 7) + (st << 8) + (st << 24)
-  }
-  let v = st >>> 0
-  let out = ''
-  while (out.length < len) {
-    v ^= v << 13
-    v ^= v >>> 17
-    v ^= v << 5
-    out += (v >>> 0).toString(16).padStart(8, '0')
-  }
-  return out.substring(0, len)
-}
-
-function pow(salt, target, max = 20000000) {
-  const bits = 4 * target.length
-  const full = Math.floor(bits / 8)
-  const rest = bits % 8
-  const pad = target.length % 2 === 0 ? target : `${target}0`
-  const want = new Uint8Array(pad.length / 2)
-  for (let i = 0; i < want.length; i++) want[i] = parseInt(pad.substring(2 * i, 2 * i + 2), 16)
-  const mask = rest > 0 ? (255 << (8 - rest)) & 255 : 0
-  for (let n = 0; n < max; n++) {
-    const d = new Uint8Array(createHash('sha256').update(`${salt}${n}`).digest())
-    let ok = true
-    for (let i = 0; i < full; i++) {
-      if (d[i] !== want[i]) {
-        ok = false
-        break
-      }
-    }
-    if (ok && rest > 0 && (d[full] & mask) !== (want[full] & mask)) ok = false
-    if (ok) return n
-  }
-  return null
-}
-
-function Node3(data) {
-  this.nodeType = 3
-  this.data = data
-}
-function EvTarget() {}
-function El() {}
-function Win() {}
-function Doc() {}
-function Nav() {}
-function Nod() {}
-function Mime() {}
-function MimeArr() {}
-
-function Ev(type, opt) {
-  this.type = type
-  this.detail = opt && opt.detail
-}
-
-El.prototype = Object.create(EvTarget.prototype)
-Win.prototype = Object.create(EvTarget.prototype)
-Doc.prototype = Object.create(EvTarget.prototype)
-Nav.prototype = Object.create(EvTarget.prototype)
-El.prototype[Symbol.toStringTag] = 'HTMLDivElement'
-Win.prototype[Symbol.toStringTag] = 'Window'
-Doc.prototype[Symbol.toStringTag] = 'HTMLDocument'
-Nav.prototype[Symbol.toStringTag] = 'Navigator'
-Nod.prototype[Symbol.toStringTag] = 'Node'
-
-Object.defineProperties(El.prototype, {
-  children: { get() { return this.childNodes.filter((n) => n.nodeType === 1) } },
-  lastElementChild: { get() { const c = this.children; return c.length ? c[c.length - 1] : null } },
-  textContent: {
-    get() { return this.childNodes.map((n) => (n.nodeType === 3 ? n.data : n.textContent)).join('') },
-    set(v) { this.childNodes = String(v) === '' ? [] : [new Node3(v)] }
-  },
-  innerText: {
-    get() { return this.textContent },
-    set(v) { this.childNodes = [new Node3(String(v))] }
-  }
-})
-
-Object.assign(El.prototype, {
-  appendChild(n) { n.parentNode = this; this.childNodes.push(n); return n },
-  removeChild(n) {
-    const i = this.childNodes.indexOf(n)
-    if (i >= 0) this.childNodes.splice(i, 1)
-    n.parentNode = null
-    return n
-  },
-  addEventListener(t, cb) {
-    if (!this._ev) this._ev = new Map()
-    if (!this._ev.has(t)) this._ev.set(t, [])
-    this._ev.get(t).push(cb)
-  },
-  removeEventListener(t, cb) {
-    const l = (this._ev && this._ev.get(t)) || []
-    const i = l.indexOf(cb)
-    if (i >= 0) l.splice(i, 1)
-  },
-  dispatchEvent(e) {
-    e.target = this
-    e.currentTarget = this
-    for (const cb of [...((this._ev && this._ev.get(e.type)) || [])]) cb(e)
-    return true
-  },
-  getAttributeNames() { return [] }
-})
-
-function el(tag) {
-  const e = Object.create(El.prototype)
-  e.tagName = String(tag).toUpperCase()
-  e.nodeType = 1
-  e.childNodes = []
-  e.parentNode = null
-  e.style = {}
-  return e
-}
-
-const stackBad = ['node:internal', 'moduleEvaluation', 'loadAndEvaluateModule', 'file:///', '[eval]', '(native:']
-
-function FakeErr(msg) {
-  const e = new Error(msg)
-  const lines = String(e.stack ?? '').split('\n').filter((l) => !stackBad.some((b) => l.includes(b)))
-  const clean = lines.length ? lines.join('\n') : String(e.stack).split('\n')[0]
-  delete e.stack
-  Object.defineProperty(e, 'stack', { value: clean, configurable: true, writable: true })
-  Object.setPrototypeOf(e, FakeErr.prototype)
-  return e
-}
-FakeErr.prototype = Object.create(Error.prototype)
-FakeErr.prototype.name = 'Error'
-
-function fakeBrowser() {
-  const inbox = []
-  const doc = Object.create(Doc.prototype)
-  const html = el('html')
-  const body = el('body')
-  html.appendChild(body)
-  Object.defineProperties(doc, {
-    body: { value: body, enumerable: true },
-    documentElement: { value: html, enumerable: true }
-  })
-  doc.createElement = el
-  doc.createTextNode = (t) => new Node3(t)
-
-  const nav = Object.create(Nav.prototype)
-  const mimes = new MimeArr()
-  const plugs = new MimeArr()
-  Object.defineProperties(Nav.prototype, {
-    userAgent: { get: () => ua, configurable: true },
-    productSub: { get: () => '20030107', configurable: true },
-    mimeTypes: { get: () => mimes, configurable: true },
-    plugins: { get: () => plugs, configurable: true },
-    language: { get: () => 'id-ID', configurable: true },
-    languages: { get: () => ['id-ID', 'en-US'], configurable: true },
-    hardwareConcurrency: { get: () => 8, configurable: true }
-  })
-
-  const parent = { postMessage: (m) => inbox.push(m) }
-
-  const box = {
-    document: doc, navigator: nav, parent, Error: FakeErr,
-    HTMLElement: El, Window: Win, Document: Doc, Navigator: Nav,
-    EventTarget: EvTarget, CustomEvent: Ev, Node: Nod, MimeType: Mime, MimeTypeArray: MimeArr,
-    location: { href: `${base}/v1/full`, origin: base },
-    setTimeout, clearTimeout, setInterval, clearInterval,
-    console: { log() {}, warn() {}, error() {}, debug() {} },
-    postMessage: (m) => inbox.push(m)
-  }
-
-  const ctx = vm.createContext(box)
-  const g = vm.runInContext('globalThis', ctx)
-  Object.setPrototypeOf(g, Win.prototype)
-  for (const k of ['window', 'self', 'top']) {
-    Object.defineProperty(g, k, { value: g, configurable: true, enumerable: true, writable: true })
-  }
-  Object.defineProperty(g, Symbol.toStringTag, { value: 'Window', configurable: true })
-  doc.defaultView = g
-  g.parent = parent
-  return { ctx, inbox, win: g }
-}
-
-async function runInstr(b64) {
-  const src = inflateRawSync(Buffer.from(b64, 'base64')).toString('utf8')
-  const { ctx, inbox, win } = fakeBrowser()
-  await new Promise((ok, fail) => {
-    try {
-      new vm.Script(src, { filename: 'instr.js' }).runInContext(ctx)
-      if (typeof win.onload === 'function') Promise.resolve(win.onload()).then(ok, fail)
-      else setTimeout(ok, 2000)
-    } catch (e) { fail(e) }
-  })
-  const msg = inbox.find((m) => m && m.type === 'cap:instr')
-  if (!msg) throw new Error('instrumentation: entorno detectado como bot')
-  if (msg.blocked) throw new Error(`instrumentation: blocked (${msg.blockReason || 'bot'})`)
-  return msg.result
-}
-
-async function findSk(id) {
-  const page = await fetch(`${base}/v1/full?videoId=${id}`, {
-    method: 'GET',
-    headers: { ...hdr, ...navHdr },
-    redirect: 'follow'
-  })
-  if (!page.ok) throw new Error(`página embed: HTTP ${page.status}`)
-  const html = await page.text()
-  let jar = addCookie('', page)
-
-  const q = [...new Set([...html.matchAll(/\/_next\/static\/chunks\/[A-Za-z0-9_.-]+\.js/g)].map((m) => m[0]))]
-  const done = new Set()
-
-  for (let d = 0; d < 3 && q.length; d++) {
-    const next = []
-    for (const c of q) {
-      if (done.has(c)) continue
-      done.add(c)
-      const r = await fetch(`${base}${c}`, {
-        headers: { ...hdr, referer: `${base}/`, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' }
-      })
-      if (!r.ok) continue
-      const js = await r.text()
-      const m = js.match(/check\.dlsrv\.online\/([0-9a-f]{10})\//)
-      if (m) return { sk: m[1], jar }
-      for (const n of js.matchAll(/static\/chunks\/([A-Za-z0-9_.-]+\.js)/g))
-        next.push(`/_next/static/chunks/${n[1]}`)
-    }
-    q.length = 0
-    q.push(...next.filter((c) => !done.has(c)))
-  }
-  throw new Error('sk no encontrado')
-}
-
-async function newSession(id) {
-  const t0 = Date.now()
-  const { sk, jar } = await findSk(id)
-
-  const chalRes = await fetch(`${check}/${sk}/challenge`, {
-    method: 'POST',
-    headers: { ...hdr, ...apiHdr, 'sec-fetch-site': 'same-site', Cookie: jar }
-  })
-  if (!chalRes.ok) throw new Error(`challenge: HTTP ${chalRes.status}`)
-  const chal = await chalRes.json()
-
-  const instr = chal.instrumentation ? await runInstr(chal.instrumentation) : null
-
-  const { c, s, d } = chal.challenge
-  const sol = []
-  for (let i = 1; i <= c; i++) {
-    const n = pow(rnd(`${chal.token}${i}`, s), rnd(`${chal.token}${i}d`, d))
-    if (n === null) throw new Error(`pow #${i} falló`)
-    sol.push(n)
-  }
-
-  const redRes = await fetch(`${check}/${sk}/redeem`, {
-    method: 'POST',
-    headers: { ...hdr, ...apiHdr, 'sec-fetch-site': 'same-site', 'Content-Type': 'application/json', Cookie: jar },
-    body: JSON.stringify({ token: chal.token, solutions: sol, instr })
-  })
-  const red = await redRes.json().catch(() => ({}))
-  if (!redRes.ok || !red.success) throw new Error(`redeem: HTTP ${redRes.status} ${JSON.stringify(red)}`)
-
-  const verRes = await fetch(`${base}/api/verify`, {
-    method: 'POST',
-    headers: { ...hdr, ...apiHdr, 'Content-Type': 'application/json', referer: `${base}/v1/full?videoId=${id}`, Cookie: jar },
-    body: JSON.stringify({ capToken: red.token })
-  })
-  if (!verRes.ok) throw new Error(`verify: HTTP ${verRes.status}`)
-  const ver = await verRes.json()
-  if (!ver.token) throw new Error(`verify: token ausente ${JSON.stringify(ver)}`)
-
-  const tok = ver.token
-  let ck = addCookie(jar, verRes)
-
-  const touchRes = await fetch(`${base}/api/session/touch`, {
-    method: 'POST',
-    headers: { ...hdr, ...apiHdr, 'Content-Type': 'application/json', authorization: `Bearer ${tok}`, referer: `${base}/v1/full?videoId=${id}`, Cookie: ck },
-    body: JSON.stringify({ videoId: id })
-  })
-  const touch = await touchRes.json().catch(() => ({}))
-  if (!touchRes.ok || !touch.ok) throw new Error(`touch: HTTP ${touchRes.status} ${JSON.stringify(touch)}`)
-
-  return { sk, cap: red.token, tok, jar: addCookie(ck, touchRes), ms: Date.now() - t0 }
-}
-
-async function getStream(ses, id, fmt, q) {
-  const r = await fetch(`${base}/api/download/${fmt === 'mp4' ? 'mp4' : 'mp3'}`, {
-    method: 'POST',
-    headers: { ...hdr, ...apiHdr, 'Content-Type': 'application/json', authorization: `Bearer ${ses.tok}`, referer: `${base}/v1/full?videoId=${id}`, Cookie: ses.jar },
-    body: JSON.stringify({ videoId: id, format: fmt, quality: q })
-  })
-  if (!r.ok) throw new Error(`api/download/${fmt}: HTTP ${r.status}`)
-  const p = await r.json()
-  if (!p.url) throw new Error(`api/download/${fmt}: ${JSON.stringify(p)}`)
-  if (p.status !== 'tunnel') return null
-  return p
-}
-
-async function resolve(url) {
-  const hop = await fetch(url, { method: 'GET', redirect: 'manual', headers: dlHdr })
-
-  let to = url
-  if (rdStatus.has(hop.status)) {
-    const loc = hop.headers.get('location')
-    if (!loc) throw new Error(`tunnel: redirect ${hop.status} sin location`)
-    to = loc
-  } else if (!hop.ok) {
-    throw new Error(`tunnel: HTTP ${hop.status}`)
-  }
-
-  let p = await fetch(to, { method: 'HEAD', redirect: 'follow', headers: dlHdr })
-  if (!p.ok || !p.headers.get('content-type')) {
-    p = await fetch(to, { method: 'GET', redirect: 'follow', headers: dlHdr })
-    if (p.body) {
-      try {
-        if (typeof p.body.cancel === 'function') await p.body.cancel()
-        else if (typeof p.body.destroy === 'function') p.body.destroy()
-      } catch {}
-    }
-  }
-  if (!p.ok) throw new Error(`probe stream: HTTP ${p.status}`)
-
-  const ct = p.headers.get('content-type') || 'application/octet-stream'
-  if (/^text\/|^application\/(json|xhtml)/i.test(ct)) throw new Error(`no es media: ${ct}`)
-
-  const disp = p.headers.get('content-disposition') || ''
-  const len = p.headers.get('content-length')
-
-  return {
-    url: p.url || to,
-    ct,
-    len: len ? Number(len) : null,
-    mb: len ? Number((Number(len) / 1048576).toFixed(2)) : null,
-    name: (disp.match(/filename="?([^";]+)"?/) || [])[1] || null
-  }
-}
-
-async function ytdl(link, type = 'audio', preferredQuality = null) {
-  const isVid = /^(video|mp4)$/i.test(String(type ?? 'audio'))
-  const kind = isVid ? 'video' : 'audio'
-  const fmt = isVid ? 'mp4' : 'mp3'
-  const fav = preferredQuality ?? (isVid ? 720 : 320)
-  const id = getId(link)
-  const urut = sortQ(fmt, fav)
-  const t0 = Date.now()
-  const coba = []
-  let ses = null
-
-  for (const q of urut) {
-    let err = null
-    for (let up = 1; up <= 2; up++) {
-      try {
-        if (!ses) ses = await newSession(id)
-        const st = await getStream(ses, id, fmt, q)
-        if (!st) { err = 'proveedor no da tunnel'; break }
-        const s = await resolve(st.url)
-        return {
-          ok: true,
-          link,
-          videoId: id,
-          type: kind,
-          minta: { type: kind, quality: fav },
-          dapet: { type: kind, quality: q, fallback: q !== fav, ket: q !== fav ? `${fav} no disponible, se usa ${q}` : null },
-          stream: {
-            url: s.url,
-            tunnel: st.url,
-            name: s.name || st.filename || null,
-            ct: s.ct,
-            len: s.len,
-            mb: s.mb
-          },
-          sesi: { status: st.status, sk: ses.sk, cap: ses.cap, tok: ses.tok },
-          coba,
-          ms: { total: Date.now() - t0, sesi: ses.ms }
-        }
-      } catch (e) {
-        err = e.message
-        if (!retryAble.test(err)) break
-        ses = null
-        await wait(2000 * up)
-      }
-    }
-    coba.push({ fmt, q, ok: false, err })
-    ses = isVid ? null : ses
-    await wait(1000)
-  }
-
-  return {
-    ok: false,
-    link,
-    videoId: id,
-    type: kind,
-    minta: { type: kind, quality: fav },
-    err: `${kind} no disponible en calidad [${urut.join(', ')}]`,
-    coba,
-    ms: Date.now() - t0
-  }
-}
-
-/* ============================================================
-   ENDPOINTS
-   ============================================================ */
-
-const toData = (r) => ({
-  title: r.stream.name || null,
-  thumbnail: `https://i.ytimg.com/vi/${r.videoId}/maxresdefault.jpg`,
-  format: r.dapet.quality,
-  size: r.stream.mb != null ? `${r.stream.mb} MB` : null,
-  bytes: r.stream.len,
-  download_url: r.stream.url,
-  videoId: r.videoId,
-  type: r.dapet.type,
-  fallback: r.dapet.fallback,
-  tunnel: r.stream.tunnel,
-  content_type: r.stream.ct
-})
+const { existsSync, readFileSync, writeFileSync } = require('node:fs')
+const path = require('node:path')
+const { spawn } = require('node:child_process')
+const axios = require('axios')
+const { pipeline } = require('stream/promises')
 
 module.exports = function (app) {
-  /* ---- VIDEO (quality obligatorio) ---- */
-  app.get('/dl/ytmp4-dlsrv', async (req, res) => {
-    const { url, quality } = req.query
 
-    if (!url) {
-      return res.status(400).json({ status: false, message: 'Falta el parámetro url' })
-    }
-    if (!/youtu\.?be/.test(url) && !/^[A-Za-z0-9_-]{11}$/.test(url)) {
-      return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
-    }
-    if (!quality) {
-      return res.status(400).json({
-        status: false,
-        message: 'El parámetro quality es obligatorio para video',
-        valid_qualities: quals.mp4
-      })
-    }
-    const q = Number(quality)
-    if (!quals.mp4.includes(q)) {
-      return res.status(400).json({
-        status: false,
-        message: `Calidad inválida: "${quality}"`,
-        valid_qualities: quals.mp4
-      })
+  const BASE_URL = 'https://music.youtube.com'
+  const COOKIE_PATH = path.join(__dirname, 'ytmusic.txt')
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+
+  const FILTER_PARAMS = {
+    songs: 'EgWKAQIIAWoSEAUQAxAJEAoQERAQEAQQDhAV',
+    videos: 'EgWKAQIQAWoSEAUQAxAJEAoQERAQEAQQDhAV',
+    albums: 'EgWKAQIYAWoSEAUQAxAJEAoQERAQEAQQDhAV',
+    artists: 'EgWKAQIgAWoSEAUQAxAJEAoQERAQEAQQDhAV',
+    playlists: 'EgeKAQQoADgBahIQBRADEAkQChAREBAQBBAOEBU%3D',
+    community_playlists: 'EgeKAQQoAEABahIQBRADEAkQChAREBAQBBAOEBU%3D'
+  }
+
+  let cachedContext = null
+  let lastContextTime = 0
+
+  // ─────────────────────────────────────────────────────────────
+  // COOKIES
+  // ─────────────────────────────────────────────────────────────
+  function parseCookies(input = null) {
+    if (input === false || input === '') return ''
+    if (input && typeof input === 'string' && input.includes('=')) return input.trim()
+    if (input && typeof input === 'string' && existsSync(input)) {
+      try {
+        return readFileSync(input, 'utf8')
+          .split('\n').map(l => l.trim())
+          .filter(l => l && (!l.startsWith('#') || l.startsWith('#HttpOnly_')))
+          .map(l => {
+            const clean = l.replace(/^#HttpOnly_/, '')
+            const parts = clean.includes('\t') ? clean.split('\t') : clean.split(/\s+/)
+            return parts.length >= 7 ? `${parts[5]}=${parts[6]}` : l
+          }).join('; ')
+      } catch { return '' }
     }
 
+    const ytCookPath = path.join(__dirname, 'ytcook.txt')
+    const target = existsSync(COOKIE_PATH) ? COOKIE_PATH
+      : existsSync('ytmusic.txt') ? 'ytmusic.txt'
+      : existsSync(ytCookPath) ? ytCookPath
+      : existsSync('ytcook.txt') ? 'ytcook.txt' : ''
+
+    if (!target) return ''
     try {
-      const r = await ytdl(url, 'video', q)
-      if (!r.ok) {
-        return res.status(502).json({
-          status: false,
-          message: r.err,
-          attempts: r.coba
-        })
+      return readFileSync(target, 'utf8')
+        .split('\n').map(l => l.trim())
+        .filter(l => l && (!l.startsWith('#') || l.startsWith('#HttpOnly_')))
+        .map(l => {
+          const clean = l.replace(/^#HttpOnly_/, '')
+          const parts = clean.includes('\t') ? clean.split('\t') : clean.split(/\s+/)
+          return parts.length >= 7 ? `${parts[5]}=${parts[6]}` : l
+        }).join('; ')
+    } catch { return '' }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // CONTEXTO INNERTUBE
+  // ─────────────────────────────────────────────────────────────
+  async function getInnertubeConfig(customCookie = null) {
+    const cookieHeader = parseCookies(customCookie)
+    const now = Date.now()
+    if (cachedContext && (now - lastContextTime < 1800000) && cachedContext.cookieHeader === cookieHeader) {
+      return cachedContext
+    }
+
+    const [musicHtml, visitorData] = await Promise.all([
+      fetch(BASE_URL, {
+        headers: {
+          'User-Agent': UA,
+          'Accept-Language': 'en-US,en;q=0.9',
+          ...(cookieHeader ? { Cookie: cookieHeader } : {})
+        }
+      }).then(r => r.text()),
+      fetch('https://www.youtube.com/sw.js_data', {
+        headers: cookieHeader ? { Cookie: cookieHeader } : {}
+      }).then(r => r.text())
+        .then(t => JSON.parse(t.slice(5))[0][2][0][0][13])
+        .catch(() => undefined)
+    ])
+
+    const apiKey = musicHtml.match(/"INNERTUBE_API_KEY":\s*"([^"]+)"/)?.[1]
+    const clientVersion = musicHtml.match(/"INNERTUBE_CLIENT_VERSION":\s*"([^"]+)"/)?.[1] || '1.20261011.16.00'
+
+    cachedContext = {
+      apiKey, clientVersion, visitorData, cookieHeader,
+      context: {
+        client: {
+          clientName: 'WEB_REMIX', clientVersion, hl: 'en', gl: 'US',
+          ...(visitorData ? { visitorData } : {})
+        }
       }
-      res.json({ status: true, data: toData(r) })
-    } catch (e) {
-      res.status(500).json({ status: false, message: e.message })
     }
-  })
+    lastContextTime = now
+    return cachedContext
+  }
 
-  /* ---- AUDIO (quality opcional, random si falta) ---- */
-  app.get('/dlsrv', async (req, res) => {
-    const { url, quality } = req.query
+  // ─────────────────────────────────────────────────────────────
+  // HELPERS
+  // ─────────────────────────────────────────────────────────────
+  function extractVideoId(input) {
+    if (!input) return null
+    const str = String(input).trim()
+    if (str.startsWith('MPREb_') || str.startsWith('UC') || str.startsWith('VL') || str.startsWith('PL')) return null
+    const urlMatch = str.match(/(?:youtu\.be\/|music\.youtube\.com\/(?:watch\?v=|watch\?.+&v=)|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([a-zA-Z0-9_-]{11})/)
+    if (urlMatch) return urlMatch[1]
+    if (/^[a-zA-Z0-9_-]{11}$/.test(str)) return str
+    return null
+  }
 
-    if (!url) {
-      return res.status(400).json({ status: false, message: 'Falta el parámetro url' })
+  function extractBrowseId(input) {
+    if (!input) return null
+    const str = String(input).trim()
+    const channelMatch = str.match(/(?:channel\/|browse\/|artist\/)(UC[a-zA-Z0-9_-]+|FEmusic_[a-zA-Z0-9_-]+)/)
+    if (channelMatch) return channelMatch[1]
+    const playlistMatch = str.match(/[?&]list=([a-zA-Z0-9_-]+)/)
+    if (playlistMatch) {
+      const listId = playlistMatch[1]
+      return listId.startsWith('VL') ? listId : `VL${listId}`
     }
-    if (!/youtu\.?be/.test(url) && !/^[A-Za-z0-9_-]{11}$/.test(url)) {
-      return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
+    return str
+  }
+
+  async function apiRequest(endpoint, payload, options = {}) {
+    const cookieOpt = options.cookie !== undefined ? options.cookie : options.cookies
+    const cfg = await getInnertubeConfig(cookieOpt)
+    const url = `${BASE_URL}/youtubei/v1/${endpoint}?key=${cfg.apiKey}`
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Origin': BASE_URL,
+        'Referer': `${BASE_URL}/`,
+        'User-Agent': UA,
+        ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
+      },
+      body: JSON.stringify({ context: cfg.context, ...payload })
+    })
+    if (!res.ok) throw new Error(`YouTube Music API error: HTTP ${res.status}`)
+    return res.json()
+  }
+
+  function parseFlexColumn(item, index) {
+    return item?.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []
+  }
+
+  function parseResponsiveItem(item) {
+    const ir = item.musicResponsiveListItemRenderer
+    if (!ir) return null
+
+    const col0Runs = parseFlexColumn(ir, 0)
+    const col1Runs = parseFlexColumn(ir, 1)
+    const col2Runs = parseFlexColumn(ir, 2)
+
+    const title = col0Runs[0]?.text || ''
+    const firstCol1 = col1Runs[0]?.text || ''
+
+    const artists = col1Runs
+      .filter(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('UC'))
+      .map(r => ({ name: r.text, id: r.navigationEndpoint?.browseEndpoint?.browseId }))
+
+    const albumRun = col1Runs.find(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('MPREb_'))
+      || col2Runs.find(r => r.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('MPREb_'))
+    const album = albumRun ? { name: albumRun.text, id: albumRun.navigationEndpoint?.browseEndpoint?.browseId } : null
+
+    const durationRun = col1Runs.find(r => /^\d+:\d+$/.test(r.text))
+      || col2Runs.find(r => /^\d+:\d+$/.test(r.text))
+      || ir.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]
+    const duration = durationRun?.text || null
+
+    const playsRun = col1Runs.find(r => r.text.includes('plays') || r.text.includes('views'))
+      || col2Runs.find(r => r.text.includes('plays') || r.text.includes('views'))
+    const plays = playsRun?.text || null
+
+    const videoId = ir.playlistItemData?.videoId
+      || ir.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+      || col0Runs[0]?.navigationEndpoint?.watchEndpoint?.videoId
+
+    const browseId = col0Runs[0]?.navigationEndpoint?.browseEndpoint?.browseId
+      || ir.navigationEndpoint?.browseEndpoint?.browseId
+
+    const thumbnails = ir.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+    const thumbnail = thumbnails.length ? thumbnails[thumbnails.length - 1].url : null
+
+    let itemType = 'unknown'
+    if (firstCol1.toLowerCase().includes('song')) itemType = 'song'
+    else if (firstCol1.toLowerCase().includes('video')) itemType = 'video'
+    else if (firstCol1.toLowerCase().includes('artist')) itemType = 'artist'
+    else if (firstCol1.toLowerCase().includes('album') || firstCol1.toLowerCase().includes('ep')) itemType = 'album'
+    else if (firstCol1.toLowerCase().includes('playlist')) itemType = 'playlist'
+    else if (videoId) itemType = 'song'
+    else if (browseId?.startsWith('UC')) itemType = 'artist'
+    else if (browseId?.startsWith('MPREb_')) itemType = 'album'
+    else if (browseId?.startsWith('VL')) itemType = 'playlist'
+
+    return { type: itemType, title, videoId: videoId || null, browseId: browseId || null, artists, album, duration, plays, thumbnail, thumbnails }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // CORE (búsqueda, streams, etc.)
+  // ─────────────────────────────────────────────────────────────
+  async function search(query, options = {}) {
+    if (!query || !query.trim()) throw new Error('Search query cannot be empty')
+    const filter = (options.filter || 'all').toLowerCase()
+    const payload = { query: query.trim() }
+    if (FILTER_PARAMS[filter]) payload.params = FILTER_PARAMS[filter]
+
+    const data = await apiRequest('search', payload, options)
+    const sections = data.contents?.tabbedSearchResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
+
+    if (filter !== 'all') {
+      const shelf = sections[0]?.musicShelfRenderer
+      const contents = shelf?.contents || []
+      return contents.map(parseResponsiveItem).filter(Boolean)
     }
 
-    let q
-    if (quality) {
-      q = Number(quality)
-      if (!quals.mp3.includes(q)) {
-        return res.status(400).json({
-          status: false,
-          message: `Calidad de audio inválida: "${quality}"`,
-          valid_qualities: quals.mp3
-        })
+    let topResult = null
+    const topCard = sections.find(s => s.musicCardShelfRenderer)?.musicCardShelfRenderer
+    if (topCard) {
+      const title = topCard.title?.runs?.[0]?.text
+      const subtitleRuns = topCard.subtitle?.runs || []
+      const fullSubtitle = subtitleRuns.map(r => r.text).join('')
+      const videoId = topCard.onTap?.watchEndpoint?.videoId || topCard.buttons?.[0]?.buttonRenderer?.command?.watchEndpoint?.videoId
+      const browseId = topCard.onTap?.browseEndpoint?.browseId
+      const thumbs = topCard.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+      topResult = {
+        title, type: subtitleRuns[0]?.text || 'top', subtitle: fullSubtitle,
+        videoId: videoId || null, browseId: browseId || null,
+        thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null, thumbnails: thumbs
       }
+    }
+
+    const songs = [], videos = [], albums = [], artists = [], playlists = []
+
+    for (const s of sections) {
+      if (s.itemSectionRenderer) {
+        for (const it of (s.itemSectionRenderer.contents || [])) {
+          const parsed = parseResponsiveItem(it)
+          if (!parsed) continue
+          if (parsed.type === 'song') songs.push(parsed)
+          else if (parsed.type === 'video') videos.push(parsed)
+          else if (parsed.type === 'album') albums.push(parsed)
+          else if (parsed.type === 'artist') artists.push(parsed)
+          else if (parsed.type === 'playlist') playlists.push(parsed)
+        }
+      } else if (s.musicShelfRenderer) {
+        const shelfTitle = (s.musicShelfRenderer.title?.runs?.[0]?.text || '').toLowerCase()
+        for (const it of (s.musicShelfRenderer.contents || [])) {
+          const parsed = parseResponsiveItem(it)
+          if (!parsed) continue
+          if (shelfTitle.includes('song')) songs.push(parsed)
+          else if (shelfTitle.includes('video')) videos.push(parsed)
+          else if (shelfTitle.includes('album')) albums.push(parsed)
+          else if (shelfTitle.includes('artist')) artists.push(parsed)
+          else if (shelfTitle.includes('playlist')) playlists.push(parsed)
+        }
+      }
+    }
+
+    return { query: query.trim(), topResult, songs, videos, albums, artists, playlists }
+  }
+
+  async function getAudioStream(videoIdOrUrl, options = {}) {
+    const cookieOpt = options.cookie !== undefined ? options.cookie : options.cookies
+    let videoId = extractVideoId(videoIdOrUrl)
+    let candidates = []
+
+    if (!videoId) {
+      const sRes = await search(videoIdOrUrl, options)
+      candidates = [sRes.topResult?.videoId, ...sRes.songs.map(s => s.videoId), ...sRes.videos.map(v => v.videoId)].filter(Boolean)
     } else {
-      q = quals.mp3[Math.floor(Math.random() * quals.mp3.length)]
+      candidates = [videoId]
     }
 
-    try {
-      const r = await ytdl(url, 'audio', q)
-      if (!r.ok) {
-        return res.status(502).json({
-          status: false,
-          message: r.err,
-          attempts: r.coba
+    const cfg = await getInnertubeConfig(cookieOpt)
+
+    async function fetchStreamForId(id) {
+      try {
+        const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+            ...(cfg.cookieHeader ? { Cookie: cfg.cookieHeader } : {})
+          },
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: 'VISIONOS', clientVersion: '1.02',
+                deviceMake: 'Apple', deviceModel: 'RealityDevice17,1',
+                osName: 'visionOS', osVersion: '26.5.23O471',
+                visitorData: cfg.visitorData, hl: 'en', gl: 'US'
+              }
+            },
+            videoId: id
+          })
+        })
+        const data = await res.json()
+        if (data.playabilityStatus?.status !== 'OK') return null
+
+        const afs = data.streamingData?.adaptiveFormats || []
+        const m4aTrack = afs.find(f => f.itag === 140 && f.url)
+        const webmTrack = afs.find(f => f.itag === 251 && f.url)
+        const bestAudio = m4aTrack || webmTrack || afs.find(f => f.mimeType?.includes('audio') && f.url)
+        if (!bestAudio) return null
+
+        const url = bestAudio.contentLength
+          ? `${bestAudio.url}&range=0-${Number(bestAudio.contentLength) - 1}`
+          : bestAudio.url
+
+        return {
+          videoId: id, itag: bestAudio.itag,
+          format: bestAudio.mimeType?.includes('mp4') ? 'm4a (aac)' : 'webm (opus)',
+          mimeType: bestAudio.mimeType?.split(';')[0],
+          bitrate: bestAudio.bitrate, audioQuality: bestAudio.audioQuality,
+          contentLength: bestAudio.contentLength ? parseInt(bestAudio.contentLength, 10) : null,
+          url
+        }
+      } catch { return null }
+    }
+
+    for (const id of candidates) {
+      const s = await fetchStreamForId(id)
+      if (s) return s
+    }
+
+    if (videoId) {
+      try {
+        const oembedRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`)
+        if (oembedRes.ok) {
+          const oembed = await oembedRes.json()
+          const cleanAuthor = (oembed.author_name || '').replace(/\s*-\s*Topic/i, '').trim()
+          const query = `${cleanAuthor} ${oembed.title}`.trim()
+          const sRes = await search(query)
+          const altCandidates = [sRes.topResult?.videoId, ...sRes.songs.map(s => s.videoId), ...sRes.videos.map(v => v.videoId)].filter(id => id && id !== videoId)
+          for (const altId of altCandidates) {
+            const s = await fetchStreamForId(altId)
+            if (s) return s
+          }
+        }
+      } catch {}
+    }
+
+    return null
+  }
+
+  async function getLyrics(videoIdOrUrl) {
+    let videoId = extractVideoId(videoIdOrUrl)
+    if (!videoId) {
+      const sRes = await search(videoIdOrUrl, { filter: 'songs' })
+      const first = Array.isArray(sRes) ? sRes[0] : sRes?.songs?.[0]
+      if (first?.videoId) videoId = first.videoId
+    }
+    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
+
+    const nextData = await apiRequest('next', { videoId })
+    const tabs = nextData.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || []
+    const lyricsTab = tabs.find(t => t.tabRenderer?.endpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_TRACK_LYRICS')
+    const browseId = lyricsTab?.tabRenderer?.endpoint?.browseEndpoint?.browseId
+    if (!browseId) return { lyrics: null, source: null }
+
+    const browseData = await apiRequest('browse', { browseId })
+    const shelf = browseData.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer
+    const lyricsText = shelf?.description?.runs?.map(r => r.text).join('') || null
+    const source = shelf?.footer?.runs?.map(r => r.text).join('') || null
+    return { videoId, lyrics: lyricsText, source }
+  }
+
+  async function getQueue(videoIdOrUrl) {
+    const videoId = extractVideoId(videoIdOrUrl)
+    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
+
+    const nextData = await apiRequest('next', { videoId, playlistId: `RDAMVM${videoId}` })
+    const tab0 = nextData.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.[0]
+    const queueList = tab0?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents || []
+
+    const queue = []
+    for (const item of queueList) {
+      const ppr = item.playlistPanelVideoRenderer
+      if (!ppr) continue
+      const thumbs = ppr.thumbnail?.thumbnails || []
+      queue.push({
+        title: ppr.title?.runs?.[0]?.text,
+        videoId: ppr.videoId,
+        subtitle: ppr.longBylineText?.runs?.map(r => r.text).join('') || '',
+        duration: ppr.lengthText?.runs?.[0]?.text || null,
+        thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null
+      })
+    }
+    return { videoId, total: queue.length, queue }
+  }
+
+  async function getTrack(videoIdOrUrl, options = {}) {
+    let videoId = extractVideoId(videoIdOrUrl)
+    if (!videoId) {
+      const sRes = await search(videoIdOrUrl, { filter: 'songs' })
+      const first = Array.isArray(sRes) ? sRes[0] : sRes?.songs?.[0]
+      if (first?.videoId) videoId = first.videoId
+    }
+    if (!videoId) throw new Error('Invalid YouTube video ID or URL')
+
+    const [playerData, audio] = await Promise.all([
+      apiRequest('player', { videoId }, options),
+      getAudioStream(videoId, options)
+    ])
+
+    const vd = playerData.videoDetails || {}
+    const lengthSeconds = parseInt(vd.lengthSeconds, 10) || 0
+    const mins = Math.floor(lengthSeconds / 60)
+    const secs = String(lengthSeconds % 60).padStart(2, '0')
+    const durationText = `${mins}:${secs}`
+
+    const thumbs = vd.thumbnail?.thumbnails || []
+    const thumbnail = thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+
+    let lyrics = null
+    if (options.lyrics) lyrics = await getLyrics(videoId)
+
+    let queue = null
+    if (options.queue || options.related) queue = await getQueue(videoId)
+
+    return {
+      videoId,
+      title: vd.title || null,
+      author: vd.author || null,
+      channelId: vd.channelId || null,
+      durationSeconds: lengthSeconds,
+      duration: durationText,
+      thumbnail, thumbnails: thumbs,
+      audio,
+      ...(lyrics ? { lyrics: lyrics.lyrics, lyricsSource: lyrics.source } : {}),
+      ...(queue ? { queue: queue.queue } : {})
+    }
+  }
+
+  async function getAlbum(browseIdOrUrl, options = {}) {
+    const browseId = extractBrowseId(browseIdOrUrl)
+    if (!browseId) throw new Error('Invalid album browseId or URL')
+
+    const res = await apiRequest('browse', { browseId }, options)
+    const tc = res.contents?.twoColumnBrowseResultsRenderer
+    const tab0Hdr = tc?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.musicResponsiveHeaderRenderer
+
+    const title = tab0Hdr?.title?.runs?.[0]?.text
+    const subtitle = tab0Hdr?.subtitle?.runs?.map(r => r.text).join('') || ''
+    const secondSubtitle = tab0Hdr?.secondSubtitle?.runs?.map(r => r.text).join('') || ''
+    const thumbs = tab0Hdr?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+    const thumbnail = thumbs.length ? thumbs[thumbs.length - 1].url : null
+    const description = tab0Hdr?.description?.musicDescriptionShelfRenderer?.description?.runs?.map(r => r.text).join('') || null
+
+    const secContents = tc?.secondaryContents?.sectionListRenderer?.contents || []
+    const shelf = secContents.find(c => c.musicShelfRenderer)?.musicShelfRenderer
+    const trackItems = shelf?.contents || []
+
+    const tracks = []
+    trackItems.forEach((item, idx) => {
+      const ir = item.musicResponsiveListItemRenderer
+      if (!ir) return
+      const trackTitle = ir.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text
+      const duration = ir.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text || null
+      const videoId = ir.playlistItemData?.videoId || ir.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId
+      const artists = ir.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs
+        ?.filter(r => r.navigationEndpoint?.browseEndpoint?.browseId)
+        ?.map(r => ({ name: r.text, id: r.navigationEndpoint?.browseEndpoint?.browseId })) || []
+      tracks.push({ trackNumber: idx + 1, title: trackTitle, videoId, duration, artists })
+    })
+
+    return { browseId, title, subtitle, secondSubtitle, thumbnail, thumbnails: thumbs, description, totalTracks: tracks.length, tracks }
+  }
+
+  async function getArtist(browseIdOrUrl, options = {}) {
+    const browseId = extractBrowseId(browseIdOrUrl)
+    if (!browseId) throw new Error('Invalid artist browseId or URL')
+
+    const res = await apiRequest('browse', { browseId }, options)
+    const hdr = res.header?.musicImmersiveHeaderRenderer
+    const name = hdr?.title?.runs?.[0]?.text
+    const description = hdr?.description?.runs?.map(r => r.text).join('') || null
+    const thumbs = hdr?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+    const thumbnail = thumbs.length ? thumbs[thumbs.length - 1].url : null
+
+    const sections = res.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
+    const topSongs = [], albums = [], singles = [], videos = [], similarArtists = []
+
+    for (const s of sections) {
+      if (s.musicShelfRenderer) {
+        for (const it of (s.musicShelfRenderer.contents || [])) {
+          const parsed = parseResponsiveItem(it)
+          if (parsed) topSongs.push(parsed)
+        }
+      } else if (s.musicCarouselShelfRenderer) {
+        const title = (s.musicCarouselShelfRenderer.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.map(r => r.text).join('') || '').toLowerCase()
+        for (const it of (s.musicCarouselShelfRenderer.contents || [])) {
+          const twoRow = it.musicTwoRowItemRenderer
+          if (!twoRow) continue
+          const itThumbs = twoRow.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+          const obj = {
+            title: twoRow.title?.runs?.[0]?.text,
+            subtitle: twoRow.subtitle?.runs?.map(r => r.text).join('') || '',
+            browseId: twoRow.navigationEndpoint?.browseEndpoint?.browseId || null,
+            videoId: twoRow.navigationEndpoint?.watchEndpoint?.videoId || null,
+            thumbnail: itThumbs.length ? itThumbs[itThumbs.length - 1].url : null
+          }
+          if (title.includes('album')) albums.push(obj)
+          else if (title.includes('single') || title.includes('ep')) singles.push(obj)
+          else if (title.includes('video')) videos.push(obj)
+          else if (title.includes('fans might') || title.includes('similar')) similarArtists.push(obj)
+        }
+      }
+    }
+
+    return { browseId, name, description, thumbnail, thumbnails: thumbs, topSongs, albums, singles, videos, similarArtists }
+  }
+
+  async function getPlaylist(browseIdOrUrl, options = {}) {
+    const browseId = extractBrowseId(browseIdOrUrl)
+    if (!browseId) throw new Error('Invalid playlist browseId or URL')
+
+    const res = await apiRequest('browse', { browseId }, options)
+    const tc = res.contents?.twoColumnBrowseResultsRenderer
+    const tabHdr = tc?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.musicResponsiveHeaderRenderer
+
+    const title = tabHdr?.title?.runs?.[0]?.text
+    const subtitle = tabHdr?.subtitle?.runs?.map(r => r.text).join('') || ''
+    const secondSubtitle = tabHdr?.secondSubtitle?.runs?.map(r => r.text).join('') || ''
+    const description = tabHdr?.description?.musicDescriptionShelfRenderer?.description?.runs?.map(r => r.text).join('') || null
+    const thumbs = tabHdr?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+    const thumbnail = thumbs.length ? thumbs[thumbs.length - 1].url : null
+
+    const rawTracks = tc?.secondaryContents?.sectionListRenderer?.contents?.[0]?.musicPlaylistShelfRenderer?.contents || []
+    const tracks = []
+    rawTracks.forEach((item, idx) => {
+      const ir = item.musicResponsiveListItemRenderer
+      if (!ir) return
+      const artists = ir.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs
+        ?.filter(r => r.navigationEndpoint?.browseEndpoint?.browseId)
+        ?.map(r => ({ name: r.text, id: r.navigationEndpoint?.browseEndpoint?.browseId })) || []
+      const itThumbs = ir.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+      tracks.push({
+        position: idx + 1,
+        title: ir.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text,
+        videoId: ir.playlistItemData?.videoId,
+        artists,
+        duration: ir.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text || null,
+        thumbnail: itThumbs.length ? itThumbs[itThumbs.length - 1].url : null
+      })
+    })
+
+    return { browseId, title, subtitle, secondSubtitle, description, thumbnail, thumbnails: thumbs, totalTracks: tracks.length, tracks }
+  }
+
+  async function getCharts(country = 'US', options = {}) {
+    const res = await apiRequest('browse', { browseId: 'FEmusic_charts' })
+    const sections = res.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
+    const topArtists = []
+    sections.forEach(s => {
+      const carousel = s.musicCarouselShelfRenderer
+      if (!carousel) return
+      const title = (carousel.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.map(r => r.text).join('') || '').toLowerCase()
+      if (!title.includes('artist')) return
+      for (const [idx, it] of (carousel.contents || []).entries()) {
+        const twoRow = it.musicTwoRowItemRenderer
+        const ir = it.musicResponsiveListItemRenderer
+        if (twoRow) {
+          const thumbs = twoRow.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+          topArtists.push({
+            rank: idx + 1, name: twoRow.title?.runs?.[0]?.text,
+            subscribers: twoRow.subtitle?.runs?.map(r => r.text).join('') || '',
+            browseId: twoRow.navigationEndpoint?.browseEndpoint?.browseId || null,
+            thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null
+          })
+        } else if (ir) {
+          const thumbs = ir.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+          topArtists.push({
+            rank: idx + 1,
+            name: ir.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]?.text,
+            subscribers: ir.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.map(r => r.text).join('') || '',
+            browseId: ir.navigationEndpoint?.browseEndpoint?.browseId || null,
+            thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null
+          })
+        }
+      }
+    })
+    return { country, topArtists }
+  }
+
+  async function getExplore(options = {}) {
+    const res = await apiRequest('browse', { browseId: 'FEmusic_explore' })
+    const sections = res.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || []
+    const categories = []
+    sections.forEach(s => {
+      const carousel = s.musicCarouselShelfRenderer
+      if (!carousel) return
+      const title = carousel.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.map(r => r.text).join('')
+      const parsedItems = []
+      for (const it of (carousel.contents || [])) {
+        const twoRow = it.musicTwoRowItemRenderer
+        if (!twoRow) continue
+        const thumbs = twoRow.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || []
+        parsedItems.push({
+          title: twoRow.title?.runs?.[0]?.text,
+          subtitle: twoRow.subtitle?.runs?.map(r => r.text).join('') || '',
+          browseId: twoRow.navigationEndpoint?.browseEndpoint?.browseId || null,
+          videoId: twoRow.navigationEndpoint?.watchEndpoint?.videoId || null,
+          thumbnail: thumbs.length ? thumbs[thumbs.length - 1].url : null
         })
       }
-      res.json({ status: true, data: toData(r) })
+      if (title && parsedItems.length) categories.push({ title, items: parsedItems })
+    })
+    return { totalCategories: categories.length, categories }
+  }
+
+  function convertToMp3(inputBuffer) {
+    return new Promise((resolve, reject) => {
+      const proc = spawn('ffmpeg', ['-i', 'pipe:0', '-vn', '-acodec', 'libmp3lame', '-b:a', '192k', '-f', 'mp3', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] })
+      const chunks = []
+      proc.stdout.on('data', c => chunks.push(c))
+      proc.stdout.on('end', () => resolve(Buffer.concat(chunks)))
+      proc.on('error', reject)
+      proc.stdin.write(inputBuffer)
+      proc.stdin.end()
+    })
+  }
+
+  async function download(urlOrId, options = {}) {
+    const audio = await getAudioStream(urlOrId, options)
+    if (!audio || !audio.url) throw new Error('Failed to resolve audio stream for this track')
+
+    const effectiveId = audio.videoId || extractVideoId(urlOrId)
+    const track = await getTrack(effectiveId, options).catch(() => ({}))
+    const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
+    const cleanAuthor = (track.author || 'YouTube Music').replace(/[/\\?%*:|"<>]/g, '_')
+
+    const wantMp3 = options.format?.toLowerCase() === 'mp3' || Boolean(options.whatsapp)
+    const ext = wantMp3 ? 'mp3' : 'm4a'
+    const filename = `${cleanAuthor} - ${cleanTitle}.${ext}`
+
+    const formatSize = b => !b ? null : b < 1048576 ? `${(b / 1024).toFixed(2)} KB` : `${(b / 1048576).toFixed(2)} MB`
+
+    let buffer = null
+    let savedPath = null
+
+    if (options.save || options.outputPath || options.buffer || wantMp3 || options.whatsapp) {
+      const res = await fetch(audio.url, { headers: { 'User-Agent': UA } })
+      if (!res.ok) throw new Error(`Failed to download audio stream: HTTP ${res.status}`)
+      const rawBuffer = Buffer.from(await res.arrayBuffer())
+      buffer = wantMp3 ? await convertToMp3(rawBuffer) : rawBuffer
+
+      if (options.outputPath) {
+        savedPath = options.outputPath
+        writeFileSync(savedPath, buffer)
+      } else if (options.save) {
+        savedPath = path.join('/tmp', filename)
+        writeFileSync(savedPath, buffer)
+      }
+    }
+
+    return {
+      videoId: effectiveId,
+      title: track.title || cleanTitle,
+      artist: track.author || cleanAuthor,
+      duration: track.duration || null,
+      durationSeconds: track.durationSeconds || null,
+      thumbnail: track.thumbnail || `https://i.ytimg.com/vi/${effectiveId}/hqdefault.jpg`,
+      filename, format: ext,
+      mimeType: wantMp3 ? 'audio/mpeg' : audio.mimeType,
+      bitrate: audio.bitrate,
+      size: buffer ? buffer.length : audio.contentLength,
+      formattedSize: formatSize(buffer ? buffer.length : audio.contentLength),
+      downloadUrl: audio.url,
+      ...(savedPath ? { savedPath } : {}),
+      ...(options.buffer || options.whatsapp ? { buffer } : {})
+    }
+  }
+
+  async function getThumbnail(urlOrId, options = {}) {
+    const videoId = extractVideoId(urlOrId)
+    const browseId = !videoId ? extractBrowseId(urlOrId) : null
+    if (!videoId && !browseId) throw new Error('Invalid YouTube Music video ID, browse ID, or URL')
+
+    let title = ''
+    let rawThumbnail = null
+    let allThumbnails = []
+
+    if (videoId) {
+      const track = await getTrack(videoId)
+      title = track.title || videoId
+      rawThumbnail = track.thumbnail
+      allThumbnails = track.thumbnails || []
+    } else if (browseId.startsWith('MPREb_')) {
+      const album = await getAlbum(browseId)
+      title = album.title || browseId
+      rawThumbnail = album.thumbnail
+      allThumbnails = album.thumbnails || []
+    } else if (browseId.startsWith('UC')) {
+      const artist = await getArtist(browseId)
+      title = artist.name || browseId
+      rawThumbnail = artist.thumbnail
+      allThumbnails = artist.thumbnails || []
+    } else if (browseId.startsWith('VL')) {
+      const playlist = await getPlaylist(browseId)
+      title = playlist.title || browseId
+      rawThumbnail = playlist.thumbnail
+      allThumbnails = playlist.thumbnails || []
+    }
+
+    let ultraHd = rawThumbnail, hd = rawThumbnail, medium = rawThumbnail, small = rawThumbnail
+    if (rawThumbnail && rawThumbnail.includes('googleusercontent.com')) {
+      ultraHd = rawThumbnail.replace(/=w\d+-h\d+.*$/, '=w1200-h1200-l90-rj')
+      hd = rawThumbnail.replace(/=w\d+-h\d+.*$/, '=w544-h544-l90-rj')
+      medium = rawThumbnail.replace(/=w\d+-h\d+.*$/, '=w226-h226-l90-rj')
+      small = rawThumbnail.replace(/=w\d+-h\d+.*$/, '=w120-h120-l90-rj')
+    } else if (videoId) {
+      ultraHd = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
+      hd = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+      medium = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`
+      small = `https://i.ytimg.com/vi/${videoId}/default.jpg`
+    }
+
+    const q = (options.quality || 'ultra_hd').toLowerCase()
+    const selectedUrl = q === 'small' ? small : q === 'medium' ? medium : q === 'hd' ? hd : ultraHd
+
+    let buffer = null
+    let savedPath = null
+    if (options.save || options.outputPath || options.buffer) {
+      const res = await fetch(selectedUrl, { headers: { 'User-Agent': UA } })
+      if (!res.ok) throw new Error(`Failed to fetch thumbnail: HTTP ${res.status}`)
+      buffer = Buffer.from(await res.arrayBuffer())
+      if (options.outputPath) {
+        savedPath = options.outputPath
+        writeFileSync(savedPath, buffer)
+      } else if (options.save) {
+        const cleanName = (title || 'thumbnail').replace(/[/\\?%*:|"<>]/g, '_')
+        savedPath = path.join('/tmp', `${cleanName}.jpg`)
+        writeFileSync(savedPath, buffer)
+      }
+    }
+
+    return {
+      id: videoId || browseId, title, quality: q, url: selectedUrl,
+      sizes: { ultraHd, hd, medium, small }, allThumbnails,
+      ...(savedPath ? { savedPath } : {}),
+      ...(options.buffer || options.whatsapp ? { buffer } : {})
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // RUTAS
+  // ─────────────────────────────────────────────────────────────
+
+  // ============================================================
+  // 🔎 /music/search?q=xxx&filter=songs|videos|albums|artists|playlists
+  // ============================================================
+  app.get('/music/search', async (req, res) => {
+    try {
+      const { q, filter = 'all' } = req.query
+      if (!q) return res.status(400).json({ status: false, message: 'Falta ?q=' })
+      const data = await search(q, { filter, cookie: req.query.cookie })
+      res.json({ status: true, filter, data })
     } catch (e) {
-      res.status(500).json({ status: false, message: e.message })
+      res.status(502).json({ status: false, message: e.message })
     }
   })
+
+  // ============================================================
+  // 🎵 /music/track?url=xxx&lyrics=true&queue=true
+  // ============================================================
+  app.get('/music/track', async (req, res) => {
+    try {
+      const { url, lyrics, queue } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getTrack(url, {
+        lyrics: lyrics === 'true',
+        queue: queue === 'true',
+        cookie: req.query.cookie
+      })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // ▶️ /music/stream?url=xxx          → inline (m4a)
+  // ▶️ /music/stream?url=xxx&format=mp3 → inline (mp3)
+  // ============================================================
+  app.get('/music/stream', async (req, res) => {
+    try {
+      const { url, format = 'm4a' } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+
+      const cookie = req.query.cookie
+      const wantMp3 = String(format).toLowerCase() === 'mp3'
+
+      if (wantMp3) {
+        const result = await download(url, { buffer: true, format: 'mp3', cookie })
+        if (!result.buffer) throw new Error('No se generó el MP3')
+        res.setHeader('Content-Type', 'audio/mpeg')
+        res.setHeader('Content-Length', result.buffer.length)
+        res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(result.filename)}"`)
+        res.setHeader('Cache-Control', 'no-store')
+        return res.send(result.buffer)
+      }
+
+      const audio = await getAudioStream(url, { cookie })
+      if (!audio?.url) throw new Error('No se pudo obtener el stream')
+
+      const track = await getTrack(url, { cookie }).catch(() => ({}))
+      const cleanArtist = (track.artist || 'Unknown').replace(/[/\\?%*:|"<>]/g, '_')
+      const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
+      const filename = `${cleanArtist} - ${cleanTitle}.m4a`
+
+      const upstream = await axios.get(audio.url, {
+        responseType: 'stream',
+        headers: { 'User-Agent': UA },
+        timeout: 30000,
+        maxRedirects: 5,
+        validateStatus: s => s >= 200 && s < 400
+      })
+
+      res.setHeader('Content-Type', audio.mimeType || 'audio/mp4')
+      if (audio.contentLength) res.setHeader('Content-Length', audio.contentLength)
+      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(filename)}"`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Accept-Ranges', 'bytes')
+
+      res.on('close', () => {
+        if (upstream.data && !upstream.data.destroyed) upstream.data.destroy()
+      })
+
+      await pipeline(upstream.data, res)
+    } catch (e) {
+      if (!res.headersSent) res.status(502).json({ status: false, message: e.message })
+      else if (!res.writableEnded) { try { res.end() } catch {} }
+    }
+  })
+
+  // ============================================================
+  // ⬇️ /music/download?url=xxx&format=m4a|mp3 → attachment
+  // ============================================================
+  app.get('/music/download', async (req, res) => {
+    try {
+      const { url, format = 'm4a' } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+
+      const cookie = req.query.cookie
+      const wantMp3 = String(format).toLowerCase() === 'mp3'
+
+      if (wantMp3) {
+        const result = await download(url, { buffer: true, format: 'mp3', cookie })
+        if (!result.buffer) throw new Error('No se generó el MP3')
+        res.setHeader('Content-Type', 'audio/mpeg')
+        res.setHeader('Content-Length', result.buffer.length)
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`)
+        res.setHeader('Cache-Control', 'no-store')
+        return res.send(result.buffer)
+      }
+
+      const audio = await getAudioStream(url, { cookie })
+      if (!audio?.url) throw new Error('No se pudo obtener el stream')
+
+      const track = await getTrack(url, { cookie }).catch(() => ({}))
+      const cleanArtist = (track.artist || 'Unknown').replace(/[/\\?%*:|"<>]/g, '_')
+      const cleanTitle = (track.title || 'audio').replace(/[/\\?%*:|"<>]/g, '_')
+      const filename = `${cleanArtist} - ${cleanTitle}.m4a`
+
+      const upstream = await axios.get(audio.url, {
+        responseType: 'stream',
+        headers: { 'User-Agent': UA },
+        timeout: 30000,
+        maxRedirects: 5,
+        validateStatus: s => s >= 200 && s < 400
+      })
+
+      res.setHeader('Content-Type', audio.mimeType || 'audio/mp4')
+      if (audio.contentLength) res.setHeader('Content-Length', audio.contentLength)
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Accept-Ranges', 'bytes')
+
+      res.on('close', () => {
+        if (upstream.data && !upstream.data.destroyed) upstream.data.destroy()
+      })
+
+      await pipeline(upstream.data, res)
+    } catch (e) {
+      if (!res.headersSent) res.status(502).json({ status: false, message: e.message })
+      else if (!res.writableEnded) { try { res.end() } catch {} }
+    }
+  })
+
+  // ============================================================
+  // 📝 /music/lyrics?url=xxx
+  // ============================================================
+  app.get('/music/lyrics', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getLyrics(url)
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 📻 /music/queue?url=xxx
+  // ============================================================
+  app.get('/music/queue', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getQueue(url)
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 💿 /music/album?url=xxx
+  // ============================================================
+  app.get('/music/album', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getAlbum(url, { cookie: req.query.cookie })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 🎤 /music/artist?url=xxx
+  // ============================================================
+  app.get('/music/artist', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getArtist(url, { cookie: req.query.cookie })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 📋 /music/playlist?url=xxx
+  // ============================================================
+  app.get('/music/playlist', async (req, res) => {
+    try {
+      const { url } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+      const data = await getPlaylist(url, { cookie: req.query.cookie })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 🏆 /music/charts?country=US
+  // ============================================================
+  app.get('/music/charts', async (req, res) => {
+    try {
+      const { country = 'US' } = req.query
+      const data = await getCharts(country, { cookie: req.query.cookie })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 🌍 /music/explore
+  // ============================================================
+  app.get('/music/explore', async (req, res) => {
+    try {
+      const data = await getExplore({ cookie: req.query.cookie })
+      res.json({ status: true, data })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
+  // ============================================================
+  // 🖼️ /music/thumbnail?url=xxx&quality=hd&buffer=true
+  // ============================================================
+  app.get('/music/thumbnail', async (req, res) => {
+    try {
+      const { url, quality = 'ultra_hd', buffer = 'false' } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
+
+      if (buffer === 'true') {
+        const result = await getThumbnail(url, { quality, buffer: true, cookie: req.query.cookie })
+        if (!result.buffer) throw new Error('No se pudo descargar la imagen')
+        res.setHeader('Content-Type', 'image/jpeg')
+        res.setHeader('Content-Length', result.buffer.length)
+        res.setHeader('Cache-Control', 'public, max-age=3600')
+        return res.send(result.buffer)
+      }
+
+      const result = await getThumbnail(url, { quality, cookie: req.query.cookie })
+      res.json({ status: true, data: result })
+    } catch (e) {
+      res.status(502).json({ status: false, message: e.message })
+    }
+  })
+
 }

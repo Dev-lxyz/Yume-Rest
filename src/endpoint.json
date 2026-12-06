@@ -857,6 +857,47 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗫/𝗧𝘄𝗶𝘁𝘁𝗲𝗿",
+          "desc": "search from x/Twitter videos.",
+          "path": "/search/x",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query..."
+          }
+        },
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗳𝗮𝗰𝗲𝗯𝗼𝗼𝗸",
+          "desc": "Busca contenido público de facebook.",
+          "path": "/search/facebook",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query..."
+          }
+        },
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗥𝗲𝗲𝗹𝘀 V2",
+          "desc": "search from & download reels Instagram.",
+          "path": "/search/reels/v2",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query...",
+            "num": "Enter limit..."
+          }
+        },
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗥𝗲𝗲𝗹𝘀",
+          "desc": "Busca contenido de Instagram.",
+          "path": "/search/reels",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query..."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝗽𝗸𝗖𝗼𝗺𝗯𝗼",
           "desc": "search from apkcombo.",
           "path": "/search/apkcombo",
@@ -987,37 +1028,6 @@
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗦𝗻𝗮𝗰𝗸𝘃𝗶𝗱𝗲𝗼",
           "desc": "search from snackvideo.",
           "path": "/search/snackvideo",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "q": "Enter Query..."
-          }
-        },
-        {
-          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗳𝗮𝗰𝗲𝗯𝗼𝗼𝗸",
-          "desc": "search from facebook.",
-          "path": "/search/facebook",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "q": "Enter Query..."
-          }
-        },
-        {
-          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗥𝗲𝗲𝗹𝘀 V2",
-          "desc": "search from & download reels Instagram.",
-          "path": "/search/reels/v2",
-          "method": "GET",
-          "status": true,
-          "params": {
-            "q": "Enter Query...",
-            "num": "Enter limit..."
-          }
-        },
-        {
-          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗥𝗲𝗲𝗹𝘀",
-          "desc": "search from reels Instagram.",
-          "path": "/search/reels",
           "method": "GET",
           "status": true,
           "params": {
