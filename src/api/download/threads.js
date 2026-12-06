@@ -183,7 +183,7 @@ module.exports = function (app) {
       date,
       link: postUrl,
       shortcode: code,
-      durasi: duration,
+      duration: duration,
       thumbnail: rootThumbnail,
       total_media: media.length,
       media_downloads: media
