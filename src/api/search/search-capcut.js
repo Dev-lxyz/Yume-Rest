@@ -1,158 +1,172 @@
-/*
- Create: t.me/AwasPhpJir
- RestApis: api.ikyyxd.my.id
- Note: CapCut Templates Search con proxy rotation
-*/
-
-const axios = require('axios')
-
-const PROXY_API = 'https://api.ikyyxd.my.id/v2l/proxy-free/ikyy-xsample'
-const BASE_URL = 'https://www.capcut.com'
-const API_ENDPOINT = '/kep/api/getSimilarTemplates'
-
-// ─── cache de proxies en memoria, se refresca cada 10 min ───
-let PROXY_LIST = []
-let proxyListExp = 0
-const PROXY_TTL = 10 * 60 * 1000
-
-async function fetchProxies() {
-  if (PROXY_LIST.length && Date.now() < proxyListExp) return PROXY_LIST
-
-  const res = await axios.get(PROXY_API, { timeout: 10000 })
-  if (!Array.isArray(res.data)) throw new Error('Formato de proxy invalido')
-
-  PROXY_LIST = res.data.filter(p => typeof p === 'string' && p.trim().split(':').length === 4)
-  if (!PROXY_LIST.length) throw new Error('No se encontraron proxies validos')
-
-  proxyListExp = Date.now() + PROXY_TTL
-  return PROXY_LIST
-}
-
-function getRandomProxyConfig() {
-  const p = PROXY_LIST[Math.floor(Math.random() * PROXY_LIST.length)]
-  const [host, port, user, pass] = p.trim().split(':')
-  return {
-    ip: host,
-    config: {
-      host,
-      port: parseInt(port),
-      auth: { username: user, password: pass },
-      protocol: 'http'
-    }
-  }
-}
-
-async function searchTemplates(keyword, size, language, regionCode, tabs, proxyData) {
-  const client = axios.create({
-    baseURL: BASE_URL,
-    proxy: proxyData.config,
-    timeout: 30000,
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
-      'Accept': '*/*',
-      'Content-Type': 'application/json',
-      'Origin': BASE_URL,
-      'Referer': `${BASE_URL}/template`,
-      'Sec-Fetch-Dest': 'empty',
-      'Sec-Fetch-Mode': 'cors',
-      'Sec-Fetch-Site': 'same-origin'
-    }
-  })
-
-  const payload = { keyword, tabs, language, regionCode, size }
-
-  const res = await client.post(API_ENDPOINT, payload)
-
-  if (res.data.status !== 1000 || !res.data.data?.videoTemplateList) {
-    throw new Error(`API Error: ${JSON.stringify(res.data)}`)
-  }
-
-  const templates = res.data.data.videoTemplateList.videoTemplates || []
-
-  return templates.map(t => ({
-    template_id: t.templateId,
-    title: t.title,
-    description: t.titleDesc,
-    use_count: t.useCount,
-    like_count: t.likeCount,
-    comment_count: t.commentCount,
-    duration: t.templateDuration,
-    cover_url: t.coverUrl,
-    video_url: t.videoUrl,
-    structured_data: t.structuredData || null
-  }))
-}
-
-async function searchWithRetry(keyword, size, language, regionCode, tabs, maxAttempts = 5) {
-  const proxies = await fetchProxies()
-  let lastError = ''
-  let usedProxyIp = ''
-
-  for (let i = 0; i < maxAttempts; i++) {
-    const proxyData = getRandomProxyConfig()
-    usedProxyIp = proxyData.ip
-
-    try {
-      const results = await searchTemplates(keyword, size, language, regionCode, tabs, proxyData)
-      return { results, usedProxyIp }
-    } catch (err) {
-      lastError = err.message
-    }
-  }
-
-  throw new Error(`Todos los intentos fallaron (${maxAttempts}). Ultimo error: ${lastError}`)
-}
+const crypto = require('node:crypto')
 
 module.exports = function (app) {
+  const CAPCUT_WEB = 'https://www.capcut.com'
+  const FEED_API = 'https://feed-api.capcutapi.com'
+  const AID = '348188'
+  const APPVR = '20.7.0'
+  const SDK_VERSION_APP = '197.0.0'
+  const XOR_KEY = 0x05
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+  const TIMEOUT_MS = 20000
 
-  // ─── Cache 5 minutos ───
-  const cache = new Map()
-  const CACHE_TTL = 5 * 60 * 1000
-
-  function getCache(key) {
-    const item = cache.get(key)
-    if (!item) return null
-    if (Date.now() > item.exp) { cache.delete(key); return null }
-    return item.data
+  function xor5hex(input) {
+    return Buffer.from([...Buffer.from(String(input), 'utf8')].map(b => b ^ XOR_KEY)).toString('hex')
   }
 
-  function setCache(key, data) {
-    cache.set(key, { data, exp: Date.now() + CACHE_TTL })
+  function webSign(pathname, { ts = Math.floor(Date.now() / 1000), pf = '7', tdid = 'web' } = {}) {
+    return crypto
+      .createHash('md5')
+      .update(`9e2c|${pathname.slice(-7)}|${pf === '7' ? 7 : 0}|${APPVR}|${ts}|${tdid}|11ac`)
+      .digest('hex')
   }
 
-  // GET /search/capcut?q=...&size=10&lang=en&region=US&tabs=video
-  // tabs puede ser "video", "image" o "video,image"
+  function apiHeaders(pathname, { pf = '0', session = null } = {}) {
+    const ts = Math.floor(Date.now() / 1000)
+    const headers = {
+      'content-type': 'application/json',
+      loc: 'sg',
+      'app-sdk-version': pf === '7' ? '180.0.0' : SDK_VERSION_APP,
+      lan: 'en',
+      pf,
+      appvr: APPVR,
+      tdid: 'web',
+      'sign-ver': '1',
+      sign: webSign(pathname, { ts, pf }),
+      'device-time': String(ts),
+      origin: CAPCUT_WEB,
+      referer: `${CAPCUT_WEB}/`,
+      'user-agent': UA
+    }
+    if (session) headers.cookie = session.startsWith('sessionid=') ? session : `sessionid=${session}`
+    return headers
+  }
+
+  async function request(url, { method = 'GET', headers = {}, body, retries = 2 } = {}) {
+    let lastError
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+      try {
+        const response = await fetch(url, { method, headers, body, signal: controller.signal })
+        const text = await response.text()
+        let payload
+        try {
+          payload = text ? JSON.parse(text) : null
+        } catch {
+          throw new Error(`Respuesta no JSON (HTTP ${response.status})`)
+        }
+        if (!response.ok && !payload?.ret) {
+          throw new Error(payload?.message || payload?.data?.description || `HTTP ${response.status}`)
+        }
+        return { payload, response }
+      } catch (err) {
+        lastError = err
+        if (attempt === retries) break
+        await new Promise(r => setTimeout(r, 400 * (attempt + 1)))
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    throw new Error(lastError?.message || 'Request failed')
+  }
+
+  function assertSuccess(payload) {
+    if (!payload || typeof payload !== 'object') throw new Error('Respuesta vacía')
+    if (payload.message && payload.message !== 'success') throw new Error(payload.message)
+    if (payload.ret !== undefined && payload.ret !== 0 && payload.ret !== '0') {
+      throw new Error(payload.errmsg || `ret ${payload.ret}`)
+    }
+    return payload
+  }
+
+  function normalizeTemplate(raw) {
+    if (!raw || typeof raw !== 'object') return null
+    return {
+      id: String(raw.web_id ?? raw.template_id ?? raw.id ?? ''),
+      title: raw.title ?? raw.template_name ?? '',
+      shortTitle: raw.short_title ?? '',
+      author: raw.author ? {
+        uid: String(raw.author.uid ?? raw.author.web_uid ?? ''),
+        name: raw.author.nickname ?? raw.author.name ?? raw.author.unique_id ?? '',
+        avatar: raw.author.avatar ?? raw.author.avatar_url ?? ''
+      } : null,
+      cover: raw.cover_url ?? raw.cover ?? '',
+      video: raw.video_url ?? raw.videoUrl ?? '',
+      templateUrl: raw.template_url ?? raw.templateURL ?? '',
+      draftUrl: raw.draft_url ?? raw.draftUrl ?? raw.draft_package_url ?? '',
+      duration: raw.duration ?? null,
+      usageAmount: raw.usage_amount ?? raw.useCount ?? 0,
+      playAmount: raw.play_amount ?? 0,
+      likeCount: raw.like_count ?? raw.likeCount ?? 0,
+      shareCount: raw.share_count ?? 0,
+      createTime: raw.create_time ?? null,
+      ratio: raw.video_ratio ?? null,
+      width: raw.cover_width ?? null,
+      height: raw.cover_height ?? null
+    }
+  }
+
+  async function searchTemplates(keyword, { count = 20, cursor = 0, session = null } = {}) {
+    if (!keyword || typeof keyword !== 'string') {
+      throw new Error('Falta el parámetro ?q=')
+    }
+
+    const path = '/lv/v1/search/templates'
+    const { payload } = await request(`${FEED_API}${path}`, {
+      method: 'POST',
+      headers: apiHeaders(path, { pf: '0', session }),
+      body: JSON.stringify({ keyword, count, cursor, sdk_version: SDK_VERSION_APP })
+    })
+
+    assertSuccess(payload)
+
+    const list = payload.data?.template_list ?? []
+    return {
+      items: list.map(normalizeTemplate).filter(Boolean),
+      nextCursor: payload.data?.next_cursor ?? null,
+      hasMore: Boolean(payload.data?.has_more),
+      searchId: payload.data?.search_id ?? null
+    }
+  }
+
+  // 🔎 /search/capcut?q=anime&count=20&cursor=0
   app.get('/search/capcut', async (req, res) => {
     try {
-      const { q, size = 10, lang = 'en', region = 'US', tabs = 'video' } = req.query
-      if (!q) return res.json({ status: false, message: '🍡 Falta el parametro ?q=' })
+      const { q, count = 20, cursor = 0, session } = req.query
 
-      const tabsArr = tabs.split(',').map(t => t.trim()).filter(Boolean)
-
-      const key = `${q}|${size}|${lang}|${region}|${tabsArr.join(',')}`
-      const cached = getCache(key)
-      if (cached) return res.json({ status: true, cached: true, data: cached })
-
-      const { results, usedProxyIp } = await searchWithRetry(
-        q, parseInt(size, 10) || 10, lang, region, tabsArr
-      )
-
-      if (!results.length) return res.json({ status: false, message: `No se encontraron templates para "${q}"` })
-
-      const data = {
-        keyword: q,
-        total_results: results.length,
-        templates: results,
-        proxy_ip: usedProxyIp,
-        timestamp: new Date().toISOString()
+      if (!q) {
+        return res.status(400).json({
+          status: false,
+          message: 'Falta el parámetro ?q='
+        })
       }
 
-      setCache(key, data)
+      const countNum = Math.min(Math.max(Number(count) || 20, 1), 50)
+      const cursorNum = Math.max(Number(cursor) || 0, 0)
 
-      res.json({ status: true, data })
+      const data = await searchTemplates(String(q), {
+        count: countNum,
+        cursor: cursorNum,
+        session: session || null
+      })
 
+      return res.json({
+        status: true,
+        data: {
+          query: q,
+          count: data.items.length,
+          hasMore: data.hasMore,
+          nextCursor: data.nextCursor,
+          searchId: data.searchId,
+          results: data.items
+        }
+      })
     } catch (err) {
-      res.json({ status: false, message: err.message })
+      return res.status(500).json({
+        status: false,
+        message: err.message || 'No se pudo buscar en CapCut'
+      })
     }
   })
 }
