@@ -3,8 +3,8 @@
  *  - CSS inyectado con temas light/dark
  *  - Config desde /src/settings.json
  *  - Endpoints desde /src/endpoint.json
- *  - API Info live desde /api/info (Home)
- *  - Iconos SVG (sin emojis) + JSON highlighting
+ *  - Notificaciones desde /notifications.json (NUEVO)
+ *  - API Info con polling cada 1s (NUEVO)
  * ========================================================= */
 
 /* ================== 0) TEMA INICIAL ================== */
@@ -106,12 +106,14 @@ body {
   padding-bottom: 24px; border-bottom: 1px solid var(--border);
   margin-bottom: 24px; flex-wrap: wrap; gap: 12px;
 }
-.brand { display: flex; align-items: center; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand-mark {
   display: flex; align-items: center; justify-content: center;
   color: var(--accent);
   filter: drop-shadow(0 0 12px rgba(126,224,255,0.5));
+  flex-shrink: 0;
 }
+.brand-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .brand-title {
   font-family: var(--font-display); font-size: 28px; letter-spacing: 2px; margin: 0;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
@@ -121,10 +123,16 @@ body {
   font-family: var(--font-mono); font-size: 10px; letter-spacing: 3px;
   color: var(--text-dim); margin: 0;
 }
-.header-right { display: flex; align-items: center; gap: 12px; }
 .brand-meta {
-  font-family: var(--font-mono); font-size: 11px;
-  color: var(--text-faint); letter-spacing: 1px;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.5px;
+  color: var(--text-faint); margin: 2px 0 0;
+}
+@media (max-width: 640px) { .brand-meta { display: none; } }
+
+.header-right {
+  display: flex; align-items: center;
+  margin-left: auto;
+  padding-right: 4px;
 }
 .theme-toggle {
   background: var(--panel); border: 1px solid var(--border); color: var(--text);
@@ -256,7 +264,7 @@ body {
 }
 .link-arrow { color: var(--accent); display: flex; align-items: center; }
 
-/* INFO CARD (api/info) */
+/* INFO CARD */
 .info-card {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -359,6 +367,78 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
+/* ================== NOTIFICACIONES VIEW (NUEVO) ================== */
+.notifs-view { display: flex; flex-direction: column; gap: 16px; }
+.notifs-list { display: flex; flex-direction: column; gap: 10px; }
+
+.notif-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(8px);
+  position: relative;
+  transition: border-color .2s, transform .15s;
+}
+.notif-card:hover {
+  border-color: var(--border-strong);
+  border-left-color: var(--accent);
+  transform: translateY(-1px);
+}
+.notif-card.is-new {
+  border-left-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 4%, var(--panel));
+}
+.notif-card.is-new::before {
+  content: 'NEW';
+  position: absolute;
+  top: 10px; right: 12px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent-2);
+  color: #fff;
+}
+.notif-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.notif-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.notif-date {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  letter-spacing: 0.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.notif-title {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 6px;
+  color: var(--text);
+  padding-right: 44px;
+}
+.notif-message {
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+  color: var(--text-dim);
+}
+
 /* ================== ENDPOINTS VIEW ================== */
 .endpoints-view { display: flex; flex-direction: column; gap: 16px; }
 
@@ -375,9 +455,7 @@ body {
   display: flex; justify-content: space-between; align-items: center;
   flex-wrap: wrap; gap: 10px;
 }
-.endpoints-title-wrap {
-  display: flex; align-items: center; gap: 8px;
-}
+.endpoints-title-wrap { display: flex; align-items: center; gap: 8px; }
 .endpoints-title-icon { color: var(--accent); display: flex; }
 .endpoints-title {
   font-family: var(--font-display); font-size: 26px; letter-spacing: 2px; margin: 0;
@@ -441,11 +519,7 @@ body {
   background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--accent);
 }
-.categoria-warn {
-  color: var(--warn);
-  display: flex;
-  align-items: center;
-}
+.categoria-warn { color: var(--warn); display: flex; align-items: center; }
 
 .categoria-body {
   display: flex; flex-direction: column; gap: 8px;
@@ -543,7 +617,6 @@ body {
 .param-input:focus { border-color: var(--border-strong); }
 .param-input::placeholder { color: var(--text-faint); }
 
-/* URL bar con botones */
 .endpoint-url-bar {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 6px 6px 10px;
@@ -706,12 +779,12 @@ body {
   transition: background .35s ease;
 }
 .bottom-nav-inner {
-  display: flex; justify-content: center; gap: 4px; max-width: 480px; margin: 0 auto;
+  display: flex; justify-content: center; gap: 4px; max-width: 540px; margin: 0 auto;
 }
 .bottom-nav-item {
   flex: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 3px; padding: 8px 6px 6px;
+  gap: 3px; padding: 8px 4px 6px;
   border: none; background: transparent; color: var(--text-dim);
   cursor: pointer; border-radius: 10px;
   transition: all .2s ease; position: relative;
@@ -728,9 +801,29 @@ body {
 .nav-icon {
   display: flex; align-items: center; justify-content: center;
   line-height: 1;
+  position: relative;
+}
+.nav-badge {
+  position: absolute;
+  top: -5px; right: -7px;
+  min-width: 15px; height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--err);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 2px var(--nav-bg);
+  animation: popIn .3s ease;
+}
+@keyframes popIn {
+  from { transform: scale(0); }
+  to   { transform: scale(1); }
 }
 .nav-label {
-  text-transform: uppercase; font-size: 9px; letter-spacing: 0.5px;
+  text-transform: uppercase; font-size: 9px; letter-spacing: 0.3px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 
@@ -751,8 +844,11 @@ const h = React.createElement;
 
 /* ========== CONSTANTES ========== */
 const CLAVE_TEMA = 'nexu_api_theme';
+const CLAVE_NOTIFS_LEIDAS = 'nexu_notifs_leidas';
 const RUTA_CONFIG = '/src/settings.json';
 const RUTA_ENDPOINTS = '/src/endpoint.json';
+const RUTA_NOTIFICACIONES = '/notifications.json';
+const POLLING_INTERVAL_MS = 1000;
 
 /* ========== HELPERS ========== */
 function resolverBaseUrl(configBase) {
@@ -773,6 +869,14 @@ function formatBytes(n) {
 function fmtNum(n) {
   const num = Number(n);
   return isNaN(num) ? String(n ?? '—') : num.toLocaleString();
+}
+
+function formatFecha(iso) {
+  try {
+    const [y, m, d] = String(iso).split('-');
+    const meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    return `${d} ${meses[parseInt(m) - 1]} ${y}`;
+  } catch { return iso; }
 }
 
 async function copiarTexto(texto) {
@@ -832,7 +936,7 @@ function escaparHtml(texto) {
     .replace(/>/g, '&gt;');
 }
 
-/* ========== ICONOS SVG (Lucide style) ========== */
+/* ========== ICONOS SVG (Lucide) ========== */
 const iconBase = (size) => ({
   width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
   stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
@@ -843,9 +947,7 @@ const IconHome = ({ size = 18 }) => h('svg', iconBase(size),
   h('polyline', { points: '9 22 9 12 15 12 15 22' })
 );
 
-const IconZap = ({ size = 18, filled = false }) => h('svg', {
-  ...iconBase(size), fill: filled ? 'currentColor' : 'none',
-},
+const IconZap = ({ size = 18 }) => h('svg', iconBase(size),
   h('polygon', { points: '13 2 3 14 12 14 11 22 21 10 12 10 13 2' })
 );
 
@@ -854,6 +956,11 @@ const IconUsers = ({ size = 18 }) => h('svg', iconBase(size),
   h('circle', { cx: 9, cy: 7, r: 4 }),
   h('path', { d: 'M23 21v-2a4 4 0 0 0-3-3.87' }),
   h('path', { d: 'M16 3.13a4 4 0 0 1 0 7.75' })
+);
+
+const IconBell = ({ size = 18 }) => h('svg', iconBase(size),
+  h('path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }),
+  h('path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' })
 );
 
 const IconUser = ({ size = 14 }) => h('svg', iconBase(size),
@@ -916,9 +1023,7 @@ const IconCopy = ({ size = 14 }) => h('svg', iconBase(size),
   h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })
 );
 
-const IconCheck = ({ size = 14 }) => h('svg', {
-  ...iconBase(size), strokeWidth: 2.5,
-},
+const IconCheck = ({ size = 14 }) => h('svg', { ...iconBase(size), strokeWidth: 2.5 },
   h('polyline', { points: '20 6 9 17 4 12' })
 );
 
@@ -940,11 +1045,25 @@ const IconAlertTriangle = ({ size = 14 }) => h('svg', iconBase(size),
   h('line', { x1: 12, y1: 17, x2: 12.01, y2: 17 })
 );
 
-/* TABS (ya con iconos) */
+const IconCalendar = ({ size = 12 }) => h('svg', iconBase(size),
+  h('rect', { x: 3, y: 4, width: 18, height: 18, rx: 2, ry: 2 }),
+  h('line', { x1: 16, y1: 2, x2: 16, y2: 6 }),
+  h('line', { x1: 8, y1: 2, x2: 8, y2: 6 }),
+  h('line', { x1: 3, y1: 10, x2: 21, y2: 10 })
+);
+
+const IconInfo = ({ size = 16 }) => h('svg', iconBase(size),
+  h('circle', { cx: 12, cy: 12, r: 10 }),
+  h('line', { x1: 12, y1: 16, x2: 12, y2: 12 }),
+  h('line', { x1: 12, y1: 8, x2: 12.01, y2: 8 })
+);
+
+/* TABS (4 tabs ahora) */
 const TABS = [
-  { id: 'home',          label: 'Home',          Icon: IconHome },
-  { id: 'endpoints',     label: 'Endpoints',     Icon: IconZap },
-  { id: 'colaboradores', label: 'Colaboradores', Icon: IconUsers },
+  { id: 'home',           label: 'Home',      Icon: IconHome },
+  { id: 'endpoints',      label: 'Endpoints', Icon: IconZap },
+  { id: 'colaboradores',  label: 'Colabs',    Icon: IconUsers },
+  { id: 'notificaciones', label: 'Notis',     Icon: IconBell },
 ];
 
 /* ========== COMPONENTES ========== */
@@ -952,13 +1071,13 @@ const TABS = [
 const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' },
   h('div', { className: 'brand' },
     h('span', { className: 'brand-mark' }, h(IconZap, { size: 28 })),
-    h('div', null,
+    h('div', { className: 'brand-info' },
       h('h1', { className: 'brand-title' }, "Nexu's Light"),
-      h('p', { className: 'brand-sub' }, 'REST API CLIENT')
+      h('p', { className: 'brand-sub' }, 'REST API CLIENT'),
+      h('p', { className: 'brand-meta' }, "by Miku Sakura & I'm Shadow")
     )
   ),
   h('div', { className: 'header-right' },
-    h('div', { className: 'brand-meta' }, "by Miku Sakura & I'm Shadow"),
     h('button', {
       className: 'theme-toggle',
       onClick: toggleTema,
@@ -968,7 +1087,7 @@ const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' }
   )
 );
 
-const BottomNav = ({ vista, setVista }) => h('nav', { className: 'bottom-nav', role: 'tablist' },
+const BottomNav = ({ vista, setVista, noLeidas }) => h('nav', { className: 'bottom-nav', role: 'tablist' },
   h('div', { className: 'bottom-nav-inner' },
     TABS.map(t => h('button', {
       key: t.id, type: 'button', role: 'tab',
@@ -976,44 +1095,52 @@ const BottomNav = ({ vista, setVista }) => h('nav', { className: 'bottom-nav', r
       className: 'bottom-nav-item' + (vista === t.id ? ' is-active' : ''),
       onClick: () => setVista(t.id),
     },
-      h('span', { className: 'nav-icon' }, h(t.Icon, { size: 18 })),
+      h('span', { className: 'nav-icon' },
+        h(t.Icon, { size: 18 }),
+        t.id === 'notificaciones' && noLeidas > 0 &&
+          h('span', { className: 'nav-badge' }, noLeidas > 9 ? '9+' : noLeidas)
+      ),
       h('span', { className: 'nav-label' }, t.label)
     ))
   )
 );
 
-/* ---------- API Info Card (fetch /api/info) ---------- */
+/* ---------- API Info (con polling 1s) ---------- */
 const ApiInfoCard = ({ baseUrl }) => {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
   const [cargando, setCargando] = useState(true);
 
-  const cargar = useCallback(() => {
-    setCargando(true);
+  const cargar = useCallback((silencioso = false) => {
+    if (!silencioso) setCargando(true);
     setError(null);
     const url = baseUrl.replace(/\/+$/, '') + '/api/info';
-    fetch(url, { headers: { 'Accept': 'application/json' } })
+    fetch(url, { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
       .then(json => {
-        if (json && json.status && json.data) {
-          setInfo(json.data);
-        } else {
-          setError('Respuesta inválida');
-        }
+        if (json && json.status && json.data) setInfo(json.data);
+        else setError('Respuesta inválida');
       })
       .catch(e => setError(e.message || 'Error de red'))
-      .finally(() => setCargando(false));
+      .finally(() => { if (!silencioso) setCargando(false); });
   }, [baseUrl]);
 
-  useEffect(() => { cargar(); }, [cargar]);
+  /* Carga inicial + polling cada segundo (solo cuando está visible) */
+  useEffect(() => {
+    cargar();
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') cargar(true);
+    }, POLLING_INTERVAL_MS);
+    return () => clearInterval(intervalId);
+  }, [cargar]);
 
   const stats = info ? [
-    { label: 'Versión',    value: info.version,                Icon: IconTag },
-    { label: 'Requests',   value: fmtNum(info.requests),       Icon: IconActivity },
-    { label: 'Endpoints',  value: fmtNum(info.endpoints),      Icon: IconServer },
-    { label: 'Latencia',   value: info.latency,                Icon: IconClock },
-    { label: 'Uptime',     value: info.uptime,                 Icon: IconTrendingUp },
-    { label: 'IPs únicas', value: fmtNum(info.unique_ips),     Icon: IconUsers },
+    { label: 'Versión',    value: info.version,            Icon: IconTag },
+    { label: 'Requests',   value: fmtNum(info.requests),   Icon: IconActivity },
+    { label: 'Endpoints',  value: fmtNum(info.endpoints),  Icon: IconServer },
+    { label: 'Latencia',   value: info.latency,            Icon: IconClock },
+    { label: 'Uptime',     value: info.uptime,             Icon: IconTrendingUp },
+    { label: 'IPs únicas', value: fmtNum(info.unique_ips), Icon: IconUsers },
   ] : [];
 
   return h('div', { className: 'info-card' },
@@ -1024,20 +1151,18 @@ const ApiInfoCard = ({ baseUrl }) => {
       ),
       h('button', {
         className: 'refresh-btn' + (cargando ? ' is-loading' : ''),
-        onClick: cargar,
+        onClick: () => cargar(false),
         disabled: cargando,
         title: 'Refrescar',
         type: 'button',
       }, h(IconRefresh, { size: 14 }))
     ),
 
-    /* Error */
     error && h('div', { className: 'info-error' },
       h(IconAlertTriangle, { size: 14 }),
       h('span', null, 'No se pudo cargar /api/info — ' + error)
     ),
 
-    /* Loading (skeleton) */
     cargando && !info && h('div', { className: 'info-loading-grid' },
       Array.from({ length: 6 }).map((_, i) =>
         h('div', { key: i, className: 'stat-card', style: { opacity: 0.5 } },
@@ -1050,7 +1175,6 @@ const ApiInfoCard = ({ baseUrl }) => {
       )
     ),
 
-    /* Contenido */
     info && h('div', { className: 'stats-grid' },
       stats.map(s => h('div', { key: s.label, className: 'stat-card' },
         h('div', { className: 'stat-head' },
@@ -1075,7 +1199,6 @@ const HomeView = ({ config }) => {
   ];
 
   return h('section', { className: 'home-view' },
-    /* Hero */
     h('div', { className: 'hero-card' },
       h('div', { className: 'hero-image-wrap' },
         h('img', { className: 'hero-image', src: config.header.imageSrc, alt: 'Nexu Light' }),
@@ -1097,7 +1220,6 @@ const HomeView = ({ config }) => {
       )
     ),
 
-    /* Stats estáticos del config */
     h('div', { className: 'stats-grid' },
       stats.map(s => h('div', { key: s.label, className: 'stat-card' },
         h('div', { className: 'stat-head' },
@@ -1108,7 +1230,6 @@ const HomeView = ({ config }) => {
       ))
     ),
 
-    /* Links */
     h('div', { className: 'links-grid' },
       config.links.map(l => h('a', {
         key: l.name, className: 'link-card',
@@ -1119,7 +1240,6 @@ const HomeView = ({ config }) => {
       ))
     ),
 
-    /* NUEVO: API info en vivo */
     h(ApiInfoCard, { baseUrl })
   );
 };
@@ -1144,6 +1264,56 @@ const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view'
     ))
   )
 );
+
+/* ---------- Notificaciones View (NUEVO) ---------- */
+const NotificacionesView = ({ notifs, error, leidas }) => {
+  if (error) return h('section', { className: 'notifs-view' },
+    h('div', { className: 'error-screen' },
+      h('h2', null, 'Error al cargar notificaciones'),
+      h('p', null, error),
+      h('p', { className: 'error-help' }, 'Verifica que /notifications.json exista y sea accesible.'),
+      h('button', { className: 'btn-ghost', onClick: () => location.reload() }, 'Reintentar')
+    )
+  );
+
+  if (!notifs) return h('section', { className: 'notifs-view' },
+    h('div', { className: 'loading-screen' },
+      h('div', { className: 'loading' },
+        h('span', { className: 'dot' }), h('span', { className: 'dot' }),
+        h('span', { className: 'dot' }), h('span', null, 'Cargando notificaciones...')
+      )
+    )
+  );
+
+  const total = notifs.length;
+  const nuevas = notifs.filter(n => !leidas.has(n.id)).length;
+
+  return h('section', { className: 'notifs-view' },
+    h('div', { className: 'section-head' },
+      h('h2', { className: 'section-title' }, 'NOTIFICACIONES'),
+      h('p', { className: 'section-sub' },
+        total + ' mensaje' + (total === 1 ? '' : 's') +
+        (nuevas > 0 ? ' · ' + nuevas + ' nueva' + (nuevas === 1 ? '' : 's') : '')
+      )
+    ),
+    h('div', { className: 'notifs-list' },
+      notifs.map(n => h('article', {
+        key: n.id,
+        className: 'notif-card' + (!leidas.has(n.id) ? ' is-new' : ''),
+      },
+        h('div', { className: 'notif-head' },
+          h('span', { className: 'notif-id' }, n.id),
+          h('span', { className: 'notif-date' },
+            h(IconCalendar, { size: 11 }),
+            formatFecha(n.date)
+          )
+        ),
+        h('h3', { className: 'notif-title' }, n.title),
+        h('p', { className: 'notif-message' }, n.message)
+      ))
+    )
+  );
+};
 
 /* ---------- Endpoint Card ---------- */
 const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
@@ -1338,12 +1508,10 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
           h('span', { className: 'status-pill ' + respuestaCls },
             respuesta.status === 0 ? 'ERR' : respuesta.status),
           h('span', { className: 'response-meta-item' },
-            h(IconClock, { size: 11 }),
-            respuesta.ms + ' ms'
+            h(IconClock, { size: 11 }), respuesta.ms + ' ms'
           ),
           h('span', { className: 'response-meta-item' },
-            h(IconPackage, { size: 11 }),
-            formatBytes(respuesta.size)
+            h(IconPackage, { size: 11 }), formatBytes(respuesta.size)
           ),
           h('button', {
             className: 'copy-btn' + (copiado ? ' is-copied' : ''),
@@ -1495,6 +1663,15 @@ function App() {
   const [errorConfig, setErrorConfig] = useState(null);
   const [endpointsData, setEndpointsData] = useState(null);
   const [errorEndpoints, setErrorEndpoints] = useState(null);
+  const [notifsData, setNotifsData] = useState(null);
+  const [errorNotifs, setErrorNotifs] = useState(null);
+
+  const [leidas, setLeidas] = useState(() => {
+    try {
+      const raw = localStorage.getItem(CLAVE_NOTIFS_LEIDAS);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch { return new Set(); }
+  });
 
   const [vista, setVista] = useState('home');
 
@@ -1504,6 +1681,7 @@ function App() {
   }, [tema]);
   const toggleTema = () => setTema(t => t === 'dark' ? 'light' : 'dark');
 
+  /* Config */
   useEffect(() => {
     fetch(RUTA_CONFIG)
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
@@ -1511,6 +1689,7 @@ function App() {
       .catch(e => setErrorConfig(e.message));
   }, []);
 
+  /* Endpoints (lazy) */
   useEffect(() => {
     if (vista !== 'endpoints' || endpointsData || errorEndpoints) return;
     fetch(RUTA_ENDPOINTS)
@@ -1518,6 +1697,35 @@ function App() {
       .then(setEndpointsData)
       .catch(e => setErrorEndpoints(e.message));
   }, [vista, endpointsData, errorEndpoints]);
+
+  /* Notificaciones (eager para mostrar el badge desde el inicio) */
+  useEffect(() => {
+    fetch(RUTA_NOTIFICACIONES, { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+      .then(setNotifsData)
+      .catch(e => setErrorNotifs(e.message));
+  }, []);
+
+  /* Persistencia de notifs leídas */
+  useEffect(() => {
+    try {
+      localStorage.setItem(CLAVE_NOTIFS_LEIDAS, JSON.stringify([...leidas]));
+    } catch {}
+  }, [leidas]);
+
+  /* Marca como leídas al entrar a la tab (después de 2s para ver los NEW) */
+  useEffect(() => {
+    if (vista !== 'notificaciones' || !notifsData) return;
+    const timeout = setTimeout(() => {
+      setLeidas(new Set(notifsData.map(n => n.id)));
+    }, 2000);
+    return () => clearTimeout(timeout);
+  }, [vista, notifsData]);
+
+  const noLeidas = useMemo(() => {
+    if (!notifsData) return 0;
+    return notifsData.filter(n => !leidas.has(n.id)).length;
+  }, [notifsData, leidas]);
 
   if (!config && !errorConfig) return h('div', { className: 'app' },
     h(Header, { tema, toggleTema }),
@@ -1548,9 +1756,14 @@ function App() {
         error: errorEndpoints,
         config,
       }),
-      vista === 'colaboradores' && h(ColaboradoresView, { config })
+      vista === 'colaboradores' && h(ColaboradoresView, { config }),
+      vista === 'notificaciones' && h(NotificacionesView, {
+        notifs: notifsData,
+        error: errorNotifs,
+        leidas,
+      })
     ),
-    h(BottomNav, { vista, setVista })
+    h(BottomNav, { vista, setVista, noLeidas })
   );
 }
 

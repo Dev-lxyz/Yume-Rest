@@ -1,14 +1,32 @@
 [
-  {
-    "id": "#01",
-    "date": "2026-04-020",
-    "title": "Update Tampilan API!", 
-    "message": "Sekarang ada update baru dari UI API, Silahkan cek informasinya di saluran WhatsApp kami"
-  },
-  {
-    "id": "#02",
-    "date": "2026-06-006",
-    "title": "Nota uwu!", 
-    "message": "Está es una api echa solo x diversión puede tener unos bugs ya k el creador le da flojera arreglar esos bugs, el creador no sabe mucho sobre programación x eso también jajaja ect..."
-  }
+{
+"id": "#01",
+"date": "2026-04-20",
+"title": "Update Tampilan API!",
+"message": "¡Tenemos una nueva actualización de la interfaz de Nexus Light API! Hemos mejorado el diseño y la experiencia de navegación. Visita nuestro canal de WhatsApp para conocer las novedades."
+},
+{
+"id": "#02",
+"date": "2026-06-06",
+"title": "Nota uwu!",
+"message": "Esta API fue creada por diversión y pasión por la programación. Puede contener algunos bugs o errores inesperados. El creador sigue aprendiendo y mejorando el proyecto poco a poco. ¡Gracias por usar Nexus Light API! ♡"
+},
+{
+"id": "#03",
+"date": "2026-07-15",
+"title": "Security Notice!",
+"message": "Recuerda mantener tu API Key privada. No compartas tus credenciales públicamente ni las incluyas en repositorios públicos. Protege tu cuenta y evita el uso no autorizado de tus recursos."
+},
+{
+"id": "#04",
+"date": "2026-10-05",
+"title": "Daily Rate Limit!",
+"message": "Nexus Light API cuenta con un límite de 1.500 solicitudes diarias por IP. Al alcanzar este límite, recibirás un error 429 (Too Many Requests). El contador se reinicia automáticamente al comenzar un nuevo día."
+},
+{
+"id": "#05",
+"date": "2026-12-07",
+"title": "Thank You For Using Nexus Light!",
+"message": "¡Gracias por formar parte de Nexus Light API! Seguimos trabajando para mejorar nuestros servicios, agregar nuevos endpoints y ofrecerte una mejor experiencia. Tus sugerencias y reportes de errores son bienvenidos. Enjoy the API! ♡"
+}
 ]
