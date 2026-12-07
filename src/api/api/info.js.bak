@@ -1,42 +1,48 @@
+
 /*
  * API Info
  * Route : GET /api/info
  *
  * Author : febry.is-a.dev
  * GitHub : vandebry10-star
- * * Do not remove the creator's watermark, please respect the creator.
+ * Do not remove the creator's watermark, please respect the creator.
  */
 
 module.exports = function (app) {
   const path = require('path')
   const fs = require('fs')
   const os = require('os')
+  const database = require('../../database/db.js')
 
-  // ─── Settings (tolerante) ───
+  // ─── Settings ───
   let settings = {
     version: 'unknown',
     apiSettings: { creator: 'unknown', limit: 0 }
   }
 
-  // Busca settings.json en múltiples ubicaciones
   function findFile(filename) {
     const candidates = [
-      path.resolve(__dirname, '../../', filename),       // 2 niveles arriba
-      path.resolve(__dirname, '../', filename),          // 1 nivel arriba
-      path.resolve(process.cwd(), filename),             // cwd
-      path.resolve(process.cwd(), 'src', filename),      // cwd/src
-      path.resolve(__dirname, filename),                 // mismo dir
-      path.resolve(__dirname, '../../src', filename),    // ../../src/
-      path.resolve(__dirname, '../src', filename),       // ../src/
-      path.resolve(process.cwd(), '..', filename),       // cwd/../
+      path.resolve(__dirname, '../../', filename),
+      path.resolve(__dirname, '../', filename),
+      path.resolve(process.cwd(), filename),
+      path.resolve(process.cwd(), 'src', filename),
+      path.resolve(__dirname, filename),
+      path.resolve(__dirname, '../../src', filename),
+      path.resolve(__dirname, '../src', filename),
+      path.resolve(process.cwd(), '..', filename)
     ]
+
     for (const p of candidates) {
-      try { if (fs.existsSync(p)) return p } catch {}
+      try {
+        if (fs.existsSync(p)) return p
+      } catch {}
     }
+
     return null
   }
 
   const settingsPath = findFile('settings.json')
+
   if (settingsPath) {
     try {
       settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
@@ -45,7 +51,7 @@ module.exports = function (app) {
 
   const apiStartTime = Date.now()
 
-  // ─── Contar endpoints desde endpoint.json ───
+  // ─── Contar endpoints ───
   function countEndpoints() {
     try {
       const jsonPath = findFile('endpoint.json')
@@ -56,11 +62,9 @@ module.exports = function (app) {
 
       let total = 0
 
-      // Estructura: { categories: [ { items: [ { path } ] } ] }
       if (Array.isArray(data.categories)) {
         for (const cat of data.categories) {
           if (Array.isArray(cat.items)) {
-            // Cuenta solo los items con path
             for (const item of cat.items) {
               if (item && item.path) total++
             }
@@ -68,14 +72,12 @@ module.exports = function (app) {
         }
       }
 
-      // Fallback: data.items raíz
       if (total === 0 && Array.isArray(data.items)) {
         for (const item of data.items) {
           if (item && item.path) total++
         }
       }
 
-      // Fallback: data.paths o data.routes
       if (total === 0 && Array.isArray(data.paths)) total = data.paths.length
       if (total === 0 && Array.isArray(data.routes)) total = data.routes.length
 
@@ -93,6 +95,7 @@ module.exports = function (app) {
     seconds %= 3600
     const m = Math.floor(seconds / 60)
     const s = Math.floor(seconds % 60)
+
     return `${d}D ${h}H ${m}M ${s}S`
   }
 
@@ -100,7 +103,7 @@ module.exports = function (app) {
     return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'
   }
 
-  // ─── Info ───
+  // ─── Información API ───
   function getApiInfo(startTime) {
     const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
     const endpoints = countEndpoints()
@@ -132,11 +135,14 @@ module.exports = function (app) {
         const total = stat.blocks * stat.bsize
         const free = stat.bavail * stat.bsize
         const used = total - free
+
         disk = {
           total: gb(total),
           used: gb(used),
           free: gb(free),
-          usage: total > 0 ? ((used / total) * 100).toFixed(2) + '%' : '0%'
+          usage: total > 0
+            ? ((used / total) * 100).toFixed(2) + '%'
+            : '0%'
         }
       }
     } catch {}
@@ -147,6 +153,11 @@ module.exports = function (app) {
       uptime: formatUptime(uptimeSeconds),
       latency: latencyMs.toFixed(2) + 'ms',
       endpoints,
+
+      // ─── Estadísticas de requests ───
+      requests: database.requests,
+      unique_ips: database.getUniqueIps(),
+
       limit: settings?.apiSettings?.limit || 0,
 
       process: {
@@ -173,7 +184,9 @@ module.exports = function (app) {
         totalmem: gb(totalMem),
         freemem: gb(freeMem),
         usedmem: gb(usedMem),
-        memUsage: totalMem > 0 ? ((usedMem / totalMem) * 100).toFixed(2) + '%' : '0%'
+        memUsage: totalMem > 0
+          ? ((usedMem / totalMem) * 100).toFixed(2) + '%'
+          : '0%'
       },
 
       ram: {
@@ -189,17 +202,20 @@ module.exports = function (app) {
 
       status: {
         online: true,
-        memoryLeak: mem.heapTotal > 0 ? (mem.heapUsed / mem.heapTotal) > 0.9 : false,
+        memoryLeak: mem.heapTotal > 0
+          ? (mem.heapUsed / mem.heapTotal) > 0.9
+          : false,
         timestamp: Date.now()
       }
     }
   }
 
-  // ─── Handler ───
+  // ─── Endpoint principal ───
   app.get('/api/info', (req, res) => {
     try {
       const start = process.hrtime.bigint()
       const info = getApiInfo(start)
+
       res.json({
         status: true,
         data: info
@@ -212,18 +228,19 @@ module.exports = function (app) {
     }
   })
 
-  // ─── Debug: dónde encontró cada archivo (opcional) ───
+  // ─── Debug ───
   app.get('/api/info/debug', (req, res) => {
     res.json({
       status: true,
       data: {
-        __dirname: __dirname,
+        __dirname,
         cwd: process.cwd(),
         settings: findFile('settings.json'),
         endpoint_json: findFile('endpoint.json'),
-        endpoints_count: countEndpoints()
+        endpoints_count: countEndpoints(),
+        requests: database.requests,
+        unique_ips: database.getUniqueIps()
       }
     })
   })
-
 }

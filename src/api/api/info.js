@@ -12,7 +12,7 @@ module.exports = function (app) {
   const path = require('path')
   const fs = require('fs')
   const os = require('os')
-  const database = require('../../database/db.js')
+  const database = require('../../../Database/db.js')
 
   // ─── Settings ───
   let settings = {
