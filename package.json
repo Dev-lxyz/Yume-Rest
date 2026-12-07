@@ -29,7 +29,6 @@
     "fast-xml-parser": "latest",
     "os": "latest",
     "jsdom": "latest",
-    "uuid": "^14.0.3",
-    "youtube-dl-exec": "latest"
+    "uuid": "^14.0.3"
   }
 }
