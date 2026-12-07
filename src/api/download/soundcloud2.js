@@ -176,7 +176,7 @@ module.exports = function (app) {
 
   // ⬇️ /dl/soundcloud?url=https://soundcloud.com/user/track
   //    Devuelve el MP3 directo (Content-Type: audio/mpeg)
-  app.get('/dl/soundcloud/v2', async (req, res) => {
+  app.get('/dl/soundcloud/stream', async (req, res) => {
     try {
       const { url } = req.query
 
@@ -227,7 +227,7 @@ module.exports = function (app) {
   })
 
   // ℹ️ /dl/soundcloud/v2/info?url=...
-  app.get('/dl/soundcloud/v2/info', async (req, res) => {
+  app.get('/dl/soundcloud/v2', async (req, res) => {
     try {
       const { url } = req.query
 
@@ -272,7 +272,7 @@ module.exports = function (app) {
           genre: track.genre || null,
           created_at: track.created_at || null,
           url: track.permalink_url,
-          dl: `${req.protocol}://${req.get('host')}/dl/soundcloud?url=${encodeURIComponent(track.permalink_url)}`
+          dl: `${req.protocol}://${req.get('host')}/dl/soundcloud/stream?url=${encodeURIComponent(track.permalink_url)}`
         }
       })
 
