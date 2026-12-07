@@ -612,7 +612,7 @@ const h = React.createElement;
 /* ---------- Constantes ---------- */
 const CLAVE_TEMA = 'nexu_api_theme';
 const RUTA_CONFIG = '/src/settings.json';
-const RUTA_ENDPOINTS = '/src/endpoint.json';
+const RUTA_ENDPOINTS = '/src/endpoints.json';
 const TABS = [
   { id: 'home',          label: 'Home',          icon: '🏠' },
   { id: 'endpoints',     label: 'Endpoints',     icon: '⚡' },
