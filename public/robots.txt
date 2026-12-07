@@ -1,6 +1,39 @@
+# Nexu's Light API — robots.txt
+# https://night-light-6wik.onrender.com/robots.txt
+
 User-agent: *
 Allow: /
-Disallow: https://api--shadowcorexyz.replit.app/login
-Disallow: https://api--shadowcorexyz.replit.app/docs
 
-Sitemap: https://api--shadowcorexyz.replit.app/sitemap.xml
+# Bloquea archivos internos y configs
+Disallow: /src/
+Disallow: /dash/
+Disallow: /notifications.json
+Disallow: /package.json
+Disallow: /package-lock.json
+Disallow: /node_modules/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /tmp/
+
+# Bots maliciosos conocidos
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+# Crawl-delay para bots que lo soportan
+User-agent: Bingbot
+Crawl-delay: 2
+
+User-agent: Googlebot
+Crawl-delay: 1
+
+# Sitemap
+Sitemap: https://night-light-6wik.onrender.com/sitemap.xml

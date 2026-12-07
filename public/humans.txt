@@ -1,0 +1,21 @@
+/* TEAM */
+  Owner & Developer: ★︎ I'm Shadow (シャドウ)
+  Contact: WhatsApp +51 934 053 286
+  GitHub: https://github.com/Hoshinari
+  
+  Colaborador: I'm Nyx
+  GitHub: https://github.com/Dev-lxyz
+
+/* THANKS */
+  Miku Sakura — co-autora del cliente REST
+  Todos los contribuidores de código abierto
+
+/* SITE */
+  Last update: 2026/12/07
+  Language: Spanish
+  Framework: Node.js + React 18
+  Libraries: Axios, Syne Font, Lucide Icons
+  IDE: VS Code / Termux
+  
+  API powered by Nexu's Light v3.5.0
+  365 endpoints · 1500 requests/day limit

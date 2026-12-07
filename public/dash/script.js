@@ -1,13 +1,3 @@
-/* =========================================================
- *  Nexu's Light — Cliente REST (un solo archivo)
- *  - CSS inyectado con temas light/dark
- *  - Config desde /src/settings.json
- *  - Endpoints desde /src/endpoint.json
- *  - Notificaciones desde /notifications.json (NUEVO)
- *  - API Info con polling cada 1s (NUEVO)
- * ========================================================= */
-
-/* ================== 0) TEMA INICIAL ================== */
 (function aplicarTemaInicial() {
   let tema = 'light';
   try { tema = localStorage.getItem('nexu_api_theme') || 'light'; } catch {}
