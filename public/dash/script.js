@@ -2,8 +2,9 @@
  *  Nexu's Light — Cliente REST (un solo archivo)
  *  - CSS inyectado con temas light/dark
  *  - Config desde /src/settings.json
- *  - Endpoints desde /src/endpoints.json
+ *  - Endpoints desde /src/endpoint.json
  *  - Fix de baseUrl inválido → usa window.location.origin
+ *  - JSON syntax highlighting + copy URL + open URL
  * ========================================================= */
 
 /* ================== 0) TEMA INICIAL ================== */
@@ -40,6 +41,13 @@
   --shadow-pop:  0 8px 24px rgba(2,60,90,0.12);
   --nav-bg: rgba(255,255,255,0.92);
   --scroll: rgba(2,132,199,0.35);
+
+  /* JSON colors (light) */
+  --json-key: #8b5cf6;
+  --json-string: #16a34a;
+  --json-number: #ea580c;
+  --json-boolean: #db2777;
+  --json-null: #94a3b8;
 }
 [data-theme="dark"] {
   --bg-gradient:
@@ -63,6 +71,13 @@
   --shadow-pop:  0 8px 24px rgba(0,0,0,0.3);
   --nav-bg: rgba(7,7,13,0.92);
   --scroll: rgba(126,224,255,0.35);
+
+  /* JSON colors (dark) */
+  --json-key: #a78bfa;
+  --json-string: #86efac;
+  --json-number: #fbbf24;
+  --json-boolean: #f472b6;
+  --json-null: #64748b;
 }
 
 :root {
@@ -444,16 +459,44 @@ body {
 .param-input:focus { border-color: var(--border-strong); }
 .param-input::placeholder { color: var(--text-faint); }
 
-.endpoint-url {
-  font-family: var(--font-mono); font-size: 10.5px;
-  padding: 8px 10px;
+/* ===== NUEVO: URL bar con botones ===== */
+.endpoint-url-bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 6px 6px 10px;
   background: var(--panel);
   border: 1px dashed var(--border);
   border-radius: 6px;
-  color: var(--text-dim);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.endpoint-url code { color: var(--accent); }
+.endpoint-url-bar code {
+  flex: 1;
+  font-family: var(--font-mono); font-size: 10.5px;
+  color: var(--accent);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0;
+}
+.url-icon-btn {
+  flex-shrink: 0;
+  width: 26px; height: 26px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: all .15s ease;
+  padding: 0;
+}
+.url-icon-btn:hover {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+.url-icon-btn.is-copied {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+}
+.url-icon-btn svg { display: block; }
 
 .endpoint-actions { display: flex; gap: 8px; }
 .endpoint-execute-btn {
@@ -496,22 +539,23 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--text);
+  color: var(--text-dim);
   transition: all .15s ease;
   padding: 0;
 }
 .copy-btn:hover {
   border-color: var(--border-strong);
   background: var(--panel-2);
+  color: var(--accent);
   transform: translateY(-1px);
 }
 .copy-btn.is-copied {
   background: color-mix(in srgb, var(--ok) 20%, transparent);
   border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  color: var(--ok);
 }
 .copy-btn:active { transform: scale(0.94); }
+.copy-btn svg { display: block; }
 
 .response-body {
   font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
@@ -519,6 +563,13 @@ body {
   border-radius: 8px; padding: 12px; margin: 0;
   max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word;
 }
+
+/* ===== NUEVO: JSON highlighting colors ===== */
+.json-key     { color: var(--json-key); }
+.json-string  { color: var(--json-string); }
+.json-number  { color: var(--json-number); }
+.json-boolean { color: var(--json-boolean); }
+.json-null    { color: var(--json-null); font-style: italic; }
 
 .endpoints-empty {
   text-align: center; padding: 40px 20px;
@@ -623,8 +674,6 @@ const TABS = [
  *  HELPERS
  * ========================================================= */
 
-/* Detecta el baseUrl. Si el del config es inválido (ej: "https://"),
-   cae al origen de la página: https://tudominio.com */
 function resolverBaseUrl(configBase) {
   try {
     const u = new URL(configBase);
@@ -633,7 +682,6 @@ function resolverBaseUrl(configBase) {
   return window.location.origin;
 }
 
-/* Formatea bytes → B / KB / MB */
 function formatBytes(n) {
   if (!n && n !== 0) return '—';
   if (n < 1024) return n + ' B';
@@ -641,7 +689,6 @@ function formatBytes(n) {
   return (n / 1024 / 1024).toFixed(2) + ' MB';
 }
 
-/* Copia al portapapeles con fallback para http:// */
 async function copiarTexto(texto) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -662,7 +709,6 @@ async function copiarTexto(texto) {
   } catch { return false; }
 }
 
-/* Construye URL: base + path + query string */
 function construirUrl(baseUrl, path, qs) {
   const base = (baseUrl || '').replace(/\/+$/, '');
   const ruta = path.startsWith('/') ? path : '/' + path;
@@ -670,11 +716,68 @@ function construirUrl(baseUrl, path, qs) {
   return base + ruta + query;
 }
 
+/* Resalta sintaxis JSON → HTML seguro (escapa primero, luego envuelve tokens) */
+function highlightJSON(json) {
+  const esc = String(json)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  return esc.replace(
+    /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+    (match) => {
+      let cls = 'json-number';
+      if (/^"/.test(match)) {
+        if (/:$/.test(match)) cls = 'json-key';
+        else cls = 'json-string';
+      } else if (/true|false/.test(match)) {
+        cls = 'json-boolean';
+      } else if (/null/.test(match)) {
+        cls = 'json-null';
+      }
+      return '<span class="' + cls + '">' + match + '</span>';
+    }
+  );
+}
+
+function escaparHtml(texto) {
+  return String(texto)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/* =========================================================
+ *  ICONOS SVG (Lucide style)
+ * ========================================================= */
+const IconCopy = ({ size = 14 }) => h('svg', {
+  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+  stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+},
+  h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }),
+  h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })
+);
+
+const IconCheck = ({ size = 14 }) => h('svg', {
+  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+  stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+},
+  h('polyline', { points: '20 6 9 17 4 12' })
+);
+
+const IconExternal = ({ size = 14 }) => h('svg', {
+  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+  stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+},
+  h('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),
+  h('polyline', { points: '15 3 21 3 21 9' }),
+  h('line', { x1: 10, y1: 14, x2: 21, y2: 3 })
+);
+
 /* =========================================================
  *  COMPONENTES
  * ========================================================= */
 
-/* ---------- Header ---------- */
 const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' },
   h('div', { className: 'brand' },
     h('span', { className: 'brand-mark' }, '🥢'),
@@ -694,7 +797,6 @@ const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' }
   )
 );
 
-/* ---------- Bottom Nav ---------- */
 const BottomNav = ({ vista, setVista }) => h('nav', { className: 'bottom-nav', role: 'tablist' },
   h('div', { className: 'bottom-nav-inner' },
     TABS.map(t => h('button', {
@@ -709,7 +811,6 @@ const BottomNav = ({ vista, setVista }) => h('nav', { className: 'bottom-nav', r
   )
 );
 
-/* ---------- Home ---------- */
 const HomeView = ({ config }) => {
   const stats = [
     { label: 'Creator',       value: config.apiSettings.creator, icon: '👤' },
@@ -753,7 +854,6 @@ const HomeView = ({ config }) => {
   );
 };
 
-/* ---------- Colaboradores ---------- */
 const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view' },
   h('div', { className: 'section-head' },
     h('h2', { className: 'section-title' }, 'COLABORADORES'),
@@ -774,12 +874,13 @@ const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view'
   )
 );
 
-/* ---------- Endpoint Card ---------- */
+/* ---------- Endpoint Card (con copy URL + open URL + JSON highlight) ---------- */
 const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
   const [abierto, setAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [respuesta, setRespuesta] = useState(null);
-  const [copiado, setCopiado] = useState(false);
+  const [copiado, setCopiado] = useState(false);      // copiar respuesta
+  const [urlCopiada, setUrlCopiada] = useState(false); // copiar URL
   const inactivo = item.status === false;
 
   const valsIniciales = useMemo(() => {
@@ -867,6 +968,18 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     }
   };
 
+  const copiarUrl = async () => {
+    const ok = await copiarTexto(urlPreview);
+    if (ok) {
+      setUrlCopiada(true);
+      setTimeout(() => setUrlCopiada(false), 1500);
+    }
+  };
+
+  const abrirEnNavegador = () => {
+    window.open(urlPreview, '_blank', 'noopener,noreferrer');
+  };
+
   const renderParam = ([k, def]) => {
     const esSelect = def && typeof def === 'object' && Array.isArray(def.options);
     const nombre = esSelect ? def.name : k;
@@ -895,14 +1008,22 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     );
   };
 
+  /* Prepara respuesta (texto plano + HTML resaltado si es JSON válido) */
   let textoResp = '';
+  let htmlResp = '';
   if (respuesta) {
     try {
       textoResp = typeof respuesta.data === 'string'
         ? respuesta.data
         : JSON.stringify(respuesta.data, null, 2);
     } catch { textoResp = String(respuesta.data); }
+
+    let esJsonValido = false;
+    try { JSON.parse(textoResp); esJsonValido = true; } catch {}
+
+    htmlResp = esJsonValido ? highlightJSON(textoResp) : escaparHtml(textoResp);
   }
+
   const respuestaCls = respuesta
     ? (respuesta.status === 0 ? 's-err' : respuesta.status < 300 ? 's-ok' : respuesta.status < 400 ? 's-warn' : 's-err')
     : '';
@@ -927,9 +1048,24 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
       paramEntries.length > 0 && h('div', { className: 'endpoint-form' },
         paramEntries.map(renderParam)
       ),
-      h('div', { className: 'endpoint-url' },
-        h('code', null, urlPreview)
+
+      /* URL bar mejorada: code + copy + open */
+      h('div', { className: 'endpoint-url-bar' },
+        h('code', { title: urlPreview }, urlPreview),
+        h('button', {
+          className: 'url-icon-btn' + (urlCopiada ? ' is-copied' : ''),
+          onClick: copiarUrl,
+          title: urlCopiada ? '¡URL copiada!' : 'Copiar URL',
+          type: 'button',
+        }, urlCopiada ? h(IconCheck) : h(IconCopy)),
+        h('button', {
+          className: 'url-icon-btn',
+          onClick: abrirEnNavegador,
+          title: 'Abrir en navegador',
+          type: 'button',
+        }, h(IconExternal))
       ),
+
       h('div', { className: 'endpoint-actions' },
         h('button', {
           className: 'endpoint-execute-btn',
@@ -938,6 +1074,7 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
           type: 'button',
         }, cargando ? h('span', { className: 'endpoint-loading' }) : '▶ Ejecutar')
       ),
+
       respuesta && h('div', { className: 'endpoint-response' },
         h('div', { className: 'endpoint-response-head' },
           h('span', { className: 'status-pill ' + respuestaCls },
@@ -949,9 +1086,12 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
             onClick: copiarRespuesta,
             title: copiado ? '¡Copiado!' : 'Copiar JSON',
             type: 'button',
-          }, copiado ? '✅' : '📋')
+          }, copiado ? h(IconCheck) : h(IconCopy))
         ),
-        h('pre', { className: 'response-body' }, textoResp)
+        h('pre', {
+          className: 'response-body',
+          dangerouslySetInnerHTML: { __html: htmlResp },
+        })
       )
     )
   );
@@ -1022,7 +1162,7 @@ const EndpointsView = ({ data, error, config }) => {
     h('div', { className: 'error-screen' },
       h('h2', null, '⚠️ Error al cargar endpoints'),
       h('p', null, error),
-      h('p', { className: 'error-help' }, 'Verifica que /src/endpoints.json exista y sea accesible.'),
+      h('p', { className: 'error-help' }, 'Verifica que /src/endpoint.json exista y sea accesible.'),
       h('button', { className: 'btn-ghost', onClick: () => location.reload() }, 'Reintentar')
     )
   );
