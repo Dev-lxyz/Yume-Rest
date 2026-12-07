@@ -1,150 +1,158 @@
-const crypto = require('node:crypto');
-const axios = require('axios');
+const crypto = require('node:crypto')
+const axios = require('axios')
 
 module.exports = function (app) {
-  // Headers idénticos a los que usa el paquete @vreden/youtube_scraper que funciona
-  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36';
-  const CDN_ENDPOINT = 'https://media.savetube.vip/api/random-cdn';
-  const SECRET_KEY = 'C5D58EF67A7584E4A29F6C35BBC4EB12'; // Clave AES extraída del scraper funcional
-  const TIMEOUT = 30000;
+  const SECRET_KEY = 'C5D58EF67A7584E4A29F6C35BBC4EB12'
+  const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36'
+  const TIMEOUT = 15000
 
-  function extractVideoId(url) {
-    if (!url) return null;
-    const patterns = [
-      /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
-      /^([a-zA-Z0-9_-]{11})$/
-    ];
-    for (const p of patterns) {
-      const m = String(url).match(p);
-      if (m) return m[1];
-    }
-    return null;
+  const FALLBACK_CDNS = [
+    'cdn300.savetube.vip',
+    'cdn302.savetube.vip',
+    'cdn303.savetube.vip',
+    'cdn308.savetube.vip',
+    'cdn309.savetube.vip'
+  ]
+
+  function extractId(url) {
+    if (!url) return null
+    const m = String(url).match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/)
+    if (m) return m[1]
+    if (/^[a-zA-Z0-9_-]{11}$/.test(String(url).trim())) return String(url).trim()
+    return null
   }
 
-  function normalizeYouTubeUrl(url) {
-    const id = extractVideoId(url);
-    return id ? `https://www.youtube.com/watch?v=${id}` : null;
+  function decrypt(b64) {
+    const buf = Buffer.from(b64, 'base64')
+    const iv = buf.subarray(0, 16)
+    const content = buf.subarray(16)
+    const key = Buffer.from(SECRET_KEY, 'hex')
+    const d = crypto.createDecipheriv('aes-128-cbc', key, iv)
+    return JSON.parse(Buffer.concat([d.update(content), d.final()]).toString())
   }
 
-  function decryptInfo(encryptedBase64) {
+  async function getCdns() {
+    const set = new Set()
     try {
-      const data = Buffer.from(encryptedBase64, 'base64');
-      const iv = data.subarray(0, 16);
-      const content = data.subarray(16);
-      const key = Buffer.from(SECRET_KEY, 'hex');
-      const decipher = crypto.createDecipheriv('aes-128-cbc', key, iv);
-      const decrypted = Buffer.concat([decipher.update(content), decipher.final()]);
-      return JSON.parse(decrypted.toString());
-    } catch (err) {
-      throw new Error(`Fallo al descifrar la respuesta de SaveTube: ${err.message}`);
-    }
+      const r = await axios.get('https://media.savetube.vip/api/random-cdn', {
+        headers: { 'user-agent': UA },
+        timeout: 8000
+      })
+      if (r.data?.cdn) set.add(r.data.cdn)
+    } catch {}
+    for (const c of FALLBACK_CDNS) set.add(c)
+    return [...set]
   }
 
-  async function getInfo(normalizedUrl) {
-    // 1. Obtener el CDN aleatorio (esto sigue funcionando igual)
-    const cdnRes = await axios.get(CDN_ENDPOINT, {
-      headers: { 'user-agent': UA },
-      timeout: TIMEOUT
-    });
-    const cdn = cdnRes.data?.cdn;
-    if (!cdn) throw new Error('No se pudo obtener el CDN de SaveTube');
+  async function fetchInfo(videoId) {
+    const videoUrls = [
+      `https://www.youtube.com/watch?v=${videoId}`,
+      `https://youtu.be/${videoId}`
+    ]
+    const versions = ['', '3.6', '3.5', '3.4'] // '' = sin versión (lo que hace el JS real)
+    const cdns = await getCdns()
+    const attempts = []
 
-    // 2. FORZAR la versión 3.6 para evitar el bug de la 3.7
-    //    El endpoint es: https://{cdn}/v2/info?v=3.6
-    const infoUrl = `https://${cdn}/v3/info?v=3.6`;
-    console.log(`[SaveTube] GET ${infoUrl} con url=${normalizedUrl}`); // Log para depurar
+    for (const cdn of cdns) {
+      for (const version of versions) {
+        const endpoint = version
+          ? `https://${cdn}/v2/info?v=${version}`
+          : `https://${cdn}/v2/info`
 
-    const res = await axios.post(infoUrl, { url: normalizedUrl }, {
-      headers: {
-        'user-agent': UA,
-        'referer': 'https://save-tube.com/',
-        // No hace falta 'origin' ni 'content-type' explícito; axios lo pone por defecto
-      },
-      timeout: TIMEOUT,
-      validateStatus: () => true // Para capturar la respuesta cruda y ver el error real
-    });
+        for (const videoUrl of videoUrls) {
+          try {
+            const r = await axios.post(endpoint, { url: videoUrl }, {
+              headers: {
+                'user-agent': UA,
+                'content-type': 'application/json',
+                referer: 'https://save-tube.com/'
+              },
+              timeout: TIMEOUT,
+              validateStatus: () => true
+            })
 
-    // 3. Manejo de errores DETALLADO
-    if (res.status !== 200) {
-      throw new Error(`SaveTube /v2/info (v3.6) respondió HTTP ${res.status}. Body: ${JSON.stringify(res.data).slice(0, 300)}`);
+            const preview = JSON.stringify(r.data).slice(0, 120)
+            const hasEncrypted = r.status === 200 && typeof r.data?.data === 'string'
+
+            if (hasEncrypted) {
+              try {
+                const info = decrypt(r.data.data)
+                if (info.key) {
+                  return { cdn, version: version || 'default', info, attempts }
+                }
+                attempts.push({ cdn, version: version || 'default', url: 'normalized', status: r.status, note: 'decrypt OK pero sin key', info_preview: JSON.stringify(info).slice(0, 200) })
+              } catch (e) {
+                attempts.push({ cdn, version: version || 'default', url: 'normalized', status: r.status, note: 'decrypt falló', error: e.message })
+              }
+            } else {
+              attempts.push({ cdn, version: version || 'default', url: 'normalized', status: r.status, preview })
+            }
+          } catch (e) {
+            attempts.push({ cdn, version: version || 'default', url: 'normalized', error: e.message })
+          }
+        }
+      }
     }
 
-    if (!res.data || res.data.status === false || res.data.data == null) {
-      // Volcamos el mensaje exacto de SaveTube para saber si es bloqueo de IP, geo-restricción, etc.
-      const msg = res.data?.message || 'Sin mensaje';
-      throw new Error(`SaveTube rechazó la URL (v3.6). Mensaje original: "${msg}". Respuesta completa: ${JSON.stringify(res.data).slice(0, 300)}`);
-    }
-
-    if (typeof res.data.data !== 'string') {
-      throw new Error(`SaveTube devolvió un 'data' que no es un string cifrado. Tipo: ${typeof res.data.data}. Valor: ${JSON.stringify(res.data.data).slice(0, 200)}`);
-    }
-
-    const info = decryptInfo(res.data.data);
-    if (!info.key) {
-      throw new Error(`SaveTube descifrado OK pero sin 'key'. Datos obtenidos: ${JSON.stringify(info).slice(0, 300)}`);
-    }
-    return { cdn, info };
+    const err = new Error(`SaveTube rechazó el video ${videoId} en TODAS las combinaciones`)
+    err.videoId = videoId
+    err.attempts = attempts
+    throw err
   }
 
-  async function getDownloadUrl(cdn, { downloadType, quality, key }) {
-    const res = await axios.post(`https://${cdn}/download`, { downloadType, quality, key }, {
+  async function fetchDownload(cdn, { type, quality, key }) {
+    const r = await axios.post(`https://${cdn}/download`, {
+      downloadType: type,
+      quality,
+      key
+    }, {
       headers: {
         'user-agent': UA,
-        'referer': 'https://save-tube.com/'
+        'content-type': 'application/json',
+        referer: 'https://save-tube.com/'
       },
       timeout: TIMEOUT,
       validateStatus: () => true
-    });
+    })
 
-    const downloadUrl = res.data?.data?.downloadUrl;
-    if (!downloadUrl) {
-      const detalle = JSON.stringify(res.data).slice(0, 300);
-      throw new Error(`SaveTube /download no devolvió downloadUrl (HTTP ${res.status}). Respuesta: ${detalle}`);
+    if (!r.data?.data?.downloadUrl) {
+      throw new Error(`Download falló. Body: ${JSON.stringify(r.data).slice(0, 300)}`)
     }
-    return downloadUrl;
+    return r.data.data.downloadUrl
   }
 
+  // ⬇️ /dl/savetube?url=...&format=mp3|720|1080
   app.get('/dl/savetube', async (req, res) => {
     try {
-      const { url, format = 'mp3' } = req.query;
-      if (!url) return res.status(400).json({ status: false, message: 'Falta el parámetro ?url=' });
+      const { url, format = 'mp3' } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
-      const normalizedUrl = normalizeYouTubeUrl(url);
-      if (!normalizedUrl) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' });
+      const videoId = extractId(url)
+      if (!videoId) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
 
-      const fmt = String(format).toLowerCase().replace('p', '');
-      const isAudio = ['mp3', '128', 'audio'].includes(fmt);
+      const { cdn, version, info } = await fetchInfo(videoId)
 
-      const { cdn, info } = await getInfo(normalizedUrl);
+      const fmt = String(format).toLowerCase().replace('p', '')
+      const isAudio = ['mp3', 'audio', '128'].includes(fmt)
 
-      let downloadType, quality;
+      let type, quality
       if (isAudio) {
-        downloadType = 'audio';
-        quality = '128';
-        const audios = info.audio_formats || [];
-        if (audios.length) {
-          const match = audios.find(f => String(f.quality) === quality);
-          quality = String(match ? match.quality : audios[0].quality);
+        type = 'audio'
+        quality = '128'
+        const arr = info.audio_formats || []
+        if (arr.length) {
+          const match = arr.find(f => String(f.quality) === '128' || f.quality == 128)
+          quality = String(match?.quality || arr[0].quality || 128)
         }
       } else {
-        downloadType = 'video';
-        const wanted = fmt === '4k' ? '1080' : fmt;
-        const videos = info.video_formats || [];
-        const disponibles = videos.map(f => String(f.quality));
-        if (disponibles.length) {
-          if (disponibles.includes(wanted)) {
-            quality = wanted;
-          } else {
-            const nums = disponibles.map(Number).filter(n => !isNaN(n)).sort((a, b) => b - a);
-            const target = Number(wanted) || 720;
-            quality = String(nums.find(n => n <= target) || nums[0] || target);
-          }
-        } else {
-          quality = wanted;
-        }
+        type = 'video'
+        const target = fmt === '4k' ? 1080 : (Number(fmt) || 720)
+        const arr = info.video_formats || []
+        const nums = arr.map(f => Number(f.quality)).filter(n => !isNaN(n)).sort((a, b) => b - a)
+        quality = String(nums.find(n => n <= target) || nums[0] || target)
       }
 
-      const dl = await getDownloadUrl(cdn, { downloadType, quality, key: info.key });
+      const dl = await fetchDownload(cdn, { type, quality, key: info.key })
 
       return res.json({
         status: true,
@@ -153,48 +161,48 @@ module.exports = function (app) {
           thumbnail: info.thumbnail || null,
           duration: info.duration || null,
           quality,
-          type: downloadType,
-          format: downloadType === 'audio' ? 'mp3' : `mp4 (${quality}p)`,
-          dl
+          type,
+          format: type === 'audio' ? 'mp3' : `mp4 ${quality}p`,
+          dl,
+          _debug: { cdn, version }
         }
-      });
+      })
     } catch (err) {
-      // Devolvemos el mensaje de error exacto para que sepas qué pasa (IP, geo, etc.)
-      return res.status(500).json({ status: false, message: err.message });
+      return res.status(500).json({
+        status: false,
+        message: err.message,
+        videoId: err.videoId || null,
+        attempts: err.attempts || null
+      })
     }
-  });
+  })
 
-  app.get('/dl/savetube/info', async (req, res) => {
+  // 🩺 Debug: prueba combinaciones y devuelve todo el detalle
+  app.get('/dl/savetube/debug', async (req, res) => {
     try {
-      const { url } = req.query;
-      if (!url) return res.status(400).json({ status: false, message: 'Falta el parámetro ?url=' });
+      const { url } = req.query
+      const videoId = extractId(url || '')
+      if (!videoId) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
-      const normalizedUrl = normalizeYouTubeUrl(url);
-      if (!normalizedUrl) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' });
-
-      const { info } = await getInfo(normalizedUrl);
-
+      const { cdn, version, info, attempts } = await fetchInfo(videoId)
       return res.json({
         status: true,
         data: {
-          title: info.title || null,
-          thumbnail: info.thumbnail || null,
-          duration: info.duration || null,
-          key: info.key || null,
-          audio: (info.audio_formats || []).map(f => ({
-            quality: f.quality,
-            label: f.label || `${f.quality}kbps`,
-            size: f.size || null
-          })),
-          video: (info.video_formats || []).map(f => ({
-            quality: f.quality,
-            label: f.label || `${f.quality}p`,
-            size: f.size || null
-          }))
+          worked: { cdn, version },
+          info_keys: Object.keys(info),
+          has_key: !!info.key,
+          audio_formats: (info.audio_formats || []).map(f => f.quality),
+          video_formats: (info.video_formats || []).map(f => f.quality),
+          attempts
         }
-      });
+      })
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message });
+      return res.status(500).json({
+        status: false,
+        message: err.message,
+        videoId: err.videoId,
+        attempts: err.attempts
+      })
     }
-  });
-};
+  })
+}
