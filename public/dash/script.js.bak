@@ -2,7 +2,8 @@
  *  Nexu's Light — Cliente REST (un solo archivo)
  *  - CSS inyectado con temas light/dark
  *  - Config desde /src/settings.json
- *  - Endpoints desde /src/endpoints.json (nuevo)
+ *  - Endpoints desde /src/endpoints.json
+ *  - Fix de baseUrl inválido → usa window.location.origin
  * ========================================================= */
 
 /* ================== 0) TEMA INICIAL ================== */
@@ -470,7 +471,7 @@ body {
 .endpoint-execute-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .endpoint-response { display: flex; flex-direction: column; gap: 6px; }
-.endpoint-response-head { display: flex; align-items: center; gap: 8px; }
+.endpoint-response-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .status-pill {
   font-family: var(--font-mono); font-size: 11px; font-weight: 700;
@@ -479,6 +480,39 @@ body {
 .status-pill.s-ok   { background: color-mix(in srgb, var(--ok) 15%, transparent);  color: var(--ok); }
 .status-pill.s-warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .status-pill.s-err  { background: color-mix(in srgb, var(--err) 15%, transparent);  color: var(--err); }
+
+.response-meta-item {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-dim);
+  letter-spacing: 0.5px;
+}
+
+.copy-btn {
+  margin-left: auto;
+  width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--text);
+  transition: all .15s ease;
+  padding: 0;
+}
+.copy-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+}
+.copy-btn.is-copied {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+.copy-btn:active { transform: scale(0.94); }
+
 .response-body {
   font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
   color: var(--text); background: var(--bg-2); border: 1px solid var(--border);
@@ -578,12 +612,67 @@ const h = React.createElement;
 /* ---------- Constantes ---------- */
 const CLAVE_TEMA = 'nexu_api_theme';
 const RUTA_CONFIG = '/src/settings.json';
-const RUTA_ENDPOINTS = '/src/endpoint.json';
+const RUTA_ENDPOINTS = '/src/endpoints.json';
 const TABS = [
   { id: 'home',          label: 'Home',          icon: '🏠' },
   { id: 'endpoints',     label: 'Endpoints',     icon: '⚡' },
   { id: 'colaboradores', label: 'Colaboradores', icon: '👥' },
 ];
+
+/* =========================================================
+ *  HELPERS
+ * ========================================================= */
+
+/* Detecta el baseUrl. Si el del config es inválido (ej: "https://"),
+   cae al origen de la página: https://tudominio.com */
+function resolverBaseUrl(configBase) {
+  try {
+    const u = new URL(configBase);
+    if (u.hostname) return configBase.replace(/\/+$/, '');
+  } catch {}
+  return window.location.origin;
+}
+
+/* Formatea bytes → B / KB / MB */
+function formatBytes(n) {
+  if (!n && n !== 0) return '—';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+}
+
+/* Copia al portapapeles con fallback para http:// */
+async function copiarTexto(texto) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = texto;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+
+/* Construye URL: base + path + query string */
+function construirUrl(baseUrl, path, qs) {
+  const base = (baseUrl || '').replace(/\/+$/, '');
+  const ruta = path.startsWith('/') ? path : '/' + path;
+  const query = qs && qs.toString() ? '?' + qs.toString() : '';
+  return base + ruta + query;
+}
+
+/* =========================================================
+ *  COMPONENTES
+ * ========================================================= */
 
 /* ---------- Header ---------- */
 const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' },
@@ -685,22 +774,14 @@ const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view'
   )
 );
 
-/* ---------- Helper: construir URL base ---------- */
-function construirUrl(baseUrl, path, qs) {
-  const base = (baseUrl || '').replace(/\/+$/, '');
-  const ruta = path.startsWith('/') ? path : '/' + path;
-  const query = qs && qs.toString() ? '?' + qs.toString() : '';
-  return base + ruta + query;
-}
-
-/* ---------- Endpoint Card (con ejecución inline) ---------- */
+/* ---------- Endpoint Card ---------- */
 const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
   const [abierto, setAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [respuesta, setRespuesta] = useState(null);
+  const [copiado, setCopiado] = useState(false);
   const inactivo = item.status === false;
 
-  /* Valores iniciales: pre-rellenar 'key' con la del settings si aplica */
   const valsIniciales = useMemo(() => {
     const v = {};
     Object.entries(item.params || {}).forEach(([k, def]) => {
@@ -716,7 +797,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
   const paramEntries = Object.entries(params);
   const esPost = (item.method || 'GET').toUpperCase() === 'POST';
 
-  /* Vista previa de la URL */
   const urlPreview = useMemo(() => {
     const qs = new URLSearchParams();
     if (!esPost) {
@@ -728,10 +808,10 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     return construirUrl(baseUrl, item.path, qs);
   }, [vals, paramEntries, baseUrl, item.path, esPost]);
 
-  /* Ejecuta la petición */
   const ejecutar = async () => {
     setCargando(true);
     setRespuesta(null);
+    setCopiado(false);
     const opt = { method: esPost ? 'POST' : 'GET', validateStatus: () => true };
 
     if (esPost) {
@@ -752,17 +832,41 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
       opt.url = construirUrl(baseUrl, item.path, qs);
     }
 
+    const inicio = performance.now();
     try {
       const res = await axios(opt);
-      setRespuesta({ status: res.status, data: res.data });
+      const ms = Math.round(performance.now() - inicio);
+
+      let textoCrudo;
+      try {
+        textoCrudo = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+      } catch { textoCrudo = String(res.data); }
+      const size = new Blob([textoCrudo || '']).size;
+
+      setRespuesta({ status: res.status, data: res.data, ms, size });
     } catch (e) {
-      setRespuesta({ status: 0, data: { error: e.message } });
+      const ms = Math.round(performance.now() - inicio);
+      setRespuesta({ status: 0, data: { error: e.message }, ms, size: 0 });
     } finally {
       setCargando(false);
     }
   };
 
-  /* Render de cada parámetro */
+  const copiarRespuesta = async () => {
+    if (!respuesta) return;
+    let texto;
+    try {
+      texto = typeof respuesta.data === 'string'
+        ? respuesta.data
+        : JSON.stringify(respuesta.data, null, 2);
+    } catch { texto = String(respuesta.data); }
+    const ok = await copiarTexto(texto);
+    if (ok) {
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1500);
+    }
+  };
+
   const renderParam = ([k, def]) => {
     const esSelect = def && typeof def === 'object' && Array.isArray(def.options);
     const nombre = esSelect ? def.name : k;
@@ -791,7 +895,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     );
   };
 
-  /* Texto de la respuesta */
   let textoResp = '';
   if (respuesta) {
     try {
@@ -821,15 +924,12 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
       h('span', { className: 'endpoint-arrow' }, abierto ? '▾' : '▸')
     ),
     abierto && h('div', { className: 'endpoint-body' },
-      /* Formulario de parámetros */
       paramEntries.length > 0 && h('div', { className: 'endpoint-form' },
         paramEntries.map(renderParam)
       ),
-      /* Vista previa de la URL */
       h('div', { className: 'endpoint-url' },
         h('code', null, urlPreview)
       ),
-      /* Acciones */
       h('div', { className: 'endpoint-actions' },
         h('button', {
           className: 'endpoint-execute-btn',
@@ -838,11 +938,18 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
           type: 'button',
         }, cargando ? h('span', { className: 'endpoint-loading' }) : '▶ Ejecutar')
       ),
-      /* Respuesta */
       respuesta && h('div', { className: 'endpoint-response' },
         h('div', { className: 'endpoint-response-head' },
           h('span', { className: 'status-pill ' + respuestaCls },
-            respuesta.status === 0 ? 'ERR' : respuesta.status)
+            respuesta.status === 0 ? 'ERR' : respuesta.status),
+          h('span', { className: 'response-meta-item' }, '⏱ ' + respuesta.ms + ' ms'),
+          h('span', { className: 'response-meta-item' }, '📦 ' + formatBytes(respuesta.size)),
+          h('button', {
+            className: 'copy-btn' + (copiado ? ' is-copied' : ''),
+            onClick: copiarRespuesta,
+            title: copiado ? '¡Copiado!' : 'Copiar JSON',
+            type: 'button',
+          }, copiado ? '✅' : '📋')
         ),
         h('pre', { className: 'response-body' }, textoResp)
       )
@@ -854,7 +961,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
 const CategoriaCard = ({ cat, expandida, onToggle, baseUrl, apiKeyDefault, filtro }) => {
   const items = cat.items || [];
 
-  /* Si hay filtro activo, mostrar solo items que matcheen (a menos que la categoría entera matchee) */
   const itemsVisibles = useMemo(() => {
     if (!filtro) return items;
     const q = filtro.toLowerCase();
@@ -866,7 +972,6 @@ const CategoriaCard = ({ cat, expandida, onToggle, baseUrl, apiKeyDefault, filtr
     );
   }, [items, filtro, cat.name]);
 
-  /* Si hay filtro y no hay items visibles, no mostrar la categoría */
   if (filtro && itemsVisibles.length === 0) return null;
 
   return h('div', { className: 'categoria-card' + (expandida ? ' is-open' : '') },
@@ -895,17 +1000,15 @@ const EndpointsView = ({ data, error, config }) => {
   const [abiertas, setAbiertas] = useState(() => new Set());
 
   const categorias = data?.categories || [];
-  const baseUrl = config?.baseUrl || '';
+  const baseUrl = resolverBaseUrl(config?.baseUrl);
   const apiKeyDefault = config?.apiSettings?.key || '';
 
-  /* Estadísticas: categorías activas + endpoints activos */
   const { totalCats, totalEndpoints } = useMemo(() => {
     const cats = categorias.filter(c => c.status !== false);
     const items = cats.flatMap(c => (c.items || []).filter(i => i.status !== false));
     return { totalCats: cats.length, totalEndpoints: items.length };
   }, [categorias]);
 
-  /* Toggle de categoría */
   const toggleCat = (nombre) => {
     setAbiertas(prev => {
       const nuevo = new Set(prev);
@@ -915,7 +1018,6 @@ const EndpointsView = ({ data, error, config }) => {
     });
   };
 
-  /* Pantallas de carga / error */
   if (error) return h('div', { className: 'endpoints-view' },
     h('div', { className: 'error-screen' },
       h('h2', null, '⚠️ Error al cargar endpoints'),
@@ -935,7 +1037,6 @@ const EndpointsView = ({ data, error, config }) => {
   );
 
   return h('section', { className: 'endpoints-view' },
-    /* Header con stats + search */
     h('div', { className: 'endpoints-header' },
       h('div', { className: 'endpoints-title-row' },
         h('h2', { className: 'endpoints-title' }, '⚡ ENDPOINTS'),
@@ -951,8 +1052,6 @@ const EndpointsView = ({ data, error, config }) => {
         onChange: e => setBusqueda(e.target.value),
       })
     ),
-
-    /* Lista de categorías */
     h('div', { className: 'categorias-list' },
       categorias.filter(c => c.status !== false).map(cat =>
         h(CategoriaCard, {
@@ -965,7 +1064,6 @@ const EndpointsView = ({ data, error, config }) => {
           filtro: busqueda.trim(),
         })
       ),
-      /* Mensaje si el filtro no da resultados */
       busqueda.trim() && categorias.filter(c => c.status !== false).every(cat => {
         const q = busqueda.toLowerCase();
         return !cat.name.toLowerCase().includes(q) &&
@@ -984,28 +1082,23 @@ const EndpointsView = ({ data, error, config }) => {
  *  APP PRINCIPAL
  * ========================================================= */
 function App() {
-  /* Tema */
   const [tema, setTema] = useState(() => {
     try { return localStorage.getItem(CLAVE_TEMA) || 'light'; } catch { return 'light'; }
   });
 
-  /* Config + Endpoints (fetched) */
   const [config, setConfig] = useState(null);
   const [errorConfig, setErrorConfig] = useState(null);
   const [endpointsData, setEndpointsData] = useState(null);
   const [errorEndpoints, setErrorEndpoints] = useState(null);
 
-  /* Navegación */
   const [vista, setVista] = useState('home');
 
-  /* Aplica el tema al <html> y lo persiste */
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', tema);
     try { localStorage.setItem(CLAVE_TEMA, tema); } catch {}
   }, [tema]);
   const toggleTema = () => setTema(t => t === 'dark' ? 'light' : 'dark');
 
-  /* Fetch config */
   useEffect(() => {
     fetch(RUTA_CONFIG)
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
@@ -1013,7 +1106,6 @@ function App() {
       .catch(e => setErrorConfig(e.message));
   }, []);
 
-  /* Fetch endpoints (solo cuando se entra a Endpoints, para no bloquear Home) */
   useEffect(() => {
     if (vista !== 'endpoints' || endpointsData || errorEndpoints) return;
     fetch(RUTA_ENDPOINTS)
@@ -1022,7 +1114,6 @@ function App() {
       .catch(e => setErrorEndpoints(e.message));
   }, [vista, endpointsData, errorEndpoints]);
 
-  /* Pantalla: cargando config inicial */
   if (!config && !errorConfig) return h('div', { className: 'app' },
     h(Header, { tema, toggleTema }),
     h('div', { className: 'loading-screen' },
@@ -1043,7 +1134,6 @@ function App() {
     )
   );
 
-  /* Render normal */
   return h('div', { className: 'app' },
     h(Header, { tema, toggleTema }),
     h('main', { className: 'main-content' },
