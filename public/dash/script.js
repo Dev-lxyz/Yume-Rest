@@ -3,8 +3,8 @@
  *  - CSS inyectado con temas light/dark
  *  - Config desde /src/settings.json
  *  - Endpoints desde /src/endpoint.json
- *  - Fix de baseUrl inválido → usa window.location.origin
- *  - JSON syntax highlighting + copy URL + open URL
+ *  - API Info live desde /api/info (Home)
+ *  - Iconos SVG (sin emojis) + JSON highlighting
  * ========================================================= */
 
 /* ================== 0) TEMA INICIAL ================== */
@@ -41,8 +41,6 @@
   --shadow-pop:  0 8px 24px rgba(2,60,90,0.12);
   --nav-bg: rgba(255,255,255,0.92);
   --scroll: rgba(2,132,199,0.35);
-
-  /* JSON colors (light) */
   --json-key: #8b5cf6;
   --json-string: #16a34a;
   --json-number: #ea580c;
@@ -71,8 +69,6 @@
   --shadow-pop:  0 8px 24px rgba(0,0,0,0.3);
   --nav-bg: rgba(7,7,13,0.92);
   --scroll: rgba(126,224,255,0.35);
-
-  /* JSON colors (dark) */
   --json-key: #a78bfa;
   --json-string: #86efac;
   --json-number: #fbbf24;
@@ -111,7 +107,11 @@ body {
   margin-bottom: 24px; flex-wrap: wrap; gap: 12px;
 }
 .brand { display: flex; align-items: center; gap: 14px; }
-.brand-mark { font-size: 32px; filter: drop-shadow(0 0 12px rgba(126,224,255,0.5)); }
+.brand-mark {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--accent);
+  filter: drop-shadow(0 0 12px rgba(126,224,255,0.5));
+}
 .brand-title {
   font-family: var(--font-display); font-size: 28px; letter-spacing: 2px; margin: 0;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
@@ -207,6 +207,13 @@ body {
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 40%, transparent);
 }
+.status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* STATS */
 .stats-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
 }
@@ -217,6 +224,11 @@ body {
   box-shadow: var(--shadow-card);
   backdrop-filter: blur(8px);
 }
+.stat-head { display: flex; align-items: center; gap: 6px; }
+.stat-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent); flex-shrink: 0;
+}
 .stat-label {
   font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px;
   color: var(--text-faint); text-transform: uppercase;
@@ -225,6 +237,8 @@ body {
   font-family: var(--font-mono); font-size: 14px; color: var(--text); font-weight: 700;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* LINKS */
 .links-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;
 }
@@ -240,7 +254,69 @@ body {
 .link-card:hover {
   border-color: var(--border-strong); background: var(--panel-2); transform: translateY(-1px);
 }
-.link-arrow { font-family: var(--font-mono); color: var(--accent); font-size: 16px; }
+.link-arrow { color: var(--accent); display: flex; align-items: center; }
+
+/* INFO CARD (api/info) */
+.info-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(8px);
+}
+.info-card-header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 12px;
+}
+.info-card-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.info-card-title-icon { color: var(--accent); display: flex; }
+.refresh-btn {
+  width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text-dim);
+  transition: all .15s;
+  padding: 0;
+}
+.refresh-btn:hover {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+.refresh-btn:active { transform: scale(0.94); }
+.refresh-btn.is-loading svg { animation: spin .8s linear infinite; }
+
+.info-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--err) 30%, transparent);
+  color: var(--err);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.info-loading-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
 
 /* COLABORADORES */
 .colab-view { display: flex; flex-direction: column; gap: 16px; }
@@ -299,6 +375,10 @@ body {
   display: flex; justify-content: space-between; align-items: center;
   flex-wrap: wrap; gap: 10px;
 }
+.endpoints-title-wrap {
+  display: flex; align-items: center; gap: 8px;
+}
+.endpoints-title-icon { color: var(--accent); display: flex; }
 .endpoints-title {
   font-family: var(--font-display); font-size: 26px; letter-spacing: 2px; margin: 0;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
@@ -361,7 +441,11 @@ body {
   background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--accent);
 }
-.categoria-warn { font-size: 14px; }
+.categoria-warn {
+  color: var(--warn);
+  display: flex;
+  align-items: center;
+}
 
 .categoria-body {
   display: flex; flex-direction: column; gap: 8px;
@@ -459,7 +543,7 @@ body {
 .param-input:focus { border-color: var(--border-strong); }
 .param-input::placeholder { color: var(--text-faint); }
 
-/* ===== NUEVO: URL bar con botones ===== */
+/* URL bar con botones */
 .endpoint-url-bar {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 6px 6px 10px;
@@ -506,6 +590,7 @@ body {
   color: var(--btn-fg);
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   cursor: pointer; transition: all .15s;
+  display: inline-flex; align-items: center; gap: 6px;
 }
 .endpoint-execute-btn:hover:not(:disabled) {
   transform: translateY(-1px);
@@ -529,6 +614,9 @@ body {
   font-size: 10.5px;
   color: var(--text-dim);
   letter-spacing: 0.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .copy-btn {
@@ -563,8 +651,6 @@ body {
   border-radius: 8px; padding: 12px; margin: 0;
   max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word;
 }
-
-/* ===== NUEVO: JSON highlighting colors ===== */
 .json-key     { color: var(--json-key); }
 .json-string  { color: var(--json-string); }
 .json-number  { color: var(--json-number); }
@@ -639,7 +725,10 @@ body {
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   border-radius: 2px; box-shadow: 0 0 10px var(--accent);
 }
-.nav-icon { font-size: 18px; line-height: 1; }
+.nav-icon {
+  display: flex; align-items: center; justify-content: center;
+  line-height: 1;
+}
 .nav-label {
   text-transform: uppercase; font-size: 9px; letter-spacing: 0.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
@@ -660,20 +749,12 @@ body {
 const { useState, useEffect, useCallback, useMemo } = React;
 const h = React.createElement;
 
-/* ---------- Constantes ---------- */
+/* ========== CONSTANTES ========== */
 const CLAVE_TEMA = 'nexu_api_theme';
 const RUTA_CONFIG = '/src/settings.json';
 const RUTA_ENDPOINTS = '/src/endpoint.json';
-const TABS = [
-  { id: 'home',          label: 'Home',          icon: '🏠' },
-  { id: 'endpoints',     label: 'Endpoints',     icon: '⚡' },
-  { id: 'colaboradores', label: 'Colaboradores', icon: '👥' },
-];
 
-/* =========================================================
- *  HELPERS
- * ========================================================= */
-
+/* ========== HELPERS ========== */
 function resolverBaseUrl(configBase) {
   try {
     const u = new URL(configBase);
@@ -687,6 +768,11 @@ function formatBytes(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
   return (n / 1024 / 1024).toFixed(2) + ' MB';
+}
+
+function fmtNum(n) {
+  const num = Number(n);
+  return isNaN(num) ? String(n ?? '—') : num.toLocaleString();
 }
 
 async function copiarTexto(texto) {
@@ -716,7 +802,6 @@ function construirUrl(baseUrl, path, qs) {
   return base + ruta + query;
 }
 
-/* Resalta sintaxis JSON → HTML seguro (escapa primero, luego envuelve tokens) */
 function highlightJSON(json) {
   const esc = String(json)
     .replace(/&/g, '&amp;')
@@ -747,40 +832,126 @@ function escaparHtml(texto) {
     .replace(/>/g, '&gt;');
 }
 
-/* =========================================================
- *  ICONOS SVG (Lucide style)
- * ========================================================= */
-const IconCopy = ({ size = 14 }) => h('svg', {
+/* ========== ICONOS SVG (Lucide style) ========== */
+const iconBase = (size) => ({
   width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
   stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+});
+
+const IconHome = ({ size = 18 }) => h('svg', iconBase(size),
+  h('path', { d: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }),
+  h('polyline', { points: '9 22 9 12 15 12 15 22' })
+);
+
+const IconZap = ({ size = 18, filled = false }) => h('svg', {
+  ...iconBase(size), fill: filled ? 'currentColor' : 'none',
 },
+  h('polygon', { points: '13 2 3 14 12 14 11 22 21 10 12 10 13 2' })
+);
+
+const IconUsers = ({ size = 18 }) => h('svg', iconBase(size),
+  h('path', { d: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2' }),
+  h('circle', { cx: 9, cy: 7, r: 4 }),
+  h('path', { d: 'M23 21v-2a4 4 0 0 0-3-3.87' }),
+  h('path', { d: 'M16 3.13a4 4 0 0 1 0 7.75' })
+);
+
+const IconUser = ({ size = 14 }) => h('svg', iconBase(size),
+  h('path', { d: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2' }),
+  h('circle', { cx: 12, cy: 7, r: 4 })
+);
+
+const IconKey = ({ size = 14 }) => h('svg', iconBase(size),
+  h('path', { d: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4' })
+);
+
+const IconChart = ({ size = 14 }) => h('svg', iconBase(size),
+  h('line', { x1: 12, y1: 20, x2: 12, y2: 10 }),
+  h('line', { x1: 18, y1: 20, x2: 18, y2: 4 }),
+  h('line', { x1: 6, y1: 20, x2: 6, y2: 16 })
+);
+
+const IconHash = ({ size = 14 }) => h('svg', iconBase(size),
+  h('line', { x1: 4, y1: 9, x2: 20, y2: 9 }),
+  h('line', { x1: 4, y1: 15, x2: 20, y2: 15 }),
+  h('line', { x1: 10, y1: 3, x2: 8, y2: 21 }),
+  h('line', { x1: 16, y1: 3, x2: 14, y2: 21 })
+);
+
+const IconTag = ({ size = 14 }) => h('svg', iconBase(size),
+  h('path', { d: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z' }),
+  h('line', { x1: 7, y1: 7, x2: 7.01, y2: 7 })
+);
+
+const IconActivity = ({ size = 14 }) => h('svg', iconBase(size),
+  h('polyline', { points: '22 12 18 12 15 21 9 3 6 12 2 12' })
+);
+
+const IconServer = ({ size = 14 }) => h('svg', iconBase(size),
+  h('rect', { x: 2, y: 2, width: 20, height: 8, rx: 2, ry: 2 }),
+  h('rect', { x: 2, y: 14, width: 20, height: 8, rx: 2, ry: 2 }),
+  h('line', { x1: 6, y1: 6, x2: 6.01, y2: 6 }),
+  h('line', { x1: 6, y1: 18, x2: 6.01, y2: 18 })
+);
+
+const IconClock = ({ size = 14 }) => h('svg', iconBase(size),
+  h('circle', { cx: 12, cy: 12, r: 10 }),
+  h('polyline', { points: '12 6 12 12 16 14' })
+);
+
+const IconTrendingUp = ({ size = 14 }) => h('svg', iconBase(size),
+  h('polyline', { points: '23 6 13.5 15.5 8.5 10.5 1 18' }),
+  h('polyline', { points: '17 6 23 6 23 12' })
+);
+
+const IconPackage = ({ size = 14 }) => h('svg', iconBase(size),
+  h('line', { x1: 16.5, y1: 9.4, x2: 7.5, y2: 4.21 }),
+  h('path', { d: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z' }),
+  h('polyline', { points: '3.27 6.96 12 12.01 20.73 6.96' }),
+  h('line', { x1: 12, y1: 22.08, x2: 12, y2: 12 })
+);
+
+const IconCopy = ({ size = 14 }) => h('svg', iconBase(size),
   h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }),
   h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' })
 );
 
 const IconCheck = ({ size = 14 }) => h('svg', {
-  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
-  stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+  ...iconBase(size), strokeWidth: 2.5,
 },
   h('polyline', { points: '20 6 9 17 4 12' })
 );
 
-const IconExternal = ({ size = 14 }) => h('svg', {
-  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
-  stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
-},
+const IconExternal = ({ size = 14 }) => h('svg', iconBase(size),
   h('path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),
   h('polyline', { points: '15 3 21 3 21 9' }),
   h('line', { x1: 10, y1: 14, x2: 21, y2: 3 })
 );
 
-/* =========================================================
- *  COMPONENTES
- * ========================================================= */
+const IconRefresh = ({ size = 14 }) => h('svg', iconBase(size),
+  h('polyline', { points: '23 4 23 10 17 10' }),
+  h('polyline', { points: '1 20 1 14 7 14' }),
+  h('path', { d: 'M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15' })
+);
+
+const IconAlertTriangle = ({ size = 14 }) => h('svg', iconBase(size),
+  h('path', { d: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z' }),
+  h('line', { x1: 12, y1: 9, x2: 12, y2: 13 }),
+  h('line', { x1: 12, y1: 17, x2: 12.01, y2: 17 })
+);
+
+/* TABS (ya con iconos) */
+const TABS = [
+  { id: 'home',          label: 'Home',          Icon: IconHome },
+  { id: 'endpoints',     label: 'Endpoints',     Icon: IconZap },
+  { id: 'colaboradores', label: 'Colaboradores', Icon: IconUsers },
+];
+
+/* ========== COMPONENTES ========== */
 
 const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' },
   h('div', { className: 'brand' },
-    h('span', { className: 'brand-mark' }, '🥢'),
+    h('span', { className: 'brand-mark' }, h(IconZap, { size: 28 })),
     h('div', null,
       h('h1', { className: 'brand-title' }, "Nexu's Light"),
       h('p', { className: 'brand-sub' }, 'REST API CLIENT')
@@ -793,7 +964,7 @@ const Header = ({ tema, toggleTema }) => h('header', { className: 'app-header' }
       onClick: toggleTema,
       'aria-label': 'Cambiar tema',
       title: tema === 'dark' ? 'Cambiar a claro' : 'Cambiar a oscuro',
-    }, tema === 'dark' ? '☀️' : '🌙')
+    }, tema === 'dark' ? '☀' : '☾')
   )
 );
 
@@ -805,27 +976,116 @@ const BottomNav = ({ vista, setVista }) => h('nav', { className: 'bottom-nav', r
       className: 'bottom-nav-item' + (vista === t.id ? ' is-active' : ''),
       onClick: () => setVista(t.id),
     },
-      h('span', { className: 'nav-icon' }, t.icon),
+      h('span', { className: 'nav-icon' }, h(t.Icon, { size: 18 })),
       h('span', { className: 'nav-label' }, t.label)
     ))
   )
 );
 
+/* ---------- API Info Card (fetch /api/info) ---------- */
+const ApiInfoCard = ({ baseUrl }) => {
+  const [info, setInfo] = useState(null);
+  const [error, setError] = useState(null);
+  const [cargando, setCargando] = useState(true);
+
+  const cargar = useCallback(() => {
+    setCargando(true);
+    setError(null);
+    const url = baseUrl.replace(/\/+$/, '') + '/api/info';
+    fetch(url, { headers: { 'Accept': 'application/json' } })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+      .then(json => {
+        if (json && json.status && json.data) {
+          setInfo(json.data);
+        } else {
+          setError('Respuesta inválida');
+        }
+      })
+      .catch(e => setError(e.message || 'Error de red'))
+      .finally(() => setCargando(false));
+  }, [baseUrl]);
+
+  useEffect(() => { cargar(); }, [cargar]);
+
+  const stats = info ? [
+    { label: 'Versión',    value: info.version,                Icon: IconTag },
+    { label: 'Requests',   value: fmtNum(info.requests),       Icon: IconActivity },
+    { label: 'Endpoints',  value: fmtNum(info.endpoints),      Icon: IconServer },
+    { label: 'Latencia',   value: info.latency,                Icon: IconClock },
+    { label: 'Uptime',     value: info.uptime,                 Icon: IconTrendingUp },
+    { label: 'IPs únicas', value: fmtNum(info.unique_ips),     Icon: IconUsers },
+  ] : [];
+
+  return h('div', { className: 'info-card' },
+    h('div', { className: 'info-card-header' },
+      h('h3', { className: 'info-card-title' },
+        h('span', { className: 'info-card-title-icon' }, h(IconActivity, { size: 16 })),
+        'API INFO'
+      ),
+      h('button', {
+        className: 'refresh-btn' + (cargando ? ' is-loading' : ''),
+        onClick: cargar,
+        disabled: cargando,
+        title: 'Refrescar',
+        type: 'button',
+      }, h(IconRefresh, { size: 14 }))
+    ),
+
+    /* Error */
+    error && h('div', { className: 'info-error' },
+      h(IconAlertTriangle, { size: 14 }),
+      h('span', null, 'No se pudo cargar /api/info — ' + error)
+    ),
+
+    /* Loading (skeleton) */
+    cargando && !info && h('div', { className: 'info-loading-grid' },
+      Array.from({ length: 6 }).map((_, i) =>
+        h('div', { key: i, className: 'stat-card', style: { opacity: 0.5 } },
+          h('div', { className: 'stat-head' },
+            h('span', { className: 'stat-icon' }, h(IconActivity, { size: 12 })),
+            h('span', { className: 'stat-label' }, '···')
+          ),
+          h('span', { className: 'stat-value' }, '—')
+        )
+      )
+    ),
+
+    /* Contenido */
+    info && h('div', { className: 'stats-grid' },
+      stats.map(s => h('div', { key: s.label, className: 'stat-card' },
+        h('div', { className: 'stat-head' },
+          h('span', { className: 'stat-icon' }, h(s.Icon, { size: 13 })),
+          h('span', { className: 'stat-label' }, s.label)
+        ),
+        h('span', { className: 'stat-value', title: String(s.value) }, s.value ?? '—')
+      ))
+    )
+  );
+};
+
+/* ---------- Home ---------- */
 const HomeView = ({ config }) => {
+  const baseUrl = resolverBaseUrl(config?.baseUrl);
+
   const stats = [
-    { label: 'Creator',       value: config.apiSettings.creator, icon: '👤' },
-    { label: 'API Key',       value: config.apiSettings.key,     icon: '🔑' },
-    { label: 'Límite diario', value: config.apiSettings.limit.toLocaleString(), icon: '📊' },
-    { label: 'Count',         value: config.apiSettings.count,   icon: '🆔' },
+    { label: 'Creator',       value: config.apiSettings.creator, Icon: IconUser },
+    { label: 'API Key',       value: config.apiSettings.key,     Icon: IconKey },
+    { label: 'Límite diario', value: config.apiSettings.limit.toLocaleString(), Icon: IconChart },
+    { label: 'Count',         value: config.apiSettings.count,   Icon: IconHash },
   ];
+
   return h('section', { className: 'home-view' },
+    /* Hero */
     h('div', { className: 'hero-card' },
       h('div', { className: 'hero-image-wrap' },
         h('img', { className: 'hero-image', src: config.header.imageSrc, alt: 'Nexu Light' }),
         h('div', { className: 'hero-overlay' },
           h('span', {
             className: 'status-badge ' + (config.header.status === 'ONLINE' ? 's-ok' : 's-err'),
-          }, '● ' + config.header.status)
+          },
+            h('span', { className: 'status-dot' }),
+            config.header.status
+          )
         )
       ),
       h('div', { className: 'hero-body' },
@@ -836,24 +1096,35 @@ const HomeView = ({ config }) => {
         h('p', { className: 'hero-desc' }, config.description)
       )
     ),
+
+    /* Stats estáticos del config */
     h('div', { className: 'stats-grid' },
       stats.map(s => h('div', { key: s.label, className: 'stat-card' },
-        h('span', { className: 'stat-label' }, s.icon + ' ' + s.label),
+        h('div', { className: 'stat-head' },
+          h('span', { className: 'stat-icon' }, h(s.Icon, { size: 13 })),
+          h('span', { className: 'stat-label' }, s.label)
+        ),
         h('span', { className: 'stat-value', title: s.value }, s.value)
       ))
     ),
+
+    /* Links */
     h('div', { className: 'links-grid' },
       config.links.map(l => h('a', {
         key: l.name, className: 'link-card',
         href: l.url, target: '_blank', rel: 'noopener noreferrer',
       },
         h('span', { className: 'link-name' }, l.name),
-        h('span', { className: 'link-arrow' }, '↗')
+        h('span', { className: 'link-arrow' }, h(IconExternal, { size: 14 }))
       ))
-    )
+    ),
+
+    /* NUEVO: API info en vivo */
+    h(ApiInfoCard, { baseUrl })
   );
 };
 
+/* ---------- Colaboradores ---------- */
 const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view' },
   h('div', { className: 'section-head' },
     h('h2', { className: 'section-title' }, 'COLABORADORES'),
@@ -874,13 +1145,13 @@ const ColaboradoresView = ({ config }) => h('section', { className: 'colab-view'
   )
 );
 
-/* ---------- Endpoint Card (con copy URL + open URL + JSON highlight) ---------- */
+/* ---------- Endpoint Card ---------- */
 const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
   const [abierto, setAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [respuesta, setRespuesta] = useState(null);
-  const [copiado, setCopiado] = useState(false);      // copiar respuesta
-  const [urlCopiada, setUrlCopiada] = useState(false); // copiar URL
+  const [copiado, setCopiado] = useState(false);
+  const [urlCopiada, setUrlCopiada] = useState(false);
   const inactivo = item.status === false;
 
   const valsIniciales = useMemo(() => {
@@ -937,13 +1208,11 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     try {
       const res = await axios(opt);
       const ms = Math.round(performance.now() - inicio);
-
       let textoCrudo;
       try {
         textoCrudo = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
       } catch { textoCrudo = String(res.data); }
       const size = new Blob([textoCrudo || '']).size;
-
       setRespuesta({ status: res.status, data: res.data, ms, size });
     } catch (e) {
       const ms = Math.round(performance.now() - inicio);
@@ -962,18 +1231,12 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
         : JSON.stringify(respuesta.data, null, 2);
     } catch { texto = String(respuesta.data); }
     const ok = await copiarTexto(texto);
-    if (ok) {
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 1500);
-    }
+    if (ok) { setCopiado(true); setTimeout(() => setCopiado(false), 1500); }
   };
 
   const copiarUrl = async () => {
     const ok = await copiarTexto(urlPreview);
-    if (ok) {
-      setUrlCopiada(true);
-      setTimeout(() => setUrlCopiada(false), 1500);
-    }
+    if (ok) { setUrlCopiada(true); setTimeout(() => setUrlCopiada(false), 1500); }
   };
 
   const abrirEnNavegador = () => {
@@ -1008,7 +1271,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
     );
   };
 
-  /* Prepara respuesta (texto plano + HTML resaltado si es JSON válido) */
   let textoResp = '';
   let htmlResp = '';
   if (respuesta) {
@@ -1020,7 +1282,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
 
     let esJsonValido = false;
     try { JSON.parse(textoResp); esJsonValido = true; } catch {}
-
     htmlResp = esJsonValido ? highlightJSON(textoResp) : escaparHtml(textoResp);
   }
 
@@ -1048,8 +1309,6 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
       paramEntries.length > 0 && h('div', { className: 'endpoint-form' },
         paramEntries.map(renderParam)
       ),
-
-      /* URL bar mejorada: code + copy + open */
       h('div', { className: 'endpoint-url-bar' },
         h('code', { title: urlPreview }, urlPreview),
         h('button', {
@@ -1065,22 +1324,27 @@ const EndpointCard = ({ item, baseUrl, apiKeyDefault }) => {
           type: 'button',
         }, h(IconExternal))
       ),
-
       h('div', { className: 'endpoint-actions' },
         h('button', {
           className: 'endpoint-execute-btn',
           onClick: ejecutar,
           disabled: inactivo || cargando,
           type: 'button',
-        }, cargando ? h('span', { className: 'endpoint-loading' }) : '▶ Ejecutar')
+        }, cargando ? h('span', { className: 'endpoint-loading' }) : h(IconZap, { size: 12 }),
+          ' Ejecutar')
       ),
-
       respuesta && h('div', { className: 'endpoint-response' },
         h('div', { className: 'endpoint-response-head' },
           h('span', { className: 'status-pill ' + respuestaCls },
             respuesta.status === 0 ? 'ERR' : respuesta.status),
-          h('span', { className: 'response-meta-item' }, '⏱ ' + respuesta.ms + ' ms'),
-          h('span', { className: 'response-meta-item' }, '📦 ' + formatBytes(respuesta.size)),
+          h('span', { className: 'response-meta-item' },
+            h(IconClock, { size: 11 }),
+            respuesta.ms + ' ms'
+          ),
+          h('span', { className: 'response-meta-item' },
+            h(IconPackage, { size: 11 }),
+            formatBytes(respuesta.size)
+          ),
           h('button', {
             className: 'copy-btn' + (copiado ? ' is-copied' : ''),
             onClick: copiarRespuesta,
@@ -1104,8 +1368,7 @@ const CategoriaCard = ({ cat, expandida, onToggle, baseUrl, apiKeyDefault, filtr
   const itemsVisibles = useMemo(() => {
     if (!filtro) return items;
     const q = filtro.toLowerCase();
-    const nombreCatMatch = cat.name.toLowerCase().includes(q);
-    if (nombreCatMatch) return items;
+    if (cat.name.toLowerCase().includes(q)) return items;
     return items.filter(it =>
       (it.name || '').toLowerCase().includes(q) ||
       (it.desc || '').toLowerCase().includes(q)
@@ -1118,7 +1381,8 @@ const CategoriaCard = ({ cat, expandida, onToggle, baseUrl, apiKeyDefault, filtr
     h('button', { className: 'categoria-header', onClick: onToggle, type: 'button' },
       h('span', { className: 'categoria-arrow' }, expandida ? '▼' : '▶'),
       h('span', { className: 'categoria-nombre' }, cat.name),
-      cat.warning && h('span', { className: 'categoria-warn', title: cat.warning }, '⚠️'),
+      cat.warning && h('span', { className: 'categoria-warn', title: cat.warning },
+        h(IconAlertTriangle, { size: 14 })),
       h('span', { className: 'categoria-count' }, itemsVisibles.length)
     ),
     expandida && h('div', { className: 'categoria-body' },
@@ -1160,7 +1424,7 @@ const EndpointsView = ({ data, error, config }) => {
 
   if (error) return h('div', { className: 'endpoints-view' },
     h('div', { className: 'error-screen' },
-      h('h2', null, '⚠️ Error al cargar endpoints'),
+      h('h2', null, 'Error al cargar endpoints'),
       h('p', null, error),
       h('p', { className: 'error-help' }, 'Verifica que /src/endpoint.json exista y sea accesible.'),
       h('button', { className: 'btn-ghost', onClick: () => location.reload() }, 'Reintentar')
@@ -1179,7 +1443,10 @@ const EndpointsView = ({ data, error, config }) => {
   return h('section', { className: 'endpoints-view' },
     h('div', { className: 'endpoints-header' },
       h('div', { className: 'endpoints-title-row' },
-        h('h2', { className: 'endpoints-title' }, '⚡ ENDPOINTS'),
+        h('div', { className: 'endpoints-title-wrap' },
+          h('span', { className: 'endpoints-title-icon' }, h(IconZap, { size: 22 })),
+          h('h2', { className: 'endpoints-title' }, 'ENDPOINTS')
+        ),
         h('div', { className: 'endpoints-stats' },
           h('span', null, 'Categorías: ', h('strong', null, totalCats)),
           h('span', null, 'Endpoints: ', h('strong', null, totalEndpoints))
@@ -1187,7 +1454,7 @@ const EndpointsView = ({ data, error, config }) => {
       ),
       h('input', {
         className: 'search-input', type: 'search',
-        placeholder: '🔍 Buscar categorías o endpoints...',
+        placeholder: 'Buscar categorías o endpoints...',
         value: busqueda,
         onChange: e => setBusqueda(e.target.value),
       })
@@ -1212,15 +1479,13 @@ const EndpointsView = ({ data, error, config }) => {
             (it.desc || '').toLowerCase().includes(q)
           );
       }) && h('div', { className: 'endpoints-empty' },
-        '🔎 No se encontraron endpoints para "' + busqueda + '"'
+        'No se encontraron endpoints para "' + busqueda + '"'
       )
     )
   );
 };
 
-/* =========================================================
- *  APP PRINCIPAL
- * ========================================================= */
+/* ========== APP PRINCIPAL ========== */
 function App() {
   const [tema, setTema] = useState(() => {
     try { return localStorage.getItem(CLAVE_TEMA) || 'light'; } catch { return 'light'; }
@@ -1267,7 +1532,7 @@ function App() {
   if (errorConfig) return h('div', { className: 'app' },
     h(Header, { tema, toggleTema }),
     h('div', { className: 'error-screen' },
-      h('h2', null, '⚠️ Error al cargar'),
+      h('h2', null, 'Error al cargar'),
       h('p', null, errorConfig),
       h('p', { className: 'error-help' }, 'Verifica que /src/settings.json exista y sea accesible.'),
       h('button', { className: 'btn-ghost', onClick: () => location.reload() }, 'Reintentar')
