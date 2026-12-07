@@ -51,7 +51,7 @@ module.exports = function (app) {
 
     // 2. FORZAR la versión 3.6 para evitar el bug de la 3.7
     //    El endpoint es: https://{cdn}/v2/info?v=3.6
-    const infoUrl = `https://${cdn}/v2/info?v=3.6`;
+    const infoUrl = `https://${cdn}/v3/info?v=3.6`;
     console.log(`[SaveTube] GET ${infoUrl} con url=${normalizedUrl}`); // Log para depurar
 
     const res = await axios.post(infoUrl, { url: normalizedUrl }, {
