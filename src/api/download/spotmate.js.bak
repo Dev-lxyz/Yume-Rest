@@ -1,107 +1,47 @@
+// src/api/api/spotify.js
+const axios = require('axios');
+
 module.exports = function (app) {
-  const axios = require('axios')
-  const { CookieJar } = require('tough-cookie')
-  const { wrapper } = require('axios-cookiejar-support')
-
-  const BASE = 'https://spotmate.online'
-  const PAGE = `${BASE}/en1`
-  const UA =
-    'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/137 Mobile Safari/537.36'
-
-  const jar = new CookieJar()
-
-  const client = wrapper(
-    axios.create({
-      jar,
-      withCredentials: true,
-      timeout: 12000,
-      headers: {
-        'user-agent': UA,
-        accept: 'application/json'
-      }
-    })
-  )
-
-  let XSRF_TOKEN = null
-  let LAST_XSRF = 0
-  const XSRF_TTL = 1000 * 60 * 10 // 10 minutos
-
-  const getXsrf = async () => {
-    const now = Date.now()
-
-    if (XSRF_TOKEN && now - LAST_XSRF < XSRF_TTL) {
-      return XSRF_TOKEN
+  app.get('/dl/sp', async (req, res) => {
+    const { url } = req.query; // URL de Spotify que llega por query, ej: ?url=https://open.spotify.com/track/...
+    if (!url) {
+      return res.status(400).json({ status: false, error: 'Falta el parámetro "url"' });
     }
 
-    await client.get(PAGE)
-
-    const cookies = await jar.getCookies(BASE)
-    const xsrf = cookies.find(c => c.key === 'XSRF-TOKEN')
-
-    if (!xsrf) throw new Error('XSRF-TOKEN no encontrado')
-
-    XSRF_TOKEN = decodeURIComponent(xsrf.value)
-    LAST_XSRF = now
-
-    return XSRF_TOKEN
-  }
-
-  const convertSpotify = async url => {
-    if (!/open\.spotify\.com/.test(url)) {
-      return { status: false, error: 'Link de Spotify inválido' }
-    }
-
-    const xsrf = await getXsrf()
-
-    const headers = {
-      'content-type': 'application/json',
-      'x-xsrf-token': xsrf,
-      origin: BASE,
-      referer: PAGE
-    }
-
-    const [trackRes, convertRes] = await Promise.all([
-      client.post(`${BASE}/getTrackData`, { spotify_url: url }, { headers }),
-      client.post(`${BASE}/convert`, { urls: url }, { headers })
-    ])
-
-    const t = trackRes.data
-    const d = convertRes.data
-
-    return {
-      status: true,
-      data: {
-        id: t.id,
-        title: t.name,
-        artist: t.artists?.map(a => a.name).join(', ') || '',
-        duration: `${Math.floor(t.duration_ms / 60000)}:${String(
-          Math.floor((t.duration_ms % 60000) / 1000)
-        ).padStart(2, '0')}`,
-        explicit: t.explicit,
-        thumbnail: t.album?.images?.[0]?.url || null,
-        spotify_url: t.external_urls?.spotify,
-        dl: d.url
-      }
-    }
-  }
-
-  app.get('/dl/spotmate', async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: "❀ Falta el parámetro 'url'"
-        })
+      // 1. Obtener un token CSRF de la página principal
+      const homePage = await axios.get('https://spotmate.online/en1');
+      const csrfMatch = homePage.data.match(/<meta name="csrf-token" content="([^"]+)"/);
+      if (!csrfMatch) {
+        throw new Error('No se pudo obtener el token CSRF');
       }
+      const csrfToken = csrfMatch[1];
 
-      const data = await convertSpotify(url)
-      res.json(data)
-    } catch (e) {
+      // 2. Intentar la petición a /getTrackData
+      // NOTA: Esta petición probablemente será rechazada por Cloudflare Turnstile
+      // a menos que se incluya un token válido, que no se puede generar fácilmente aquí.
+      const response = await axios.post('https://spotmate.online/getTrackData', {
+        spotify_url: url
+        // Aquí faltaría el token de Turnstile que genera SpotmateTurnstile.withToken()
+        // Sin él, lo más probable es que la respuesta sea un error 403 o 419.
+      }, {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': csrfToken,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36'
+        }
+      });
+
+      // La respuesta tendría la estructura de datos de la canción/álbum/playlist
+      res.json({ status: true, data: response.data });
+
+    } catch (error) {
+      console.error('[SPOTIFY] Error:', error.message);
       res.status(500).json({
         status: false,
-        message: e.response?.data || e.message
-      })
+        error: 'No se pudo procesar la URL. Es posible que el captcha de Cloudflare haya bloqueado la solicitud.',
+        details: error.response?.data || error.message
+      });
     }
-  })
-}
+  });
+};
