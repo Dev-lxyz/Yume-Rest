@@ -143,7 +143,7 @@ async function resolve(data, quality, type) {
 // ---------- endpoint ----------
 
 module.exports = function (app) {
-  app.get('/dl/yta', async (req, res) => {
+  app.get('/dl/savetube', async (req, res) => {
     try {
       const {
         url,

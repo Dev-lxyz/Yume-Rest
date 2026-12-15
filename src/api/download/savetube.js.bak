@@ -1,459 +1,249 @@
-/*const axios = require('axios')
-const crypto = require('crypto')
-module.exports = function (app) {
-  const SECRET_KEY = Buffer.from(
-    'C5D58EF67A7584E4A29F6C35BBC4EB12',
-    'hex'
+const axios = require('axios')
+const { createDecipheriv } = require('node:crypto')
+
+const BASE = 'https://save-tube.com'
+const H = {
+  'content-type': 'application/json',
+  accept: 'application/json, text/plain, */*',
+  'accept-language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+  origin: BASE,
+  referer: `${BASE}/youtube-video-downloader/`,
+  'user-agent':
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+  'sec-ch-ua': '"Chromium";v="141", "Not?A_Brand";v="8"',
+  'sec-ch-ua-mobile': '?1',
+  'sec-ch-ua-platform': '"Android"',
+  'sec-fetch-dest': 'empty',
+  'sec-fetch-mode': 'cors',
+  'sec-fetch-site': 'cross-site',
+}
+
+// ---------- helpers ----------
+
+async function jfetch(url, body) {
+  const r = await axios({
+    url,
+    method: body ? 'POST' : 'GET',
+    headers: H,
+    data: body ? JSON.stringify(body) : undefined,
+    timeout: 30000,
+    validateStatus: () => true,
+  })
+  if (r.status < 200 || r.status >= 300) {
+    throw new Error(`${url} → ${r.status}`)
+  }
+  return r.data
+}
+
+async function fetchKey() {
+  const html = (
+    await axios.get(`${BASE}/youtube-video-downloader/`, {
+      headers: H,
+      timeout: 30000,
+    })
+  ).data
+  const chunkPath =
+    html.match(/src="(\/_next\/static\/chunks\/558-[^"]+\.js)"/)?.[1] ||
+    html.match(/src="(\/_next\/static\/chunks\/[^"]*558[^"]*\.js)"/)?.[1]
+  if (!chunkPath) throw new Error('chunk 558 not found on page')
+
+  const js = (
+    await axios.get(BASE + chunkPath, { headers: H, timeout: 30000 })
+  ).data
+
+  const arr = [
+    ...(js.match(/function p\(\)\{let e=\[([^\]]+)\]/)?.[1] || '').matchAll(
+      /"([^"]*)"/g,
+    ),
+  ].map((m) => m[1])
+  if (arr.length < 10) throw new Error('string table missing')
+
+  const chk = Number(js.match(/if\((\d+)===e\)/)?.[1])
+  const expr =
+    js.match(/e=(-parseInt\(a\(\d+\)\)[^;]+?)(?:;if\(\d+===e\))/)?.[1] ||
+    '-parseInt(a(469))/1*(parseInt(a(451))/2)+-parseInt(a(466))/3*(parseInt(a(455))/4)+-parseInt(a(465))/5*(parseInt(a(474))/6)+-parseInt(a(450))/7+-parseInt(a(468))/8+parseInt(a(454))/9+-parseInt(a(452))/10*(-parseInt(a(471))/11)'
+  if (!chk) throw new Error('obfuscation pattern changed')
+
+  const rotated = arr.slice()
+  for (let i = 0; i < rotated.length; i++) {
+    const a = (n) => rotated[n - 450]
+    try {
+      if (Function('a', `return ${expr}`)(a) === chk) break
+    } catch {}
+    rotated.push(rotated.shift())
+  }
+
+  const x = (n) => rotated[n - 450]
+  const keyHex = `C5D58EF67A${x(456)}${x(464)}12`
+  if (!/^[0-9A-Fa-f]{32}$/.test(keyHex)) {
+    throw new Error(`bad key derived: ${keyHex}`)
+  }
+  return Buffer.from(keyHex, 'hex')
+}
+
+function decrypt(b64, key) {
+  const buf = Buffer.from(b64, 'base64')
+  const d = createDecipheriv('aes-128-cbc', key, buf.subarray(0, 16))
+  return JSON.parse(
+    Buffer.concat([d.update(buf.subarray(16)), d.final()]).toString(),
   )
+}
 
-  const cache = new Map()
-  const CACHE_TTL = 1000 * 60 * 1
+async function randomCdn() {
+  const r = await jfetch('https://media.savetube.vip/api/random-cdn')
+  if (!r?.cdn) throw new Error('no cdn')
+  return r.cdn
+}
 
-  function decrypt(enc) {
-    const b = Buffer.from(
-      enc.replace(/\s/g, ''),
-      'base64'
-    )
-
-    const iv = b.subarray(0, 16)
-    const data = b.subarray(16)
-
-    const d = crypto.createDecipheriv(
-      'aes-128-cbc',
-      SECRET_KEY,
-      iv
-    )
-
-    return JSON.parse(
-      Buffer.concat([
-        d.update(data),
-        d.final()
-      ]).toString()
-    )
+async function getInfo(url, key, tries = 8) {
+  let last
+  for (let i = 0; i < tries; i++) {
+    try {
+      const cdn = await randomCdn()
+      const j = await jfetch(`https://${cdn}/v2/info`, { url })
+      if (j?.status && j.data) {
+        const data = decrypt(j.data, key)
+        data._cdn = cdn
+        return data
+      }
+      last = j?.message || 'info failed'
+    } catch (e) {
+      last = e.message || String(e)
+    }
+    await new Promise((r) => setTimeout(r, 400 + i * 350))
   }
+  throw new Error(last || 'info failed')
+}
 
-  async function getCDN() {
+async function resolve(data, quality, type) {
+  const list =
+    (type === 'audio' ? data.audio_formats : data.video_formats) || []
+  const pick =
+    quality === 'best'
+      ? [...list].sort((a, b) => (+b.quality || 0) - (+a.quality || 0))[0]
+      : list.find(
+          (f) =>
+            String(f.quality) === String(quality) ||
+            String(f.label || '').includes(String(quality)),
+        )
+  if (!pick) throw new Error(`quality "${quality}" unavailable`)
+  if (pick.url) return { ...pick, downloadUrl: pick.url }
 
-    const key = 'cdn'
+  const cdn = data._cdn || (await randomCdn())
+  const j = await jfetch(`https://${cdn}/download`, {
+    downloadType: type === 'audio' ? 'audio' : 'video',
+    quality: String(pick.quality ?? quality),
+    key: data.key,
+  })
+  const link = j?.data?.downloadUrl
+  if (!link) throw new Error(j?.message || 'resolve failed')
+  return { ...pick, downloadUrl: link }
+}
 
-    if (cache.has(key)) {
-      const c = cache.get(key)
+// ---------- endpoint ----------
 
-      if (Date.now() < c.expire) {
-        return c.data
-      }
-
-      cache.delete(key)
-    }
-
-    const { data } = await axios.get(
-      'https://media.savetube.vip/api/random-cdn',
-      {
-        headers: {
-          origin: 'https://save-tube.com',
-          referer: 'https://save-tube.com/',
-          'user-agent': 'Mozilla/5.0'
-        }
-      }
-    )
-
-    cache.set(key, {
-      data: data.cdn,
-      expire: Date.now() + 300000
-    })
-
-    return data.cdn
-  }
-
-  async function saveTube(url, type, quality) {
-
-    const cacheKey =
-      `${url}|${type}|${quality}`
-
-    if (cache.has(cacheKey)) {
-
-      const c = cache.get(cacheKey)
-
-      if (Date.now() < c.expire) {
-        return c.data
-      }
-
-      cache.delete(cacheKey)
-    }
-
-    const cdn = await getCDN()
-
-    const { data: info } = await axios.post(
-      `https://${cdn}/v2/info`,
-      { url },
-      {
-        headers: {
-          'content-type': 'application/json',
-          origin: 'https://save-tube.com',
-          referer: 'https://save-tube.com/',
-          'user-agent': 'Mozilla/5.0'
-        }
-      }
-    )
-
-    if (!info.status) {
-      throw new Error(
-        'No se pudo obtener información'
-      )
-    }
-
-    const meta = decrypt(info.data)
-
-    const downloadType =
-      type === 'audio'
-        ? 'audio'
-        : 'video'
-
-    const { data: dl } = await axios.post(
-      `https://${cdn}/download`,
-      {
-        id: meta.id,
-        key: meta.key,
-        downloadType,
-        quality: String(quality)
-      },
-      {
-        headers: {
-          'content-type': 'application/json',
-          origin: 'https://save-tube.com',
-          referer: 'https://save-tube.com/',
-          'user-agent': 'Mozilla/5.0'
-        }
-      }
-    )
-
-    const result = {
-      title: meta.title,
-      duration: meta.duration,
-      thumbnail: meta.thumbnail,
-      type,
-      quality,
-      dl:
-        dl?.data?.downloadUrl || null
-    }
-
-    cache.set(cacheKey, {
-      data: result,
-      expire: Date.now() + CACHE_TTL
-    })
-
-    return result
-  }
-
-  app.get('/dl/savetube', async (req, res) => {
+module.exports = function (app) {
+  app.get('/dl/yta', async (req, res) => {
     try {
       const {
         url,
-        type,
-        quality
+        quality = 'best',
+        expire = 60,
+        plain = '',
       } = req.query
 
       if (!url) {
-        return res.json({
+        return res.status(400).json({
           status: false,
-          message: 'Falta parametro ?url='
+          message: 'Falta el parámetro ?url=',
         })
       }
 
-      const q =
-        quality ||
-        (
-          type === 'audio'
-            ? '128'
-            : '720'
-        )
+      const videoId = (() => {
+        try {
+          const u = new URL(url)
+          return u.hostname === 'youtu.be'
+            ? u.pathname.slice(1)
+            : u.searchParams.get('v') || u.pathname.split('/').pop()
+        } catch {
+          return null
+        }
+      })()
 
-      const data = await saveTube(
-        url,
-        type.toLowerCase(),
-        q
+      if (!videoId || !/^[\w-]{11}$/.test(videoId)) {
+        return res.status(400).json({
+          status: false,
+          message: 'URL de YouTube inválida',
+        })
+      }
+
+      const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
+      const exp = Math.min(Math.max(parseInt(expire) || 60, 60), 3600)
+      const wantQ = String(quality).toLowerCase()
+
+      // 1) derivar key desde el frontend (sobrevive a rotaciones)
+      const key = await fetchKey()
+
+      // 2) info (con retry + CDN rotativo)
+      const info = await getInfo(youtubeUrl, key)
+
+      // 3) resolver formato de audio
+      const fmt = await resolve(
+        info,
+        wantQ === 'best' ? '128' : wantQ,
+        'audio',
       )
 
-      res.json({
-        status: true,
-        data
-      })
-
-    } catch (err) {
-
-      res.json({
-        status: false,
-        message:
-          err.response?.data ||
-          err.message
-      })
-
-    }
-
-  })
-
-}*/
-
-/**
- * SaveTube (vía ytshortdown.com / save-tube.com) — MP3 / MP4
- * Route: GET /dl/savetube?url=...&format=mp3|144|240|360|480|720|1080
- *        GET /dl/savetube/debug?url=...
- *
- * Mismo backend que ytshortdown.com:
- *   1. GET  media.savetube.vip/api/random-cdn            → { cdn }
- *   2. POST https://{cdn}/v2/info?v=3.6  { url }         → { data: <AES-128-CBC base64> }
- *   3. POST https://{cdn}/download  { downloadType, quality, key }
- *
- * Incluye:
- *  - Descifrado AES de la respuesta con la SECRET_KEY real
- *  - Fallback a múltiples CDNs + variantes de endpoint (/?v=3.6, /info, sin versión)
- *  - Rotación de User-Agent y Referer
- *  - Proxy opcional: variable SAVETUBE_PROXY
- *  - Endpoint /debug con cada intento detallado
- */
-const crypto = require('node:crypto')
-const axios = require('axios')
-
-module.exports = function (app) {
-  const SECRET_KEY = 'C5D58EF67A7584E4A29F6C35BBC4EB12'
-  const PROXY = process.env.SAVETUBE_PROXY || null
-  const TIMEOUT = 12000
-
-  const UAS = [
-    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36',
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
-    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
-  ]
-
-  const REFERERS = ['https://ytshortdown.com/', 'https://save-tube.com/', 'https://yt.savetube.me/']
-
-  const FALLBACK_CDNS = [
-    'cdn300.savetube.vip', 'cdn302.savetube.vip', 'cdn303.savetube.vip',
-    'cdn305.savetube.vip', 'cdn308.savetube.vip', 'cdn309.savetube.vip',
-    'cdn312.savetube.vip', 'cdn315.savetube.vip', 'cdn320.savetube.vip', 'cdn324.savetube.vip'
-  ]
-
-  function ax(cfg) {
-    const c = { timeout: TIMEOUT, validateStatus: () => true, ...cfg }
-    if (PROXY) try { c.proxy = new URL(PROXY) } catch {}
-    return axios(c)
-  }
-
-  function extractId(input) {
-    if (!input) return null
-    const s = String(input).trim()
-    if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s
-    const m = s.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/)
-    return m ? m[1] : null
-  }
-
-  function decrypt(b64) {
-    const buf = Buffer.from(b64, 'base64')
-    const iv = buf.subarray(0, 16)
-    const content = buf.subarray(16)
-    const key = Buffer.from(SECRET_KEY, 'hex')
-    const d = crypto.createDecipheriv('aes-128-cbc', key, iv)
-    return JSON.parse(Buffer.concat([d.update(content), d.final()]).toString())
-  }
-
-  async function getCdns(manual = null) {
-    if (manual) return [manual]
-    const set = new Set()
-    try {
-      const r = await ax({
-        method: 'GET',
-        url: 'https://media.savetube.vip/api/random-cdn',
-        headers: { 'user-agent': UAS[0] }
-      })
-      if (r.data?.cdn) set.add(r.data.cdn)
-    } catch {}
-    for (const c of FALLBACK_CDNS) set.add(c)
-    return [...set]
-  }
-
-  async function tryInfo(cdn, videoId) {
-    const endpoints = ['/v2/info?v=3.6', '/v2/info', '/info']
-    const videoUrls = [
-      `https://www.youtube.com/watch?v=${videoId}`,
-      `https://youtu.be/${videoId}`
-    ]
-    const attempts = []
-
-    for (const ep of endpoints) {
-      for (const videoUrl of videoUrls) {
-        for (const ua of UAS.slice(0, 2)) {
-          for (const referer of REFERERS.slice(0, 2)) {
-            try {
-              const r = await ax({
-                method: 'POST',
-                url: `https://${cdn}${ep}`,
-                headers: {
-                  'user-agent': ua,
-                  'content-type': 'application/json',
-                  referer,
-                  origin: referer.replace(/\/$/, '')
-                },
-                data: { url: videoUrl }
-              })
-
-              const hasData = r.status === 200 && typeof r.data?.data === 'string'
-              const preview = JSON.stringify(r.data).slice(0, 100)
-
-              if (hasData) {
-                try {
-                  const info = decrypt(r.data.data)
-                  if (info.key) {
-                    return {
-                      ok: true,
-                      info,
-                      attempt: { cdn, endpoint: ep, ua, referer }
-                    }
-                  }
-                  attempts.push({ cdn, endpoint: ep, note: 'decrypt ok sin key', preview: JSON.stringify(info).slice(0, 150) })
-                } catch (e) {
-                  attempts.push({ cdn, endpoint: ep, note: 'decrypt fail', error: e.message })
-                }
-              } else {
-                attempts.push({ cdn, endpoint: ep, ua: ua.slice(0, 25), referer, status: r.status, preview })
-              }
-            } catch (e) {
-              attempts.push({ cdn, endpoint: ep, error: e.message })
-            }
-          }
-        }
+      if (!fmt.downloadUrl) {
+        throw new Error('SaveTube no devolvió un enlace de descarga')
       }
-    }
-    return { ok: false, attempts }
-  }
 
-  async function fetchInfo(videoId, manualCdn = null) {
-    const cdns = await getCdns(manualCdn)
-    const allAttempts = []
-
-    for (const cdn of cdns) {
-      const r = await tryInfo(cdn, videoId)
-      if (r.ok) {
-        return { cdn: r.attempt.cdn, endpoint: r.attempt.endpoint, ua: r.attempt.ua, referer: r.attempt.referer, info: r.info }
-      }
-      allAttempts.push(...r.attempts)
-    }
-
-    const err = new Error(`SaveTube rechazó ${videoId} en ${allAttempts.length} combinaciones`)
-    err.videoId = videoId
-    err.attempts = allAttempts.slice(0, 30)
-    throw err
-  }
-
-  async function fetchDownload(cdn, { type, quality, key, ua, referer }) {
-    const r = await ax({
-      method: 'POST',
-      url: `https://${cdn}/download`,
-      headers: {
-        'user-agent': ua || UAS[0],
-        'content-type': 'application/json',
-        referer: referer || 'https://ytshortdown.com/'
-      },
-      data: { downloadType: type, quality, key }
-    })
-    if (!r.data?.data?.downloadUrl) {
-      throw new Error(`Download falló: ${JSON.stringify(r.data).slice(0, 300)}`)
-    }
-    return r.data.data.downloadUrl
-  }
-
-  function pickAudioQuality(info) {
-    const arr = info.audio_formats || []
-    if (!arr.length) return '128'
-    const m = arr.find(f => String(f.quality) === '128' || f.quality == 128)
-    return String(m?.quality || arr[0].quality || 128)
-  }
-
-  function pickVideoQuality(info, fmt) {
-    const target = fmt === '4k' ? 1080 : (Number(fmt) || 720)
-    const arr = info.video_formats || []
-    const nums = arr.map(f => Number(f.quality)).filter(n => !isNaN(n)).sort((a, b) => b - a)
-    return String(nums.find(n => n <= target) || nums[0] || target)
-  }
-
-  // ============================================================
-  // ⬇️ GET /dl/savetube?url=...&format=mp3|720|1080
-  //    Extra: ?cdn=cdn300.savetube.vip  para forzar un CDN
-  // ============================================================
-  app.get('/dl/savetube', async (req, res) => {
-    try {
-      const { url, format = 'mp3', cdn: manualCdn } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const videoId = extractId(url)
-      if (!videoId) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
-
-      const result = await fetchInfo(videoId, manualCdn)
-      const { cdn, info } = result
-
-      const fmt = String(format).toLowerCase().replace('p', '')
-      const isAudio = ['mp3', 'audio', '128'].includes(fmt)
-      const type = isAudio ? 'audio' : 'video'
-      const quality = isAudio ? pickAudioQuality(info) : pickVideoQuality(info, fmt)
-
-      const dl = await fetchDownload(cdn, {
-        type, quality, key: info.key, ua: result.ua, referer: result.referer
-      })
-
-      return res.json({
-        status: true,
-        data: {
-          title: info.title || null,
-          thumbnail: info.thumbnail || null,
-          duration: info.duration || null,
-          quality,
-          type,
-          format: isAudio ? 'mp3' : `mp4 ${quality}p`,
-          dl,
-          _debug: { cdn, endpoint: result.endpoint }
-        }
-      })
-    } catch (err) {
-      return res.status(500).json({
-        status: false,
-        message: err.message,
-        videoId: err.videoId || null,
-        attempts: err.attempts || null
-      })
-    }
-  })
-
-  // ============================================================
-  // 🩺 Debug: prueba todas las combinaciones y devuelve detalle
-  // ============================================================
-  app.get('/dl/savetube/debug', async (req, res) => {
-    try {
-      const { url, cdn: manualCdn } = req.query
-      const videoId = extractId(url || '')
-      if (!videoId) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const r = await fetchInfo(videoId, manualCdn)
-      return res.json({
-        status: true,
-        data: {
-          worked: {
-            cdn: r.cdn,
-            endpoint: r.endpoint,
-            ua: r.ua.slice(0, 40),
-            referer: r.referer
+      // 4) (opcional) re-empaquetar vía nexus-cloud para enlace con expiración
+      let finalLink = fmt.downloadUrl
+      try {
+        const nexus = await axios.get(
+          'https://nexus-cloud-3zf2.onrender.com/file',
+          {
+            params: { url: fmt.downloadUrl, expire: exp },
+            timeout: 60000,
           },
-          info_keys: Object.keys(r.info),
-          has_key: !!r.info.key,
-          audio_formats: (r.info.audio_formats || []).map(f => f.quality),
-          video_formats: (r.info.video_formats || []).map(f => f.quality)
+        )
+        if (nexus.data?.status && nexus.data?.data?.dl) {
+          finalLink = nexus.data.data.dl
         }
-      })
+      } catch {
+        // si nexus falla, devolvemos el link directo de savetube
+      }
+
+      const payload = {
+        status: true,
+        data: {
+          server: 'savetube',
+          title: info.title,
+          size: fmt.size || null,
+          icon: info.thumbnail || null,
+          duration: Number(info.duration) || 0,
+          quality: fmt.quality,
+          label: fmt.label,
+          format: 'audio',
+          dl: finalLink,
+        },
+      }
+
+      if (plain) {
+        const lines = [
+          payload.data.title,
+          `${payload.data.duration}s · ${payload.data.label || payload.data.quality}`,
+          payload.data.dl,
+        ]
+        return res.type('text/plain').send(lines.join('\n'))
+      }
+
+      return res.json(payload)
     } catch (err) {
       return res.status(500).json({
         status: false,
-        message: err.message,
-        videoId: err.videoId,
-        attempts: err.attempts
+        message: err.message || 'SaveTube falló',
       })
     }
   })
