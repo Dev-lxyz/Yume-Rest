@@ -17,8 +17,9 @@ function runGit(cmd, cwd) {
 
 module.exports = function (app) {
   console.log('[gitpull] registrando rutas GET/POST /fix');
+  console.log('[gitpull] cwd =', process.cwd());
 
-  const handler = async (req, res) => {
+  const controller = async (req, res) => {
     console.log(`[gitpull] petición recibida (${req.method} ${req.originalUrl})`);
     try {
       const { stdout, stderr } = await runGit('git pull', process.cwd());
@@ -41,6 +42,7 @@ module.exports = function (app) {
     }
   };
 
-  app.get('/fix', handler);
-  app.post('/fix', handler);
+  // Rutas (endpoints) de la API
+  app.get('/fix', controller);
+  app.post('/fix', controller);
 };
