@@ -7,31 +7,37 @@
  * Author : I'am Shadow
  */
 
-const { exec, spawn } = require('child_process')
+const { exec } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { format } = require('util')
+const syntaxerror = require('syntax-error')
 
 module.exports = function (app) {
   const SECRET = process.env.GITHUB_WEBHOOK_SECRET || 'tu_secreto'
   const BRANCH = process.env.DEPLOY_BRANCH || 'main'
   const API_DIR = path.resolve(process.cwd(), 'src/api')
-  const RESTART_CMD = process.env.RESTART_CMD || '' // ej: 'pm2 restart all' o 'bash start.sh'
+  const RESTART_CMD = process.env.RESTART_CMD || ''
 
   // ─── Estado ───
   const loadedModules = {}
   const loadedRoutes = {}
   const watchers = {}
+  const pending = new Map()
+  const lastMtime = {}
 
   // ─── Cargar módulo ───
   async function loadModule(file) {
     const abs = path.resolve(API_DIR, file)
     if (!fs.existsSync(abs)) return false
 
+    const mtime = fs.statSync(abs).mtimeMs
+    if (lastMtime[file] === mtime) return false
+    lastMtime[file] = mtime
+
     try {
       const code = fs.readFileSync(abs, 'utf8')
-      const syntaxerror = require('syntax-error')
       const err = syntaxerror(code, file, {
         sourceType: 'commonjs',
         allowAwaitOutsideFunction: true
@@ -49,18 +55,15 @@ module.exports = function (app) {
       mod(app)
       const after = app._router?.stack?.length || 0
 
-      const routes = (app._router?.stack || [])
+      loadedModules[file] = mod
+      loadedRoutes[file] = (app._router?.stack || [])
         .slice(before)
         .filter(l => l.route)
         .map(l => l.route.path)
 
-      loadedModules[file] = mod
-      loadedRoutes[file] = routes
-
-      console.log(`[UPDATE] ✅ Cargado: ${file} → ${routes.join(', ')}`)
       return true
     } catch (e) {
-      console.error(`[UPDATE] ❌ Error en ${file}:`, e.message)
+      console.error(`[UPDATE] ❌ ${file}:`, e.message)
       return false
     }
   }
@@ -72,10 +75,7 @@ module.exports = function (app) {
     const stack = app._router?.stack || []
     for (const route of loadedRoutes[file]) {
       for (let i = stack.length - 1; i >= 0; i--) {
-        if (stack[i].route?.path === route) {
-          stack.splice(i, 1)
-          console.log(`[UPDATE] 🗑️ Eliminada ruta: ${route}`)
-        }
+        if (stack[i].route?.path === route) stack.splice(i, 1)
       }
     }
 
@@ -103,25 +103,30 @@ module.exports = function (app) {
     if (watchers[dir]) return
 
     try {
-      const w = fs.watch(dir, async (event, filename) => {
+      const w = fs.watch(dir, (event, filename) => {
         if (!filename || !/\.js$/.test(filename)) return
 
         const file = path.join(dir, filename)
         const rel = path.relative(API_DIR, file)
 
-        if (fs.existsSync(file)) {
-          console.log(`[UPDATE] 🔄 Cambio detectado: ${rel}`)
-          unloadModule(rel)
-          await loadModule(rel)
-        } else {
-          console.log(`[UPDATE] 🗑️ Archivo eliminado: ${rel}`)
-          unloadModule(rel)
-        }
+        if (pending.has(rel)) clearTimeout(pending.get(rel))
+
+        pending.set(rel, setTimeout(async () => {
+          pending.delete(rel)
+
+          if (fs.existsSync(file)) {
+            console.log(`[UPDATE] 🔄 ${rel}`)
+            unloadModule(rel)
+            await loadModule(rel)
+          } else {
+            console.log(`[UPDATE] 🗑️ ${rel}`)
+            unloadModule(rel)
+          }
+        }, 300))
       })
 
       w.on('close', () => delete watchers[dir])
       watchers[dir] = w
-      console.log(`[UPDATE] 👁️ Watching: ${dir}`)
     } catch (e) {
       console.error(`[UPDATE] Error watching ${dir}:`, e.message)
     }
@@ -178,18 +183,15 @@ module.exports = function (app) {
     })
   }
 
-  // ─── Reiniciar proceso ───
+  // ─── Reiniciar ───
   function doRestart(res) {
-    // 1. Responder antes de morir
     res.json({
       status: true,
       message: 'Reiniciando proceso...',
       timestamp: Date.now()
     })
 
-    // 2. Dar tiempo a que la respuesta salga
     setTimeout(() => {
-      // Opción A: comando externo (pm2, systemd, script)
       if (RESTART_CMD) {
         console.log(`[UPDATE] Ejecutando: ${RESTART_CMD}`)
         exec(RESTART_CMD, (err, out, errOut) => {
@@ -197,24 +199,19 @@ module.exports = function (app) {
             console.error('[UPDATE] Error restart cmd:', err.message)
             console.error(errOut)
           } else {
-            console.log('[UPDATE] Restart cmd OK:', out)
+            console.log('[UPDATE] Restart OK:', out)
           }
         })
         return
       }
 
-      // Opción B: salir y dejar que un gestor lo levante
-      // (nodemon, pm2, systemd, loop.sh, etc.)
       console.log('[UPDATE] Saliendo para reinicio...')
       process.exit(0)
     }, 200)
   }
 
-  // ─── Auto-reload al iniciar ───
-  loadAll().then(() => {
-    watchFolder(API_DIR)
-    console.log('[UPDATE] Sistema de auto-reload listo')
-  })
+  // ─── Inicializar ───
+  loadAll().then(() => watchFolder(API_DIR))
 
   // ─── POST /api/update (webhook) ───
   app.post('/api/update', (req, res) => {
@@ -237,10 +234,10 @@ module.exports = function (app) {
     runUpdate(res)
   })
 
-  // ─── GET /api/update (manual) ───
+  // ─── GET /api/update ───
   app.get('/api/update', (req, res) => runUpdate(res))
 
-  // ─── GET /api/update/reload (recarga total) ───
+  // ─── GET /api/update/reload ───
   app.get('/api/update/reload', async (req, res) => {
     for (const file of Object.keys(loadedRoutes)) unloadModule(file)
     await loadAll()
