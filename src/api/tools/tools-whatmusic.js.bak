@@ -1,4 +1,4 @@
-// src/api/tools/shazam.js
+// src/api/tools/tools-whatmusic.js
 const axios = require('axios')
 const crypto = require('node:crypto')
 
@@ -19,7 +19,6 @@ const http = axios.create({
   httpsAgent: new (require('node:https').Agent)({ keepAlive: true, maxSockets: 64 }),
 })
 
-// caché 60s
 const TTL = 60000
 const cache = new Map()
 const cget = k => { const e = cache.get(k); if (!e || Date.now() > e.exp) { cache.delete(k); return null } return e.value }
