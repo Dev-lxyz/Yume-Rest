@@ -27,6 +27,7 @@
     "syntax-error": "^1.4.0",
     "fast-xml-parser": "latest",
     "jsdom": "latest",
-    "uuid": "^14.0.3"
+    "uuid": "^14.0.3",
+    "shazamio-core": "latest"
   }
 }
