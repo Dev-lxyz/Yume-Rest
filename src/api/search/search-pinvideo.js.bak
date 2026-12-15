@@ -1,0 +1,47 @@
+const axios = require('axios')
+const { CookieJar } = require('tough-cookie')
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
+
+let client = null
+let jar = null
+let sessionCreatedAt = 0
+const SESSION_TTL = 30 * 60 * 1000
+
+// 🔁 Inyecta cookies del jar a la request y guarda las Set-Cookie de la respuesta
+function withCookies(http, jar, cookieUrl) {
+  http.interceptors.request.use(async (config) => {
+    const cookie = await jar.getCookieString(cookieUrl)
+    if (cookie) config.headers['cookie'] = cookie
+    return config
+  })
+  http.interceptors.response.use(async (res) => {
+    const setCookie = res.headers['set-cookie']
+    if (setCookie) {
+      for (const c of setCookie) {
+        try { await jar.setCookie(c, cookieUrl) } catch (_) {}
+      }
+    }
+    return res
+  })
+  return http
+}
+
+async function getPinterestClient() {
+  const now = Date.now()
+  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) return client
+
+  jar = new CookieJar()
+  client = axios.create({
+    timeout: 15000,
+    headers: {
+      'user-agent': UA,
+      'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'accept-language': 'en-US,en;q=0.9',
+    }
+  })
+  withCookies(client, jar, 'https://id.pinterest.com')
+  await client.get('https://id.pinterest.com/')
+  sessionCreatedAt = now
+  return client
+}

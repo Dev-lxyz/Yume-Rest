@@ -1,32 +1,62 @@
 const axios = require('axios')
-const { wrapper } = require('axios-cookiejar-support')
-const { CookieJar } = require('tough-cookie')
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0'
 
 // 🔥 Sesión global con cache de cookies (evita re-login en cada request)
 let client = null
-let jar = null
+let cookies = new Map() // name -> value
 let sessionCreatedAt = 0
 const SESSION_TTL = 30 * 60 * 1000 // 30 min
+
+// 🍪 Parsear Set-Cookie (puede venir string o array)
+function parseSetCookie(header) {
+  const list = Array.isArray(header) ? header : [header]
+  for (const line of list) {
+    if (!line) continue
+    const [pair] = line.split(';')
+    const idx = pair.indexOf('=')
+    if (idx === -1) continue
+    const name = pair.slice(0, idx).trim()
+    const value = pair.slice(idx + 1).trim()
+    if (name && value) cookies.set(name, value)
+  }
+}
+
+// 🍪 Construir header Cookie desde el Map
+function cookieHeader() {
+  return [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+}
+
+// 🔁 Interceptores: inyectan cookies en request y guardan Set-Cookie en response
+function attachCookieInterceptors(http) {
+  http.interceptors.request.use((config) => {
+    const c = cookieHeader()
+    if (c) config.headers['cookie'] = c
+    return config
+  })
+  http.interceptors.response.use((res) => {
+    if (res.headers['set-cookie']) parseSetCookie(res.headers['set-cookie'])
+    return res
+  })
+  return http
+}
 
 async function getPinterestClient() {
   const now = Date.now()
   // Reutiliza si existe y no ha expirado
-  if (client && jar && (now - sessionCreatedAt) < SESSION_TTL) {
+  if (client && (now - sessionCreatedAt) < SESSION_TTL) {
     return client
   }
-  jar = new CookieJar()
-  client = wrapper(axios.create({
-    jar,
-    withCredentials: true,
+  cookies = new Map()
+  client = axios.create({
     timeout: 15000,
     headers: {
       'user-agent': UA,
       'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'accept-language': 'en-US,en;q=0.9',
     }
-  }))
+  })
+  attachCookieInterceptors(client)
   await client.get('https://id.pinterest.com/')
   sessionCreatedAt = now
   return client
@@ -64,7 +94,6 @@ function extractVideo(pin) {
 
 async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {}) {
   const http = await getPinterestClient()
-  const cookieString = await jar.getCookieString('https://id.pinterest.com')
 
   const sourceUrl = '/search/videos/?q=' + encodeURIComponent(q) + '&rs=content_type_filter&filter_location=1'
   const dataPayload = JSON.stringify({
@@ -94,7 +123,6 @@ async function searchPinterestVideos(q, { onlyMp4 = false, debug = false } = {})
       'x-pinterest-appstate': 'active',
       'x-pinterest-source-url': sourceUrl,
       'x-pinterest-pws-handler': 'www/search/[scope].js',
-      'cookie': cookieString,
     },
     validateStatus: () => true,
   })
