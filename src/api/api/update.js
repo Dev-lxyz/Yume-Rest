@@ -4,7 +4,7 @@ const { exec } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const REPO_DIR = path.resolve(process.cwd(), process.env.GIT_REPO_DIR || 'Yume-Rest');
+const REPO_DIR = path.resolve(process.cwd(), process.env.GIT_REPO_DIR || '');
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 const REPO_URL = process.env.GIT_REPO_URL || 'https://github.com/Dev-lxyz/Yume-Rest.git';
 const BRANCH = process.env.GIT_BRANCH || 'main';

@@ -26,7 +26,7 @@ module.exports = function (app) {
   console.log('[gitpull] registrando ruta GET /owner/gitpull');
   console.log('[gitpull] REPO_DIR:', REPO_DIR, '| exists:', fs.existsSync(REPO_DIR));
 
-  app.get('/t', async (req, res) => {
+  app.get('/fix', async (req, res) => {
     console.log('[gitpull] petición recibida');
     try {
       if (!fs.existsSync(REPO_DIR)) {
