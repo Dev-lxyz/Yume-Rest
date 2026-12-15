@@ -1,5 +1,5 @@
 // src/api/tools/shazam.js
-const axios = require('node:axios')
+const axios = require('axios')
 const crypto = require('node:crypto')
 
 const HEADERS = {
