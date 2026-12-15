@@ -24,7 +24,6 @@ module.exports = function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // 🔧 Fallback: size del MP3 original vía HEAD (seguro por si /files/spotify no lo da)
   async function getFileSize(url) {
     if (!url) return null
     try {
