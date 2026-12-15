@@ -1,200 +1,163 @@
-const axios = require('axios')
-const { setTimeout: sleep } = require('node:timers/promises')
+'use strict';
 
-const BASE = (process.env.YOTOMP3_BASE_URL || 'https://yotomp3.com').replace(/\/+$/, '')
-const UA =
-  process.env.YOTOMP3_USER_AGENT ||
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
-const DELAY_MS = Number(process.env.DELAY_MS || 3000)
+const crypto = require('crypto');
 
-// ---------- CACHÉ (TTL 60s) ----------
-const CACHE_TTL = 60 * 1000
-const cache = new Map()
+const CREATOR = 'XvnSynC - t.me/luyatiem';
+const SOURCE = 'https://yt-mp4.net/';
+const SEED_HEX = 'C5D58EF67A7584E4A29F6C35BBC4EB12';
+const KEY_BYTES = Buffer.from(SEED_HEX, 'hex');
+const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
-function cget(k) {
-  const e = cache.get(k)
-  if (!e) return null
-  if (Date.now() > e.exp) { cache.delete(k); return null }
-  return e.value
-}
-function cset(k, v) {
-  cache.set(k, { value: v, exp: Date.now() + CACHE_TTL })
-  if (cache.size > 500) {
-    const oldest = cache.keys().next().value
-    cache.delete(oldest)
-  }
+function decryptPayload(base64Data) {
+  const rawBuffer = Buffer.from(base64Data, 'base64');
+  const iv = rawBuffer.subarray(0, 16);
+  const cipherText = rawBuffer.subarray(16);
+  const decipher = crypto.createDecipheriv('aes-128-cbc', KEY_BYTES, iv);
+  let decrypted = decipher.update(cipherText, null, 'utf8');
+  decrypted += decipher.final('utf8');
+  return JSON.parse(decrypted);
 }
 
-// ---------- HTTP ----------
-const http = axios.create({
-  timeout: 60000,
-  validateStatus: () => true,
-  httpAgent: new (require('node:http').Agent)({ keepAlive: true, maxSockets: 64 }),
-  httpsAgent: new (require('node:https').Agent)({ keepAlive: true, maxSockets: 64 }),
-})
+async function scrapeYtMp4(youtubeUrl) {
+  const targetUrl = String(youtubeUrl || '').trim();
+  if (!targetUrl) {
+    const err = new Error('URL YouTube wajib diisi.');
+    err.statusCode = 400;
+    throw err;
+  }
 
-// ---------- SESIÓN (cookies + visit ticket) ----------
-function cookieHeader(cookies) {
-  return [...cookies].map(([name, value]) => `${name}=${value}`).join('; ')
+  // 1️⃣ Obtener CDN aleatorio
+  const cdnRes = await fetch('https://media.savetube.vip/api/random-cdn', {
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!cdnRes.ok) {
+    const err = new Error(`Gagal mengambil CDN (${cdnRes.status}).`);
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const { cdn } = await cdnRes.json();
+  if (!cdn) {
+    const err = new Error('CDN kosong dari server.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  const commonHeaders = {
+    'Content-Type': 'application/json',
+    'User-Agent': DEFAULT_UA,
+    Origin: 'https://yt-mp4.net',
+    Referer: SOURCE
+  };
+
+  // 2️⃣ Obtener info del video
+  const infoRes = await fetch(`https://${cdn}/v2/info`, {
+    method: 'POST',
+    headers: commonHeaders,
+    body: JSON.stringify({ url: targetUrl }),
+    signal: AbortSignal.timeout(20000)
+  });
+
+  const infoJson = await infoRes.json();
+  if (!infoJson.status || !infoJson.data) {
+    const err = new Error(infoJson.message || 'Gagal mengambil informasi video');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const videoData = decryptPayload(infoJson.data);
+
+  // 3️⃣ Helper para obtener URL de descarga
+  async function getDownloadUrl(downloadType, quality, directUrl) {
+    if (directUrl && downloadType === 'video') {
+      return `${directUrl}&title=${encodeURIComponent(videoData.titleSlug || videoData.id)}-ytmp4.savetube.vip`;
+    }
+
+    const res = await fetch(`https://${cdn}/download`, {
+      method: 'POST',
+      headers: commonHeaders,
+      body: JSON.stringify({
+        downloadType: downloadType === 'audio' || String(quality) === '128' ? 'audio' : 'video',
+        quality: String(quality),
+        key: videoData.key
+      }),
+      signal: AbortSignal.timeout(20000)
+    });
+
+    const json = await res.json();
+    return json.data?.downloadUrl || null;
+  }
+
+  // 4️⃣ Procesar formatos de video (sin duplicados por calidad)
+  const seenVideoQualities = new Set();
+  const videoDownloads = [];
+
+  for (const v of videoData.video_formats || []) {
+    const qKey = v.quality || v.height;
+    if (!qKey || seenVideoQualities.has(qKey)) continue;
+    seenVideoQualities.add(qKey);
+    const downloadUrl = await getDownloadUrl('video', qKey, v.url);
+    videoDownloads.push({
+      quality: `${qKey}p`,
+      resolution: `${v.width || qKey}x${v.height || qKey}`,
+      label: v.label,
+      url: downloadUrl
+    });
+  }
+
+  videoDownloads.sort((a, b) => parseInt(b.quality, 10) - parseInt(a.quality, 10));
+
+  // 5️⃣ Procesar formatos de audio
+  const audioDownloads = [];
+  for (const a of videoData.audio_formats || []) {
+    const downloadUrl = await getDownloadUrl('audio', a.quality, a.url);
+    audioDownloads.push({
+      quality: `${a.quality}kbps`,
+      label: a.label,
+      url: downloadUrl
+    });
+  }
+
+  return {
+    id: videoData.id,
+    title: videoData.title,
+    duration: videoData.durationLabel,
+    thumbnail: videoData.thumbnail,
+    videos: videoDownloads,
+    audios: audioDownloads
+  };
 }
 
-function storeCookies(cookies, res) {
-  const lines =
-    typeof res.headers['set-cookie'] !== 'undefined'
-      ? [].concat(res.headers['set-cookie'])
-      : []
-  for (const line of lines) {
-    const pair = line.split(';')[0]
-    const i = pair.indexOf('=')
-    if (i > 0) cookies.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim())
-  }
-}
-
-function extractVisitTicket(html) {
-  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
-    const tag = match[0]
-    if (!/\bname\s*=\s*["']visit["']/i.test(tag)) continue
-    const content = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i)
-    if (content) return content[1]
-  }
-  return null
-}
-
-async function req(session, method, path, { json, body } = {}) {
-  const headers = {
-    accept: '*/*',
-    origin: session.baseUrl,
-    referer: session.baseUrl + '/',
-    'user-agent': session.userAgent,
-    cookie: cookieHeader(session.cookies),
-  }
-  if (json !== undefined) headers['content-type'] = 'application/json'
-
-  const r = await http({
-    url: session.baseUrl + path,
-    method,
-    headers,
-    data: json !== undefined ? JSON.stringify(json) : body,
-  })
-
-  storeCookies(session.cookies, r)
-
-  const text = typeof r.data === 'string' ? r.data : JSON.stringify(r.data)
-  let data = null
-  try { data = typeof r.data === 'object' ? r.data : JSON.parse(text) } catch {}
-
-  return { status: r.status, text, data }
-}
-
-async function openVisit(session) {
-  const page = await req(session, 'GET', '/')
-  if (page.status !== 200) {
-    throw new Error(`GET / -> HTTP ${page.status}: ${page.text.slice(0, 300)}`)
-  }
-  const ticket = extractVisitTicket(page.text)
-  if (!ticket) throw new Error('Estructura cambió: <meta name="visit"> no encontrado')
-
-  const visit = await req(session, 'POST', '/visit', { json: { ticket } })
-  if (visit.status !== 204 && visit.status !== 200) {
-    throw new Error(`POST /visit -> HTTP ${visit.status}: ${visit.text.slice(0, 300)}`)
-  }
-}
-
-async function newSession() {
-  const s = {
-    baseUrl: BASE,
-    userAgent: UA,
-    cookies: new Map(),
-  }
-  await openVisit(s)
-  return s
-}
-
-async function postConverter(session, path, payload) {
-  let out = await req(session, 'POST', path, { json: payload })
-  if (out.status === 403) {
-    await openVisit(session)
-    await sleep(DELAY_MS)
-    out = await req(session, 'POST', path, { json: payload })
-  }
-  if (out.status < 200 || out.status >= 300) {
-    throw new Error(`${path} -> HTTP ${out.status}: ${out.text.slice(0, 500)}`)
-  }
-  return out
-}
-
-async function convertOne(youtubeUrl) {
-  const session = await newSession()
-  const payload = { youtube_input: youtubeUrl }
-
-  await postConverter(session, '/download', payload)
-  await sleep(DELAY_MS)
-
-  const { data } = await postConverter(session, '/convert', payload)
-  if (!data || data.status !== 'conversion_completed' || !data.filename) {
-    throw new Error(`/convert no completado: ${JSON.stringify(data)}`)
-  }
-
-  return `${session.baseUrl}/download-file/${data.filename}`
-}
-
-// ---------- ENDPOINT ----------
 module.exports = function (app) {
   app.get('/dl/ytmp3', async (req, res) => {
     try {
-      const { url } = req.query
-
+      const { url } = req.query;
       if (!url) {
         return res.status(400).json({
+          creator: CREATOR,
           status: false,
-          message: 'Falta el parámetro ?url=',
-        })
+          source: SOURCE,
+          message: 'Falta el parámetro ?url= (URL de YouTube)'
+        });
       }
 
-      const videoId = (() => {
-        try {
-          const u = new URL(url)
-          return u.hostname === 'youtu.be'
-            ? u.pathname.slice(1)
-            : u.searchParams.get('v') || u.pathname.split('/').pop()
-        } catch {
-          return null
-        }
-      })()
+      const data = await scrapeYtMp4(url);
 
-      if (!videoId || !/^[\w-]{11}$/.test(videoId)) {
-        return res.status(400).json({
-          status: false,
-          message: 'URL de YouTube inválida',
-        })
-      }
-
-      const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
-
-      // Caché de respuesta final
-      const ck = `res:${youtubeUrl}`
-      const cached = cget(ck)
-      if (cached) return res.json(cached)
-
-      const dl = await convertOne(youtubeUrl)
-
-      const payload = {
+      return res.json({
+        creator: CREATOR,
         status: true,
-        data: {
-          duration: 0,
-          quality: '192kbps',
-          format: 'audio',
-          dl,
-        },
-      }
-
-      cset(ck, payload)
-      return res.json(payload)
+        code: 200,
+        source: SOURCE,
+        data
+      });
     } catch (err) {
-      return res.status(500).json({
+      return res.status(err.statusCode || 500).json({
+        creator: CREATOR,
         status: false,
-        message: err.message || 'yotomp3 falló',
-      })
+        code: err.statusCode || 500,
+        source: SOURCE,
+        message: err.message || 'Terjadi kesalahan'
+      });
     }
-  })
-}
+  });
+};
