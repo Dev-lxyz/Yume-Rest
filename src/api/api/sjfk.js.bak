@@ -1,48 +1,35 @@
-'use strict';
-
-const { exec } = require('node:child_process');
-
-function runGit(cmd, cwd) {
-  return new Promise((resolve, reject) => {
-    exec(cmd, { cwd, timeout: 60000 }, (err, stdout, stderr) => {
-      if (err) {
-        err.stdout = stdout;
-        err.stderr = stderr;
-        return reject(err);
-      }
-      resolve({ stdout: stdout.trim(), stderr: stderr.trim() });
-    });
-  });
-}
+const { exec } = require('node:child_process')
+const { promisify } = require('node:util')
+const execAsync = promisify(exec)
 
 module.exports = function (app) {
-  console.log('[gitpull] registrando rutas GET/POST /fix');
-  console.log('[gitpull] cwd =', process.cwd());
+  app.get('/update', async (req, res) => {
+    const { token } = req.query
 
-  const controller = async (req, res) => {
-    console.log(`[gitpull] petición recibida (${req.method} ${req.originalUrl})`);
+    if (!token || token !== process.env.UPDATE_TOKEN) {
+      return res.status(401).json({ status: false, message: 'No autorizado' })
+    }
+
     try {
-      const { stdout, stderr } = await runGit('git pull', process.cwd());
-      const hasChanges = !stdout.includes('Already up to date') && !stdout.includes('Already up-to-date');
+      const { stdout: before } = await execAsync('git rev-parse --short HEAD')
+      const { stdout: pull } = await execAsync('git pull --ff-only')
+      const { stdout: after } = await execAsync('git rev-parse --short HEAD')
 
       return res.json({
         status: true,
-        updated: hasChanges,
-        output: stdout,
-        ...(stderr ? { detail: stderr } : {})
-      });
+        data: {
+          before: before.trim(),
+          after: after.trim(),
+          updated: before.trim() !== after.trim(),
+          output: pull.trim(),
+        },
+      })
     } catch (err) {
       return res.status(500).json({
         status: false,
-        updated: false,
-        message: err.message || 'Error al ejecutar git pull',
-        output: err.stdout || '',
-        detail: err.stderr || ''
-      });
+        message: err.message,
+        stderr: err.stderr || null,
+      })
     }
-  };
-
-  // Rutas (endpoints) de la API
-  app.get('/fix', controller);
-  app.post('/fix', controller);
-};
+  })
+}

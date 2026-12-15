@@ -4,12 +4,6 @@ const execAsync = promisify(exec)
 
 module.exports = function (app) {
   app.get('/update', async (req, res) => {
-    const { token } = req.query
-
-    if (!token || token !== process.env.UPDATE_TOKEN) {
-      return res.status(401).json({ status: false, message: 'No autorizado' })
-    }
-
     try {
       const { stdout: before } = await execAsync('git rev-parse --short HEAD')
       const { stdout: pull } = await execAsync('git pull --ff-only')
