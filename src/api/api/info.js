@@ -1,4 +1,3 @@
-
 /*
  * API Info
  * Route : GET /api/info
@@ -102,7 +101,7 @@ module.exports = function (app) {
   }
 
   // ─── Información API ───
-  function getApiInfo(startTime) {
+  function getApiInfo(startTime, req) {
     const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
     const endpoints = countEndpoints()
 
@@ -213,7 +212,7 @@ module.exports = function (app) {
   app.get('/api/info', (req, res) => {
     try {
       const start = process.hrtime.bigint()
-      const info = getApiInfo(start)
+      const info = getApiInfo(start, req)
 
       res.json({
         status: true,
