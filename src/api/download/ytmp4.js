@@ -95,48 +95,7 @@ async function downloadFile(url, dest) {
 
 module.exports = function (app) {
 
-  // Endpoint que devuelve metadata + dl (sin descargar)
   app.get('/dl/ytmp4', async (req, res) => {
-    try {
-      const { url, quality = '360' } = req.query
-      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
-
-      const id = parseUrl(url)
-      if (!id || !/^[\w-]{11}$/.test(id)) {
-        return res.status(400).json({ status: false, message: 'URL inválida' })
-      }
-      const ytUrl = `https://www.youtube.com/watch?v=${id}`
-      const q = String(quality).replace('p', '')
-
-      const opt = await getOptions(ytUrl)
-      if (!opt.qualities.includes(q)) {
-        return res.status(400).json({
-          status: false,
-          message: `Calidad ${q}p no disponible`,
-          available: opt.qualities,
-        })
-      }
-
-      const r = await resolveVideo(ytUrl, q)
-      return res.json({
-        status: true,
-        data: {
-          
-          title: r.title || opt.title || null,
-          thumbnail: opt.thumbnail || null,
-          quality: q,
-          format: 'mp4',
-          available: opt.qualities,
-          dl: r.media,
-        },
-      })
-    } catch (err) {
-      return res.status(500).json({ status: false, message: err.message || 'orbitx falló' })
-    }
-  })
-
-  // Endpoint que descarga y devuelve un link local /stream/:file
-  app.get('/stream/mp4', async (req, res) => {
     try {
       const { url, quality = '360' } = req.query
       if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
