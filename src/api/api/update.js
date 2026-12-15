@@ -23,11 +23,11 @@ function runGit(cmd, cwd) {
 }
 
 module.exports = function (app) {
-  console.log('[gitpull] registrando ruta GET /owner/gitpull');
+  console.log('[gitpull] registrando rutas GET/POST /fix');
   console.log('[gitpull] REPO_DIR:', REPO_DIR, '| exists:', fs.existsSync(REPO_DIR));
 
-  app.get('/fix', async (req, res) => {
-    console.log('[gitpull] petición recibida');
+  const handler = async (req, res) => {
+    console.log(`[gitpull] petición recibida (${req.method} ${req.originalUrl})`);
     try {
       if (!fs.existsSync(REPO_DIR)) {
         return res.status(500).json({
@@ -62,5 +62,8 @@ module.exports = function (app) {
         detail: err.stderr || ''
       });
     }
-  });
+  };
+
+  app.get('/fix', handler);
+  app.post('/fix', handler);
 };
