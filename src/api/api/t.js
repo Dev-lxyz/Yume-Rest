@@ -1,27 +1,50 @@
-const { exec } = require('child_process');
+/*
+ * API Update
+ * Route : GET|POST /api/update
+ *
+ * Author : I'am Shadow
+ */
 
-app.get('/fix', (req, res) => {
-  // para que nadie más lo use, ponle una clave
-  if (req.query.key !== 'nexus123') {
-    return res.status(403).json({ error: 'sin permiso pe' });
+module.exports = function (app) {
+  const { exec } = require('child_process')
+  const crypto = require('crypto')
+
+  const SECRET = process.env.GITHUB_WEBHOOK_SECRET || 'tu_secreto'
+  const BRANCH = process.env.DEPLOY_BRANCH || 'main'
+  const RESTART = process.env.RESTART_CMD || 'pm2 restart all'
+
+  function runUpdate(res) {
+    res.json({ status: true, message: 'Actualizando...' })
+
+    exec(`git pull origin ${BRANCH} && ${RESTART}`, (err, out) => {
+      if (err) console.error('[UPDATE] Error:', err.message)
+      else console.log('[UPDATE] OK:', out)
+    })
   }
 
-  console.log('🔄 Haciendo git pull...');
+  // ─── POST (Webhook GitHub) ───
+  app.post('/api/update', (req, res) => {
+    const sig = req.headers['x-hub-signature-256']
+    if (SECRET && sig) {
+      const expected = 'sha256=' + crypto
+        .createHmac('sha256', SECRET)
+        .update(JSON.stringify(req.body))
+        .digest('hex')
 
-  exec('git pull origin main', (error, stdout, stderr) => {
-    console.log(stdout);
-    console.log(stderr);
-
-    if (error) {
-      return res.json({ ok: false, error: error.message, out: stdout, err: stderr });
+      if (sig !== expected) {
+        return res.status(403).json({ status: false, error: 'Firma inválida' })
+      }
     }
 
-    res.json({ ok: true, msg: 'Cambios traidos de GitHub', out: stdout });
+    if (req.body?.ref && req.body.ref !== `refs/heads/${BRANCH}`) {
+      return res.json({ status: true, message: 'Rama ignorada' })
+    }
 
-    // reinicia solo para que agarre el codigo nuevo
-    setTimeout(() => {
-      console.log('🔁 Reiniciando para aplicar cambios...');
-      process.exit(0);
-    }, 1000);
-  });
-});
+    runUpdate(res)
+  })
+
+  // ─── GET (manual / test) ───
+  app.get('/api/update', (req, res) => {
+    runUpdate(res)
+  })
+}
