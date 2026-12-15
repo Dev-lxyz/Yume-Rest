@@ -28,6 +28,7 @@
     "fast-xml-parser": "latest",
     "jsdom": "latest",
     "uuid": "^14.0.3",
-    "shazamio-core": "latest"
+    "shazamio-core": "latest",
+    "impit": "latest"
   }
 }

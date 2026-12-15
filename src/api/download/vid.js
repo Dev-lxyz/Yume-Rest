@@ -1,5 +1,6 @@
 // src/api/download/vidssave.js
 const crypto = require('node:crypto')
+const { Impit } = require('impit')
 
 const API_ORIGIN = 'https://api.vidssave.com'
 const API_PREFIX = '/api/contentsite_api'
@@ -10,10 +11,23 @@ const HOST_DOMAIN = 'api-ak.vidssave.com'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 const CIPHER_KEYS = ['4c9b7d2e'.repeat(3) + '4c9b7d21', 'rz18efAXUbdiaO7k']
 
+const HEADERS = {
+  'User-Agent': UA,
+  'Accept': 'application/json, text/plain, */*',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Origin': 'https://vidssave.com',
+  'Referer': 'https://vidssave.com/',
+  'Content-Type': 'application/x-www-form-urlencoded',
+  'Sec-Fetch-Dest': 'empty',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Site': 'same-site',
+}
+
+const impit = new Impit({ browser: 'chrome' })
+
 function unpackData(raw) {
   if (raw && typeof raw === 'object') return raw
   if (typeof raw !== 'string') return raw
-
   const t = raw.trim()
   if (!t) return raw
   if (t.startsWith('{') || t.startsWith('[')) {
@@ -36,14 +50,9 @@ function unpackData(raw) {
 }
 
 async function postForm(routePath, fields) {
-  const r = await fetch(`${API_ORIGIN}${API_PREFIX}${routePath}`, {
+  const r = await impit.fetch(`${API_ORIGIN}${API_PREFIX}${routePath}`, {
     method: 'POST',
-    headers: {
-      'User-Agent': UA,
-      Origin: 'https://vidssave.com',
-      Referer: 'https://vidssave.com/',
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
+    headers: HEADERS,
     body: new URLSearchParams(fields).toString(),
   })
   if (!r.ok) {
@@ -104,8 +113,12 @@ async function readSse(taskId) {
     task_id: taskId, download_domain: 'vidssave.com', origin: 'content_site',
   }).toString()
 
-  const r = await fetch(u, {
-    headers: { 'User-Agent': UA, Accept: 'text/event-stream', Referer: 'https://vidssave.com/' },
+  const r = await impit.fetch(u, {
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'text/event-stream',
+      'Referer': 'https://vidssave.com/',
+    },
   })
   if (!r.ok) return null
   const text = await r.text()
@@ -142,8 +155,8 @@ async function resolveResource(res, opts = {}) {
 
   let direct = link
   try {
-    const probe = await fetch(link, {
-      headers: { 'User-Agent': UA, Referer: 'https://vidssave.com/' },
+    const probe = await impit.fetch(link, {
+      headers: { 'User-Agent': UA, 'Referer': 'https://vidssave.com/' },
       redirect: 'manual',
     })
     const loc = probe.headers.get('location')
@@ -194,8 +207,6 @@ async function processMedia(url, opts = {}) {
 
 module.exports = function (app) {
 
-  // GET /vidssave?url=...           → todos los formatos
-  // GET /vidssave?url=...&quality=720p  → filtra por calidad
   app.get('/vidssave', async (req, res) => {
     try {
       const { url, quality } = req.query
@@ -216,7 +227,6 @@ module.exports = function (app) {
     }
   })
 
-  // GET /vidssave/quality?url=...&q=720p
   app.get('/vidssave/quality', async (req, res) => {
     try {
       const { url, q } = req.query
