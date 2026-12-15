@@ -20,7 +20,7 @@ const H = {
 
 // ---------- CACHÉ (TTL 60s) ----------
 const CACHE_TTL = 60 * 1000
-const cache = new Map() // key -> { value, exp }
+const cache = new Map()
 
 function cget(k) {
   const e = cache.get(k)
@@ -30,17 +30,16 @@ function cget(k) {
 }
 function cset(k, v) {
   cache.set(k, { value: v, exp: Date.now() + CACHE_TTL })
-  if (cache.size > 500) { // límite simple
+  if (cache.size > 500) {
     const oldest = cache.keys().next().value
     cache.delete(oldest)
   }
 }
 
-// ---------- HTTP ----------
+// ---------- HTTP (keep-alive) ----------
 const http = axios.create({
   timeout: 30000,
   validateStatus: () => true,
-  // keep-alive para reutilizar conexiones (más velocidad)
   httpAgent: new (require('node:http').Agent)({ keepAlive: true, maxSockets: 64 }),
   httpsAgent: new (require('node:https').Agent)({ keepAlive: true, maxSockets: 64 }),
 })
@@ -104,16 +103,7 @@ function decrypt(b64, key) {
   return JSON.parse(Buffer.concat([d.update(buf.subarray(16)), d.final()]).toString())
 }
 
-// ---------- CDN + INFO ----------
-async function randomCdn() {
-  const cached = cget('cdn')
-  if (cached) return cached
-  const r = await jfetch('https://media.savetube.vip/api/random-cdn')
-  if (!r?.cdn) throw new Error('no cdn')
-  cset('cdn', r.cdn)
-  return r.cdn
-}
-
+// ---------- INFO (cacheada por URL) ----------
 async function getInfo(url, key, tries = 8) {
   const ck = `info:${url}`
   const cached = cget(ck)
@@ -122,7 +112,10 @@ async function getInfo(url, key, tries = 8) {
   let last
   for (let i = 0; i < tries; i++) {
     try {
-      const cdn = await randomCdn()
+      const cdnRes = await jfetch('https://media.savetube.vip/api/random-cdn')
+      const cdn = cdnRes?.cdn
+      if (!cdn) throw new Error('no cdn')
+
       const j = await jfetch(`https://${cdn}/v2/info`, { url })
       if (j?.status && j.data) {
         const data = decrypt(j.data, key)
@@ -139,8 +132,11 @@ async function getInfo(url, key, tries = 8) {
   throw new Error(last || 'info failed')
 }
 
+// ---------- RESOLVE (sin enlace CDN, directo de /download) ----------
 async function resolve(data, quality, type) {
   const list = (type === 'audio' ? data.audio_formats : data.video_formats) || []
+
+  // SaveTube maneja: audio 92/128/256/320, video 144/240/360/480/720/1080
   const pick =
     quality === 'best'
       ? [...list].sort((a, b) => (+b.quality || 0) - (+a.quality || 0))[0]
@@ -149,15 +145,22 @@ async function resolve(data, quality, type) {
             String(f.quality) === String(quality) ||
             String(f.label || '').includes(String(quality)),
         )
+
   if (!pick) throw new Error(`quality "${quality}" unavailable`)
+
+  // Si el formato ya trae URL directa, usarla
   if (pick.url) return { ...pick, downloadUrl: pick.url }
 
-  const cdn = data._cdn || (await randomCdn())
+  // Si no, pedir a /download (la respuesta ya trae downloadUrl)
+  const cdn = data._cdn
+  if (!cdn) throw new Error('cdn missing')
+
   const j = await jfetch(`https://${cdn}/download`, {
     downloadType: type === 'audio' ? 'audio' : 'video',
     quality: String(pick.quality ?? quality),
     key: data.key,
   })
+
   const link = j?.data?.downloadUrl
   if (!link) throw new Error(j?.message || 'resolve failed')
   return { ...pick, downloadUrl: link }
@@ -167,7 +170,7 @@ async function resolve(data, quality, type) {
 module.exports = function (app) {
   app.get('/dl/savetube', async (req, res) => {
     try {
-      const { url, quality = 'best' } = req.query
+      const { url, quality = 'best', type = 'audio' } = req.query
 
       if (!url) {
         return res.status(400).json({
@@ -195,18 +198,21 @@ module.exports = function (app) {
       }
 
       const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
+      const wantType = String(type).toLowerCase() === 'video' ? 'video' : 'audio'
       const wantQ = String(quality).toLowerCase()
 
-      // Caché de respuesta final (mismo video + misma calidad)
-      const ckRes = `res:${youtubeUrl}:${wantQ}`
+      // Calidad por defecto según tipo
+      const defaultQuality = wantType === 'audio' ? '128' : '360'
+      const finalQ = wantQ === 'best' ? defaultQuality : wantQ
+
+      // Caché de respuesta final
+      const ckRes = `res:${youtubeUrl}:${wantType}:${finalQ}`
       const cachedRes = cget(ckRes)
-      if (cachedRes) {
-        return res.json(cachedRes)
-      }
+      if (cachedRes) return res.json(cachedRes)
 
       const key = await fetchKey()
       const info = await getInfo(youtubeUrl, key)
-      const fmt = await resolve(info, wantQ === 'best' ? '128' : wantQ, 'audio')
+      const fmt = await resolve(info, finalQ, wantType)
 
       if (!fmt.downloadUrl) {
         throw new Error('SaveTube no devolvió un enlace de descarga')
@@ -215,13 +221,15 @@ module.exports = function (app) {
       const payload = {
         status: true,
         data: {
+          server: 'savetube',
           title: info.title,
-          size: fmt.size || null,
-          thumbnail: info.thumbnail || null,
+          // size: la API de SaveTube no lo devuelve, se omite o queda null
+          size: null,
+          icon: info.thumbnail || null,
           duration: Number(info.duration) || 0,
           quality: fmt.quality,
           label: fmt.label,
-          format: 'audio',
+          format: wantType,
           dl: fmt.downloadUrl,
         },
       }
