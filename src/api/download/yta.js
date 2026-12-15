@@ -64,7 +64,7 @@ module.exports = function (app) {
         })(),
 
         (async () => {
-          const r = await axios.get(`${BASE}/download/savetube`, {
+          const r = await axios.get(`http://164.152.123.74:26935/dl/savetube`, {
             params: {
               url: youtubeUrl,
               type: 'audio'
