@@ -1,6 +1,6 @@
 // src/api/api/spotify.js
-const { Impit } = require('impit');
-const { CookieJar } = require('tough-cookie');
+const { Impit } = require('impit')
+const { CookieJar } = require('tough-cookie')
 
 module.exports = function (app) {
   app.get('/dl/sp', async (req, res) => {
