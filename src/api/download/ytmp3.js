@@ -211,7 +211,7 @@ async function requestDownload({ token, jobId, route }, opt, deadline = Date.now
 module.exports = function (app) {
   app.get('/dl/ytmp3', async (req, res) => {
     try {
-      const { url, format, timeout } = req.query;
+      const { url, format = 'm4a', timeout } = req.query;
       if (!url) {
         return res.status(400).json({
           status: false,
