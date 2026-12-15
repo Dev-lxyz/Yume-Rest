@@ -382,7 +382,7 @@ module.exports = function (app) {
   }
 
   // ==================== ENDPOINT: TRACK INDIVIDUAL ====================
-  app.get('/api/play', async (req, res) => {
+  app.get('/api/play/spotify', async (req, res) => {
     try {
       const { q, url } = req.query
 
