@@ -3,15 +3,13 @@
  * API Info
  * Route : GET /api/info
  *
- * Author : febry.is-a.dev
- * GitHub : vandebry10-star
- * Do not remove the creator's watermark, please respect the creator.
+ * Author : I'am Shadow
  */
 
 module.exports = function (app) {
   const path = require('path')
   const fs = require('fs')
-  const os = require('os')
+  const os = require('node:os')
   const database = require('../../../database/db.js')
 
   // ─── Settings ───
@@ -159,6 +157,7 @@ module.exports = function (app) {
       unique_ips: database.getUniqueIps(),
 
       limit: settings?.apiSettings?.limit || 0,
+      domain: `${req.protocol}://${req.get('host')}`,
 
       process: {
         pid: process.pid,

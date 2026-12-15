@@ -77,7 +77,7 @@ module.exports = function (app) {
 
   app.get("/search/facebook", async (req, res) => {
     try {
-      const { q, num = 10 } = req.query
+      const { q, num = 20 } = req.query
 
       if (!q) {
         return res.status(400).json({

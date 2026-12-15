@@ -35,7 +35,7 @@ module.exports = function (app) {
   }
 
   const client = axios.create({
-    timeout: 60000,
+    timeout: 200000,
     validateStatus: s => s < 600,
     transformResponse: [v => v],
     headers: HEADERS
