@@ -1,74 +1,129 @@
-module.exports = function (app) {
-  const API_BASE = 'https://shinobu-uzuki.vercel.app/api/download/v3'
+// src/api/download/orbitx-mp4.js
+const axios = require('axios')
+const fs = require('node:fs')
+const path = require('node:path')
 
-  // ─── Extraer ID de YouTube ───
-  function extractYouTubeId(input) {
-    if (!input) return null
-    const t = input.trim()
-    // Si ya es un ID de 11 caracteres
-    if (/^[a-zA-Z0-9_-]{11}$/.test(t)) return t
-    // Si es una URL de YouTube
-    const m = t.match(
-      /(?:youtu\.be\/|v\/|embed\/|shorts\/|watch\?(?:.*&)?v=)([a-zA-Z0-9_-]{11})/
-    )
-    return m ? m[1] : null
+const API_BASE = 'https://api.orbitxspace.com'
+const API_KEY = 'Shadow'
+
+const http = axios.create({
+  timeout: 120000,
+  validateStatus: () => true,
+  maxContentLength: 1024 * 1024 * 1024,
+  maxBodyLength: 1024 * 1024 * 1024,
+  httpAgent: new (require('node:http').Agent)({ keepAlive: true, maxSockets: 32 }),
+  httpsAgent: new (require('node:https').Agent)({ keepAlive: true, maxSockets: 32 }),
+})
+
+// Caché de opciones (no cobra) por url
+const TTL = 60000
+const cache = new Map()
+const cget = k => { const e = cache.get(k); if (!e || Date.now() > e.exp) { cache.delete(k); return null } return e.value }
+const cset = (k, v) => { cache.set(k, { value: v, exp: Date.now() + TTL }); if (cache.size > 500) cache.delete(cache.keys().next().value) }
+
+function parseUrl(url) {
+  try {
+    const u = new URL(url)
+    return u.hostname === 'youtu.be'
+      ? u.pathname.slice(1)
+      : u.searchParams.get('v') || u.pathname.split('/').pop()
+  } catch { return null }
+}
+
+async function getOptions(url) {
+  const ck = `opt:${url}`
+  const c = cget(ck); if (c) return c
+
+  const r = await http.post(`${API_BASE}/youtube-mp4`, { url }, {
+    headers: { apikey: API_KEY, 'Content-Type': 'application/json' },
+  })
+  if (r.status < 200 || r.status >= 300) throw new Error(`PASO1 HTTP ${r.status}`)
+
+  const d = r.data || {}
+  let disponibles =
+    d.result?.qualities ||
+    d.result?.quality_list ||
+    d.result?.formats?.map(f => f.quality) ||
+    d.qualities || []
+  if (typeof disponibles === 'string') disponibles = [disponibles]
+  if (!disponibles.length) disponibles = ['144', '240', '360', '720', '1080', '1440', '4K']
+
+  const out = {
+    raw: d,
+    title: d.result?.title || null,
+    thumbnail: d.result?.thumbnail || null,
+    qualities: disponibles.map(q => String(q).replace('p', '')),
   }
+  cset(ck, out)
+  return out
+}
 
-  // ─── Endpoint principal ───
+async function resolveVideo(url, quality) {
+  const r = await http.post(`${API_BASE}/youtube-mp4/resolve`, {
+    url,
+    type: 'video',
+    quality: String(quality).replace('p', ''),
+  }, { headers: { apikey: API_KEY, 'Content-Type': 'application/json' } })
+
+  if (r.status < 200 || r.status >= 300) throw new Error(`Resolve HTTP ${r.status}`)
+  const data = r.data || {}
+  if (!data.status) throw new Error(data.message || 'Resolve falló')
+
+  const res = data.result || {}
+  const mediaObj = res.media || {}
+  let media = typeof mediaObj === 'string'
+    ? mediaObj
+    : mediaObj.dl_download || mediaObj.dl_inline || res.dl_download || res.dl_inline
+  if (!media) throw new Error('Resolve no devolvió media')
+  if (media.startsWith('/')) media = API_BASE + media
+
+  return {
+    media,
+    title: res.title || null,
+    raw: data,
+  }
+}
+
+module.exports = function (app) {
   app.get('/dl/ytmp4', async (req, res) => {
     try {
-      const { url, id, quality = '360', type = 'video' } = req.query
-      const input = url || id
+      const { url, quality = '360' } = req.query
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
-      if (!input) {
-        return res.json({ status: false, message: 'Falta ?url= o ?id= (link o ID de YouTube)' })
+      const id = parseUrl(url)
+      if (!id || !/^[\w-]{11}$/.test(id)) {
+        return res.status(400).json({ status: false, message: 'URL inválida' })
       }
 
-      const videoId = extractYouTubeId(input)
-      if (!videoId) {
-        return res.json({ status: false, message: 'No se pudo extraer el ID de YouTube del enlace' })
-      }
+      const ytUrl = `https://www.youtube.com/watch?v=${id}`
+      const q = String(quality).replace('p', '')
 
-      // Construir la URL de la API de Shinobu Uzuki
-      const ytUrl = `https://www.youtube.com/watch?v=${videoId}`
-      const apiUrl = new URL(API_BASE)
-      apiUrl.searchParams.set('url', ytUrl)
-      apiUrl.searchParams.set('type', type)
-      if (quality) apiUrl.searchParams.set('quality', quality)
-
-      // Llamar a la API
-      const response = await fetch(apiUrl.toString(), {
-        headers: {
-          accept: 'application/json',
-          'user-agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
-        }
-      })
-
-      if (!response.ok) {
-        const errText = await response.text()
-        return res.json({
+      // Paso 1: opciones (no cobra)
+      const opt = await getOptions(ytUrl)
+      if (!opt.qualities.includes(q)) {
+        return res.status(400).json({
           status: false,
-          message: `API error (${response.status}): ${errText.slice(0, 200)}`
+          message: `Calidad ${q}p no disponible`,
+          available: opt.qualities,
         })
       }
 
-      const data = await response.json()
+      // Paso 2: resolve (cobra 1)
+      const r = await resolveVideo(ytUrl, q)
 
-      if (!data.success) {
-        return res.json({
-          status: false,
-          message: data.message || 'La API no pudo procesar la descarga'
-        })
-      }
-
-      // Devolvemos la respuesta completa de la API (incluye download.url, title, channel, availableFormats, etc.)
       return res.json({
         status: true,
-        result: data
+        data: {
+          title: r.title || opt.title || null,
+          thumbnail: opt.thumbnail || null,
+          quality: q,
+          format: 'mp4',
+          available: opt.qualities,
+          dl: r.media,
+        },
       })
-    } catch (e) {
-      return res.json({ status: false, message: e.message })
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message || 'orbitx falló' })
     }
   })
 }
