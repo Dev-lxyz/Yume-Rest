@@ -1,5 +1,6 @@
 'use strict';
 
+const ANDROID_VR_UA = 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
 const ANDROID_UA = 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
 const INNERTUBE_URL = 'https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8&prettyPrint=false';
 
@@ -13,30 +14,51 @@ function parseYouTubeId(input) {
   return m[1];
 }
 
-async function fetchPlayer(videoId) {
-  const body = {
-    context: {
-      client: {
-        clientName: 'ANDROID',
-        clientVersion: '20.10.38',
-        androidSdkVersion: 34,
-        hl: 'en',
-        gl: 'US'
-      }
+function buildPlayerBody(videoId, clientName) {
+  const clients = {
+    ANDROID_VR: {
+      clientName: 'ANDROID_VR',
+      clientVersion: '1.60.19',
+      androidSdkVersion: 32,
+      deviceMake: 'Oculus',
+      deviceModel: 'Quest 3',
+      osName: 'Android',
+      osVersion: '12L',
+      hl: 'en',
+      gl: 'US'
     },
+    ANDROID: {
+      clientName: 'ANDROID',
+      clientVersion: '20.10.38',
+      androidSdkVersion: 34,
+      hl: 'en',
+      gl: 'US'
+    }
+  };
+
+  return {
+    context: { client: clients[clientName] },
     videoId,
     playbackContext: { contentPlaybackContext: { vis: 0, splay: false, lact: 0 } },
     racyCheckOk: true,
     contentCheckOk: true
   };
+}
+
+async function fetchPlayer(videoId, clientName = 'ANDROID_VR') {
+  const ua = clientName === 'ANDROID_VR' ? ANDROID_VR_UA : ANDROID_UA;
 
   const res = await fetch(INNERTUBE_URL, {
     method: 'POST',
     headers: {
-      'user-agent': ANDROID_UA,
-      'content-type': 'application/json'
+      'user-agent': ua,
+      'content-type': 'application/json',
+      'origin': 'https://www.youtube.com',
+      'referer': 'https://www.youtube.com/',
+      'x-youtube-client-name': clientName === 'ANDROID_VR' ? '28' : '3',
+      'x-youtube-client-version': clientName === 'ANDROID_VR' ? '1.60.19' : '20.10.38'
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(buildPlayerBody(videoId, clientName)),
     signal: AbortSignal.timeout(20000)
   });
 
@@ -65,20 +87,26 @@ function buildFormats(streaming) {
   return { mixedMP4, audioAAC, audioOpus };
 }
 
-async function downloadStream(link) {
+async function downloadStream(link, clientName = 'ANDROID_VR') {
+  const ua = clientName === 'ANDROID_VR' ? ANDROID_VR_UA : ANDROID_UA;
+
   const res = await fetch(link, {
     headers: {
-      'user-agent': ANDROID_UA,
+      'user-agent': ua,
       'range': 'bytes=0-',
-      'accept': '*/*'
+      'accept': '*/*',
+      'origin': 'https://www.youtube.com',
+      'referer': 'https://www.youtube.com/'
     },
     signal: AbortSignal.timeout(60000)
   });
+
   if (!res.ok) {
     const err = new Error(`Fallo stream: HTTP ${res.status}`);
     err.statusCode = 502;
     throw err;
   }
+
   return Buffer.from(await res.arrayBuffer());
 }
 
@@ -102,25 +130,45 @@ module.exports = function (app) {
       }
 
       const videoId = parseYouTubeId(url);
-      const d = await fetchPlayer(videoId);
 
-      const details = d?.videoDetails || {};
-      const streaming = d?.streamingData || {};
+      // 1️⃣ Intentar con ANDROID_VR (no requiere PO Token)
+      // 2️⃣ Fallback a ANDROID si falla
+      let d = null;
+      let usedClient = null;
+      let lastError = null;
 
-      if (!streaming.adaptiveFormats?.length && !streaming.formats?.length) {
+      for (const clientName of ['ANDROID_VR', 'ANDROID']) {
+        try {
+          const json = await fetchPlayer(videoId, clientName);
+          const streaming = json?.streamingData || {};
+          const hasFormats = (streaming.adaptiveFormats?.length || 0) + (streaming.formats?.length || 0) > 0;
+          if (hasFormats) {
+            d = json;
+            usedClient = clientName;
+            break;
+          }
+          lastError = new Error(`Sin streamingData con ${clientName}: ${json?.playabilityStatus?.status || 'desconocido'}`);
+        } catch (e) {
+          lastError = e;
+        }
+      }
+
+      if (!d) {
         return res.status(422).json({
           status: false,
-          message: 'Sin streamingData: ' + (d?.playabilityStatus?.status || 'desconocido')
+          message: lastError?.message || 'No se pudo obtener streamingData'
         });
       }
 
+      const details = d.videoDetails || {};
+      const streaming = d.streamingData || {};
       const { mixedMP4, audioAAC, audioOpus } = buildFormats(streaming);
 
-      // Info resumida de formatos (igual que el mensaje de WhatsApp)
       const info = {
         title: details.title || null,
         author: details.author || null,
         videoId,
+        client: usedClient,
         mp4: mixedMP4[0]
           ? { quality: mixedMP4[0].qualityLabel || null, itag: mixedMP4[0].itag, mime: mixedMP4[0].mimeType?.split(';')[0] || null }
           : null,
@@ -132,7 +180,7 @@ module.exports = function (app) {
           : null
       };
 
-      // ?info=1 devuelve solo la metadata sin descargar el buffer
+      // ?info=1 devuelve solo metadata sin descargar el buffer
       if (req.query.info === '1' || req.query.info === 'true') {
         return res.json({ status: true, type: tipo, info });
       }
@@ -143,7 +191,7 @@ module.exports = function (app) {
           return res.status(422).json({ status: false, message: 'No hay formato AAC disponible' });
         }
 
-        const buf = await downloadStream(bestAAC.url);
+        const buf = await downloadStream(bestAAC.url, usedClient);
         const safeTitle = String(details.title || videoId).replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || videoId;
 
         res.setHeader('Content-Type', 'audio/mpeg');
@@ -158,7 +206,7 @@ module.exports = function (app) {
         return res.status(422).json({ status: false, message: 'No hay MP4 mezclado disponible' });
       }
 
-      const buf = await downloadStream(bestMP4.url);
+      const buf = await downloadStream(bestMP4.url, usedClient);
       const safeTitle = String(details.title || videoId).replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim() || videoId;
 
       res.setHeader('Content-Type', 'video/mp4');
