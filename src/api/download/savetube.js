@@ -18,43 +18,59 @@ const H = {
   'sec-fetch-site': 'cross-site',
 }
 
-// ---------- helpers ----------
+// ---------- CACHÉ (TTL 60s) ----------
+const CACHE_TTL = 60 * 1000
+const cache = new Map() // key -> { value, exp }
+
+function cget(k) {
+  const e = cache.get(k)
+  if (!e) return null
+  if (Date.now() > e.exp) { cache.delete(k); return null }
+  return e.value
+}
+function cset(k, v) {
+  cache.set(k, { value: v, exp: Date.now() + CACHE_TTL })
+  if (cache.size > 500) { // límite simple
+    const oldest = cache.keys().next().value
+    cache.delete(oldest)
+  }
+}
+
+// ---------- HTTP ----------
+const http = axios.create({
+  timeout: 30000,
+  validateStatus: () => true,
+  // keep-alive para reutilizar conexiones (más velocidad)
+  httpAgent: new (require('node:http').Agent)({ keepAlive: true, maxSockets: 64 }),
+  httpsAgent: new (require('node:https').Agent)({ keepAlive: true, maxSockets: 64 }),
+})
 
 async function jfetch(url, body) {
-  const r = await axios({
+  const r = await http({
     url,
     method: body ? 'POST' : 'GET',
     headers: H,
     data: body ? JSON.stringify(body) : undefined,
-    timeout: 30000,
-    validateStatus: () => true,
   })
-  if (r.status < 200 || r.status >= 300) {
-    throw new Error(`${url} → ${r.status}`)
-  }
+  if (r.status < 200 || r.status >= 300) throw new Error(`${url} → ${r.status}`)
   return r.data
 }
 
+// ---------- KEY (cacheada 60s) ----------
 async function fetchKey() {
-  const html = (
-    await axios.get(`${BASE}/youtube-video-downloader/`, {
-      headers: H,
-      timeout: 30000,
-    })
-  ).data
+  const cached = cget('key')
+  if (cached) return cached
+
+  const html = (await http.get(`${BASE}/youtube-video-downloader/`, { headers: H })).data
   const chunkPath =
     html.match(/src="(\/_next\/static\/chunks\/558-[^"]+\.js)"/)?.[1] ||
     html.match(/src="(\/_next\/static\/chunks\/[^"]*558[^"]*\.js)"/)?.[1]
   if (!chunkPath) throw new Error('chunk 558 not found on page')
 
-  const js = (
-    await axios.get(BASE + chunkPath, { headers: H, timeout: 30000 })
-  ).data
+  const js = (await http.get(BASE + chunkPath, { headers: H })).data
 
   const arr = [
-    ...(js.match(/function p\(\)\{let e=\[([^\]]+)\]/)?.[1] || '').matchAll(
-      /"([^"]*)"/g,
-    ),
+    ...(js.match(/function p\(\)\{let e=\[([^\]]+)\]/)?.[1] || '').matchAll(/"([^"]*)"/g),
   ].map((m) => m[1])
   if (arr.length < 10) throw new Error('string table missing')
 
@@ -75,27 +91,34 @@ async function fetchKey() {
 
   const x = (n) => rotated[n - 450]
   const keyHex = `C5D58EF67A${x(456)}${x(464)}12`
-  if (!/^[0-9A-Fa-f]{32}$/.test(keyHex)) {
-    throw new Error(`bad key derived: ${keyHex}`)
-  }
-  return Buffer.from(keyHex, 'hex')
+  if (!/^[0-9A-Fa-f]{32}$/.test(keyHex)) throw new Error(`bad key derived: ${keyHex}`)
+
+  const buf = Buffer.from(keyHex, 'hex')
+  cset('key', buf)
+  return buf
 }
 
 function decrypt(b64, key) {
   const buf = Buffer.from(b64, 'base64')
   const d = createDecipheriv('aes-128-cbc', key, buf.subarray(0, 16))
-  return JSON.parse(
-    Buffer.concat([d.update(buf.subarray(16)), d.final()]).toString(),
-  )
+  return JSON.parse(Buffer.concat([d.update(buf.subarray(16)), d.final()]).toString())
 }
 
+// ---------- CDN + INFO ----------
 async function randomCdn() {
+  const cached = cget('cdn')
+  if (cached) return cached
   const r = await jfetch('https://media.savetube.vip/api/random-cdn')
   if (!r?.cdn) throw new Error('no cdn')
+  cset('cdn', r.cdn)
   return r.cdn
 }
 
 async function getInfo(url, key, tries = 8) {
+  const ck = `info:${url}`
+  const cached = cget(ck)
+  if (cached) return cached
+
   let last
   for (let i = 0; i < tries; i++) {
     try {
@@ -104,6 +127,7 @@ async function getInfo(url, key, tries = 8) {
       if (j?.status && j.data) {
         const data = decrypt(j.data, key)
         data._cdn = cdn
+        cset(ck, data)
         return data
       }
       last = j?.message || 'info failed'
@@ -116,8 +140,7 @@ async function getInfo(url, key, tries = 8) {
 }
 
 async function resolve(data, quality, type) {
-  const list =
-    (type === 'audio' ? data.audio_formats : data.video_formats) || []
+  const list = (type === 'audio' ? data.audio_formats : data.video_formats) || []
   const pick =
     quality === 'best'
       ? [...list].sort((a, b) => (+b.quality || 0) - (+a.quality || 0))[0]
@@ -140,17 +163,11 @@ async function resolve(data, quality, type) {
   return { ...pick, downloadUrl: link }
 }
 
-// ---------- endpoint ----------
-
+// ---------- ENDPOINT ----------
 module.exports = function (app) {
   app.get('/dl/savetube', async (req, res) => {
     try {
-      const {
-        url,
-        quality = 'best',
-        expire = 60,
-        plain = '',
-      } = req.query
+      const { url, quality = 'best' } = req.query
 
       if (!url) {
         return res.status(400).json({
@@ -178,67 +195,38 @@ module.exports = function (app) {
       }
 
       const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
-      const exp = Math.min(Math.max(parseInt(expire) || 60, 60), 3600)
       const wantQ = String(quality).toLowerCase()
 
-      // 1) derivar key desde el frontend (sobrevive a rotaciones)
+      // Caché de respuesta final (mismo video + misma calidad)
+      const ckRes = `res:${youtubeUrl}:${wantQ}`
+      const cachedRes = cget(ckRes)
+      if (cachedRes) {
+        return res.json(cachedRes)
+      }
+
       const key = await fetchKey()
-
-      // 2) info (con retry + CDN rotativo)
       const info = await getInfo(youtubeUrl, key)
-
-      // 3) resolver formato de audio
-      const fmt = await resolve(
-        info,
-        wantQ === 'best' ? '128' : wantQ,
-        'audio',
-      )
+      const fmt = await resolve(info, wantQ === 'best' ? '128' : wantQ, 'audio')
 
       if (!fmt.downloadUrl) {
         throw new Error('SaveTube no devolvió un enlace de descarga')
       }
 
-      // 4) (opcional) re-empaquetar vía nexus-cloud para enlace con expiración
-      let finalLink = fmt.downloadUrl
-      try {
-        const nexus = await axios.get(
-          'https://nexus-cloud-3zf2.onrender.com/file',
-          {
-            params: { url: fmt.downloadUrl, expire: exp },
-            timeout: 60000,
-          },
-        )
-        if (nexus.data?.status && nexus.data?.data?.dl) {
-          finalLink = nexus.data.data.dl
-        }
-      } catch {
-        // si nexus falla, devolvemos el link directo de savetube
-      }
-
       const payload = {
         status: true,
         data: {
-          server: 'savetube',
           title: info.title,
           size: fmt.size || null,
-          icon: info.thumbnail || null,
+          thumbnail: info.thumbnail || null,
           duration: Number(info.duration) || 0,
           quality: fmt.quality,
           label: fmt.label,
           format: 'audio',
-          dl: finalLink,
+          dl: fmt.downloadUrl,
         },
       }
 
-      if (plain) {
-        const lines = [
-          payload.data.title,
-          `${payload.data.duration}s · ${payload.data.label || payload.data.quality}`,
-          payload.data.dl,
-        ]
-        return res.type('text/plain').send(lines.join('\n'))
-      }
-
+      cset(ckRes, payload)
       return res.json(payload)
     } catch (err) {
       return res.status(500).json({
