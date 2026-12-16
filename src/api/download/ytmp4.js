@@ -40,29 +40,35 @@ function parseUrl(url) {
   } catch { return null }
 }
 
+// Obtener opciones (no cobra)
 async function getOptions(url) {
   const ck = `opt:${url}`
   const c = cget(ck); if (c) return c
-  const r = await http.post(`${API_BASE}/youtube-mp4`, { url }, {
+  const r = await http.post(`${API_BASE}/youtube`, { url, type: 'video' }, {
     headers: { apikey: API_KEY, 'Content-Type': 'application/json' },
   })
   if (r.status < 200 || r.status >= 300) throw new Error(`PASO1 HTTP ${r.status}`)
   const d = r.data || {}
-  let q = d.result?.qualities || d.result?.quality_list ||
-          d.result?.formats?.map(f => f.quality) || d.qualities || []
-  if (typeof q === 'string') q = [q]
-  if (!q.length) q = ['144', '240', '360', '720', '1080', '1440', '4K']
+  const res = d.result || {}
+  const videoQ = (res.options?.video || []).map(x => String(x.quality))
+  const audioF = (res.options?.audio || []).map(x => String(x.format))
+
   const out = {
-    title: d.result?.title || null,
-    thumbnail: d.result?.thumbnail || null,
-    qualities: q.map(x => String(x).replace('p', '')),
+    title: res.title || null,
+    thumbnail: res.thumbnail || null,
+    author: res.author?.name || null,
+    default_video: res.defaults?.video_quality || '360',
+    default_audio: res.defaults?.audio_format || 'mp3',
+    qualities: videoQ.length ? videoQ : ['144', '240', '360', '720', '1080', '1440', '4k'],
+    formats: audioF.length ? audioF : ['mp3', 'm4a', 'webm', 'aacc', 'flac', 'apus', 'ogg', 'wav'],
   }
   cset(ck, out)
   return out
 }
 
+// Resolve video (cobra 1)
 async function resolveVideo(url, quality) {
-  const r = await http.post(`${API_BASE}/youtube-mp4/resolve`, {
+  const r = await http.post(`${API_BASE}/youtube/resolve`, {
     url, type: 'video', quality: String(quality).replace('p', ''),
   }, { headers: { apikey: API_KEY, 'Content-Type': 'application/json' } })
   if (r.status < 200 || r.status >= 300) throw new Error(`Resolve HTTP ${r.status}`)
@@ -78,6 +84,25 @@ async function resolveVideo(url, quality) {
   return { media, title: res.title || null }
 }
 
+// Resolve audio (cobra 1)
+async function resolveAudio(url, format) {
+  const r = await http.post(`${API_BASE}/youtube/resolve`, {
+    url, type: 'audio', quality: String(format).toLowerCase(),
+  }, { headers: { apikey: API_KEY, 'Content-Type': 'application/json' } })
+  if (r.status < 200 || r.status >= 300) throw new Error(`Resolve HTTP ${r.status}`)
+  const data = r.data || {}
+  if (!data.status) throw new Error(data.message || 'Resolve falló')
+  const res = data.result || {}
+  const mediaObj = res.media || {}
+  let media = typeof mediaObj === 'string'
+    ? mediaObj
+    : mediaObj.dl_download || mediaObj.dl_inline || res.dl_download || res.dl_inline
+  if (!media) throw new Error('Resolve no devolvió media')
+  if (media.startsWith('/')) media = API_BASE + media
+  return { media, title: res.title || null }
+}
+
+// Descarga con apikey (para el modo direct=false)
 async function downloadFile(url, dest) {
   const r = await http.get(url, {
     responseType: 'stream',
@@ -96,19 +121,11 @@ async function downloadFile(url, dest) {
   return size
 }
 
-async function ensureExists(fp) {
-  for (let i = 0; i < 10; i++) {
-    if (fs.existsSync(fp)) return true
-    await new Promise(r => setTimeout(r, 200))
-  }
-  return false
-}
-
 module.exports = function (app) {
 
   app.get('/dl/ytmp4', async (req, res) => {
     try {
-      const { url, quality = '360', direct = 'false' } = req.query
+      const { url, quality = '360', format, type = 'video', direct = 'false' } = req.query
       if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
       const id = parseUrl(url)
@@ -116,10 +133,64 @@ module.exports = function (app) {
         return res.status(400).json({ status: false, message: 'URL inválida' })
       }
       const ytUrl = `https://www.youtube.com/watch?v=${id}`
-      const q = String(quality).replace('p', '')
       const useDirect = String(direct).toLowerCase() === 'true'
+      const isAudio = String(type).toLowerCase() === 'audio'
 
       const opt = await getOptions(ytUrl)
+
+      // ============ AUDIO ============
+      if (isAudio) {
+        const fmt = String(format || opt.default_audio || 'mp3').toLowerCase()
+        if (!opt.formats.includes(fmt)) {
+          return res.status(400).json({
+            status: false,
+            message: `Formato ${fmt} no disponible`,
+            available: opt.formats,
+          })
+        }
+
+        const r = await resolveAudio(ytUrl, fmt)
+
+        if (useDirect) {
+          return res.json({
+            status: true,
+            data: {
+              title: r.title || opt.title || null,
+              thumbnail: opt.thumbnail || null,
+              author: opt.author,
+              format: fmt,
+              quality: fmt,
+              type: 'audio',
+              direct: true,
+              dl: `${req.protocol}://${req.get('host')}/stream/${encodeURIComponent(Buffer.from(r.media).toString('base64'))}`,
+            },
+          })
+        }
+
+        const filename = `${id}_${fmt}_${Date.now()}.${fmt}`
+        const dest = path.join(TMP, filename)
+        const size = await downloadFile(r.media, dest)
+
+        return res.json({
+          status: true,
+          data: {
+            title: r.title || opt.title || null,
+            thumbnail: opt.thumbnail || null,
+            author: opt.author,
+            format: fmt,
+            quality: fmt,
+            type: 'audio',
+            direct: false,
+            size,
+            size_formatted: fmtSize(size),
+            file: filename,
+            dl: `${req.protocol}://${req.get('host')}/stream/${filename}`,
+          },
+        })
+      }
+
+      // ============ VIDEO ============
+      const q = String(quality).replace('p', '')
       if (!opt.qualities.includes(q)) {
         return res.status(400).json({
           status: false,
@@ -130,36 +201,35 @@ module.exports = function (app) {
 
       const r = await resolveVideo(ytUrl, q)
 
-      // direct=true → link proxeado (nuestro /stream/:file con proxy interno)
       if (useDirect) {
         return res.json({
           status: true,
           data: {
             title: r.title || opt.title || null,
             thumbnail: opt.thumbnail || null,
+            author: opt.author,
             quality: q,
             format: 'mp4',
+            type: 'video',
             direct: true,
             dl: `${req.protocol}://${req.get('host')}/stream/${encodeURIComponent(Buffer.from(r.media).toString('base64'))}`,
           },
         })
       }
 
-      // direct=false → descarga local y devuelve link local
       const filename = `${id}_${q}p_${Date.now()}.mp4`
       const dest = path.join(TMP, filename)
       const size = await downloadFile(r.media, dest)
-
-      const ok = await ensureExists(dest)
-      if (!ok) throw new Error('Archivo no quedó en disco')
 
       return res.json({
         status: true,
         data: {
           title: r.title || opt.title || null,
           thumbnail: opt.thumbnail || null,
+          author: opt.author,
           quality: q,
           format: 'mp4',
+          type: 'video',
           direct: false,
           size,
           size_formatted: fmtSize(size),
@@ -172,17 +242,25 @@ module.exports = function (app) {
     }
   })
 
-  // Stream unificado: sirve archivo local O proxy con apikey según el param
+  // Stream unificado: archivo local O proxy con apikey (base64)
   app.get('/stream/:file', async (req, res) => {
     try {
       const file = path.basename(req.params.file)
       const fp = path.join(TMP, file)
 
-      // 1) archivo local (descargado con direct=false)
+      // 1) archivo local
       if (fs.existsSync(fp)) {
         const stat = fs.statSync(fp)
+        const ext = path.extname(file).slice(1).toLowerCase()
+        const mime = ext === 'mp3' ? 'audio/mpeg'
+          : ext === 'm4a' ? 'audio/mp4'
+          : ext === 'wav' ? 'audio/wav'
+          : ext === 'ogg' ? 'audio/ogg'
+          : ext === 'flac' ? 'audio/flac'
+          : 'video/mp4'
         const range = req.headers.range
-        res.setHeader('Content-Type', 'video/mp4')
+
+        res.setHeader('Content-Type', mime)
         res.setHeader('Accept-Ranges', 'bytes')
         res.setHeader('Content-Disposition', `inline; filename="${file}"`)
 
@@ -201,17 +279,20 @@ module.exports = function (app) {
         return
       }
 
-      // 2) si no existe, intentar decodificar base64 (link directo proxeado)
+      // 2) base64 → proxy al link de orbitx con apikey
       let src
       try { src = Buffer.from(decodeURIComponent(file), 'base64').toString('utf8') } catch {}
       if (!src || !/^https?:\/\//i.test(src)) {
         return res.status(404).json({ status: false, message: 'Archivo no encontrado' })
       }
 
-      // 3) proxy al link de orbitx agregando apikey
       const r = await http.get(src, {
         responseType: 'stream',
-        headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0', ...(req.headers.range ? { Range: req.headers.range } : {}) },
+        headers: {
+          apikey: API_KEY,
+          'User-Agent': 'Mozilla/5.0',
+          ...(req.headers.range ? { Range: req.headers.range } : {}),
+        },
         maxRedirects: 5,
         validateStatus: () => true,
       })
@@ -221,7 +302,7 @@ module.exports = function (app) {
         return res.status(r.status).json({ status: false, message: `Orbitx respondió ${r.status}` })
       }
 
-      const ct = r.headers['content-type'] || 'video/mp4'
+      const ct = r.headers['content-type'] || 'application/octet-stream'
       const cl = r.headers['content-length']
       const cr = r.headers['content-range']
       const cd = r.headers['content-disposition']

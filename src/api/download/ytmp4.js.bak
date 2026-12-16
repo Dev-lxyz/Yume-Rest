@@ -78,35 +78,6 @@ async function resolveVideo(url, quality) {
   return { media, title: res.title || null }
 }
 
-// prueba un link para saber si necesita apikey y si funciona
-async function probe(link) {
-  try {
-    const r = await http.get(link, {
-      headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0' },
-      responseType: 'arraybuffer',
-      maxRedirects: 0,
-      validateStatus: () => true,
-    })
-    const ct = String(r.headers['content-type'] || '').toLowerCase()
-    if (r.status === 401 || r.status === 403) {
-      const txt = Buffer.from(r.data || '').toString('utf8').toLowerCase()
-      if (txt.includes('api key') || txt.includes('apikey') || txt.includes('requerida')) {
-        return { ok: false, needsKey: true, status: r.status }
-      }
-      return { ok: false, needsKey: false, status: r.status }
-    }
-    if (r.status >= 300 && r.status < 400) {
-      return { ok: true, needsKey: false, status: r.status, location: r.headers.location }
-    }
-    if (r.status >= 200 && r.status < 300 && !ct.includes('json')) {
-      return { ok: true, needsKey: false, status: r.status }
-    }
-    return { ok: false, needsKey: false, status: r.status }
-  } catch (e) {
-    return { ok: false, needsKey: false, error: e.message }
-  }
-}
-
 async function downloadFile(url, dest) {
   const r = await http.get(url, {
     responseType: 'stream',
@@ -159,16 +130,8 @@ module.exports = function (app) {
 
       const r = await resolveVideo(ytUrl, q)
 
-      // direct=true → probar el link de orbitx; si pide key, usar un proxy para agregar el header
+      // direct=true → link proxeado (nuestro /stream/:file con proxy interno)
       if (useDirect) {
-        const p = await probe(r.media)
-        const needsProxy = p.needsKey || !p.ok
-
-        // si necesita key, devolvemos un link a nuestro propio /proxy que agrega el header
-        const dl = needsProxy
-          ? `${req.protocol}://${req.get('host')}/dl/ytmp4/proxy?src=${encodeURIComponent(r.media)}`
-          : r.media
-
         return res.json({
           status: true,
           data: {
@@ -177,13 +140,12 @@ module.exports = function (app) {
             quality: q,
             format: 'mp4',
             direct: true,
-            proxied: needsProxy,
-            dl,
+            dl: `${req.protocol}://${req.get('host')}/stream/${encodeURIComponent(Buffer.from(r.media).toString('base64'))}`,
           },
         })
       }
 
-      // direct=false → descarga al server y devuelve link local
+      // direct=false → descarga local y devuelve link local
       const filename = `${id}_${q}p_${Date.now()}.mp4`
       const dest = path.join(TMP, filename)
       const size = await downloadFile(r.media, dest)
@@ -210,27 +172,49 @@ module.exports = function (app) {
     }
   })
 
-  // Proxy que agrega el header apikey y redirige/stream al link de orbitx
-  app.get('/dl/ytmp4/proxy', async (req, res) => {
+  // Stream unificado: sirve archivo local O proxy con apikey según el param
+  app.get('/stream/:file', async (req, res) => {
     try {
-      const { src } = req.query
-      if (!src) return res.status(400).json({ status: false, message: 'Falta ?src=' })
+      const file = path.basename(req.params.file)
+      const fp = path.join(TMP, file)
 
+      // 1) archivo local (descargado con direct=false)
+      if (fs.existsSync(fp)) {
+        const stat = fs.statSync(fp)
+        const range = req.headers.range
+        res.setHeader('Content-Type', 'video/mp4')
+        res.setHeader('Accept-Ranges', 'bytes')
+        res.setHeader('Content-Disposition', `inline; filename="${file}"`)
+
+        if (range) {
+          const parts = range.replace(/bytes=/, '').split('-')
+          const start = parseInt(parts[0], 10)
+          const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1
+          res.status(206)
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`)
+          res.setHeader('Content-Length', end - start + 1)
+          fs.createReadStream(fp, { start, end }).pipe(res)
+        } else {
+          res.setHeader('Content-Length', stat.size)
+          fs.createReadStream(fp).pipe(res)
+        }
+        return
+      }
+
+      // 2) si no existe, intentar decodificar base64 (link directo proxeado)
+      let src
+      try { src = Buffer.from(decodeURIComponent(file), 'base64').toString('utf8') } catch {}
+      if (!src || !/^https?:\/\//i.test(src)) {
+        return res.status(404).json({ status: false, message: 'Archivo no encontrado' })
+      }
+
+      // 3) proxy al link de orbitx agregando apikey
       const r = await http.get(src, {
         responseType: 'stream',
-        headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0' },
-        maxRedirects: 0,
+        headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0', ...(req.headers.range ? { Range: req.headers.range } : {}) },
+        maxRedirects: 5,
         validateStatus: () => true,
       })
-
-      // si es redirect, seguir con el header apikey
-      if (r.status >= 300 && r.status < 400 && r.headers.location) {
-        r.data.destroy()
-        const next = r.headers.location.startsWith('http')
-          ? r.headers.location
-          : API_BASE + r.headers.location
-        return res.redirect(302, next)
-      }
 
       if (r.status < 200 || r.status >= 300) {
         r.data.destroy()
@@ -239,50 +223,18 @@ module.exports = function (app) {
 
       const ct = r.headers['content-type'] || 'video/mp4'
       const cl = r.headers['content-length']
+      const cr = r.headers['content-range']
       const cd = r.headers['content-disposition']
 
       res.setHeader('Content-Type', ct)
       if (cl) res.setHeader('Content-Length', cl)
+      if (cr) res.setHeader('Content-Range', cr)
       if (cd) res.setHeader('Content-Disposition', cd)
       res.setHeader('Accept-Ranges', 'bytes')
+      res.status(r.status === 206 ? 206 : 200)
 
       r.data.pipe(res)
       r.data.on('error', () => res.destroy())
-    } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
-    }
-  })
-
-  app.get('/stream/:file', (req, res) => {
-    try {
-      const file = path.basename(req.params.file)
-      const fp = path.join(TMP, file)
-      if (!fs.existsSync(fp)) {
-        return res.status(404).json({
-          status: false,
-          message: 'Archivo no encontrado (el server pudo haberse reiniciado)',
-        })
-      }
-
-      const stat = fs.statSync(fp)
-      const range = req.headers.range
-
-      res.setHeader('Content-Type', 'video/mp4')
-      res.setHeader('Accept-Ranges', 'bytes')
-      res.setHeader('Content-Disposition', `inline; filename="${file}"`)
-
-      if (range) {
-        const parts = range.replace(/bytes=/, '').split('-')
-        const start = parseInt(parts[0], 10)
-        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1
-        res.status(206)
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`)
-        res.setHeader('Content-Length', end - start + 1)
-        fs.createReadStream(fp, { start, end }).pipe(res)
-      } else {
-        res.setHeader('Content-Length', stat.size)
-        fs.createReadStream(fp).pipe(res)
-      }
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
     }
