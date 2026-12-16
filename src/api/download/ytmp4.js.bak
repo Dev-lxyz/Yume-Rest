@@ -22,6 +22,15 @@ const cache = new Map()
 const cget = k => { const e = cache.get(k); if (!e || Date.now() > e.exp) { cache.delete(k); return null } return e.value }
 const cset = (k, v) => { cache.set(k, { value: v, exp: Date.now() + TTL }); if (cache.size > 500) cache.delete(cache.keys().next().value) }
 
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let i = -1, v = n
+  do { v /= 1024; i++ } while (v >= 1024 && i < units.length - 1)
+  return `${v.toFixed(i >= 2 ? 2 : 1)} ${units[i]}`
+}
+
 function parseUrl(url) {
   try {
     const u = new URL(url)
@@ -34,18 +43,15 @@ function parseUrl(url) {
 async function getOptions(url) {
   const ck = `opt:${url}`
   const c = cget(ck); if (c) return c
-
   const r = await http.post(`${API_BASE}/youtube-mp4`, { url }, {
     headers: { apikey: API_KEY, 'Content-Type': 'application/json' },
   })
   if (r.status < 200 || r.status >= 300) throw new Error(`PASO1 HTTP ${r.status}`)
-
   const d = r.data || {}
   let q = d.result?.qualities || d.result?.quality_list ||
           d.result?.formats?.map(f => f.quality) || d.qualities || []
   if (typeof q === 'string') q = [q]
   if (!q.length) q = ['144', '240', '360', '720', '1080', '1440', '4K']
-
   const out = {
     title: d.result?.title || null,
     thumbnail: d.result?.thumbnail || null,
@@ -59,11 +65,9 @@ async function resolveVideo(url, quality) {
   const r = await http.post(`${API_BASE}/youtube-mp4/resolve`, {
     url, type: 'video', quality: String(quality).replace('p', ''),
   }, { headers: { apikey: API_KEY, 'Content-Type': 'application/json' } })
-
   if (r.status < 200 || r.status >= 300) throw new Error(`Resolve HTTP ${r.status}`)
   const data = r.data || {}
   if (!data.status) throw new Error(data.message || 'Resolve falló')
-
   const res = data.result || {}
   const mediaObj = res.media || {}
   let media = typeof mediaObj === 'string'
@@ -71,7 +75,6 @@ async function resolveVideo(url, quality) {
     : mediaObj.dl_download || mediaObj.dl_inline || res.dl_download || res.dl_inline
   if (!media) throw new Error('Resolve no devolvió media')
   if (media.startsWith('/')) media = API_BASE + media
-
   return { media, title: res.title || null }
 }
 
@@ -91,6 +94,15 @@ async function downloadFile(url, dest) {
   const size = fs.statSync(dest).size
   if (!size) throw new Error('Archivo vacío')
   return size
+}
+
+// helper: espera que el archivo exista antes de devolver el dl
+async function ensureExists(fp) {
+  for (let i = 0; i < 10; i++) {
+    if (fs.existsSync(fp)) return true
+    await new Promise(r => setTimeout(r, 200))
+  }
+  return false
 }
 
 module.exports = function (app) {
@@ -118,12 +130,13 @@ module.exports = function (app) {
 
       const r = await resolveVideo(ytUrl, q)
 
-      const title = String(r.title || opt.title || 'video')
-        .replace(/[^\w\s-]/g, '').trim().slice(0, 50) || 'video'
       const filename = `${id}_${q}p_${Date.now()}.mp4`
       const dest = path.join(TMP, filename)
-
       const size = await downloadFile(r.media, dest)
+
+      // verificar que el archivo exista antes de devolver el link
+      const ok = await ensureExists(dest)
+      if (!ok) throw new Error('Archivo no quedó en disco')
 
       return res.json({
         status: true,
@@ -132,7 +145,8 @@ module.exports = function (app) {
           thumbnail: opt.thumbnail || null,
           quality: q,
           format: 'mp4',
-          size,
+          size,                 // bytes (int)
+          size_formatted: fmtSize(size),  // legible (ej "21.9 MB")
           file: filename,
           dl: `${req.protocol}://${req.get('host')}/stream/${filename}`,
         },
@@ -142,13 +156,15 @@ module.exports = function (app) {
     }
   })
 
-  // Stream del archivo descargado (range support)
   app.get('/stream/:file', (req, res) => {
     try {
       const file = path.basename(req.params.file)
       const fp = path.join(TMP, file)
       if (!fs.existsSync(fp)) {
-        return res.status(404).json({ status: false, message: 'Archivo no encontrado' })
+        return res.status(404).json({
+          status: false,
+          message: 'Archivo no encontrado (el server pudo haberse reiniciado)',
+        })
       }
 
       const stat = fs.statSync(fp)
