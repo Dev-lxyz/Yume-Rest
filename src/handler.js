@@ -1,9 +1,5 @@
-const database = require('../database/db.js')
+import database from '../database/db.js'
 
-/**
- * Handler de salud para endpoints
- * Devuelve { healthy, status, ... } según el estado del database
- */
 function getEndpointHealth(endpointStats, options = {}) {
   const { tolerance = 0 } = options
   const entries = Object.entries(endpointStats || {})
@@ -46,9 +42,6 @@ function getEndpointHealth(endpointStats, options = {}) {
   }
 }
 
-/**
- * Resumen de IPs (top N) — usa db.getTopIps()
- */
 function getTopIpsSummary(limit = 5) {
   const ips = database.getTopIps(limit)
   return {
@@ -58,4 +51,5 @@ function getTopIpsSummary(limit = 5) {
   }
 }
 
-module.exports = { getEndpointHealth, getTopIpsSummary }
+export { getEndpointHealth, getTopIpsSummary }
+export default { getEndpointHealth, getTopIpsSummary }

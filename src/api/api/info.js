@@ -1,17 +1,13 @@
-/*
- * API Info
- * Route : GET /api/info
- *
- * Author : I'am Shadow
- */
+import path from 'path'
+import fs from 'fs'
+import os from 'os'
+import { fileURLToPath } from 'node:url'
+import database from '../../../database/db.js'
 
-module.exports = function (app) {
-  const path = require('path')
-  const fs = require('fs')
-  const os = require('os')
-  const database = require('../../../database/db.js')
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
-  // ─── Settings ───
+export default function (app) {
   let settings = {
     version: 'unknown',
     apiSettings: { creator: 'unknown', limit: 0 }
@@ -48,7 +44,6 @@ module.exports = function (app) {
 
   const apiStartTime = Date.now()
 
-  // ─── Contar endpoints ───
   function countEndpoints() {
     try {
       const jsonPath = findFile('endpoint.json')
@@ -84,7 +79,6 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Formateo ───
   function formatUptime(seconds) {
     const d = Math.floor(seconds / 86400)
     seconds %= 86400
@@ -100,7 +94,6 @@ module.exports = function (app) {
     return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'
   }
 
-  // ─── Información API ───
   function getApiInfo(startTime, req) {
     const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
     const endpoints = countEndpoints()
@@ -151,7 +144,6 @@ module.exports = function (app) {
       latency: latencyMs.toFixed(2) + 'ms',
       endpoints,
 
-      // ─── Estadísticas de requests ───
       requests: database.requests,
       unique_ips: database.getUniqueIps(),
 
@@ -208,7 +200,6 @@ module.exports = function (app) {
     }
   }
 
-  // ─── Endpoint principal ───
   app.get('/api/info', (req, res) => {
     try {
       const start = process.hrtime.bigint()
@@ -226,7 +217,6 @@ module.exports = function (app) {
     }
   })
 
-  // ─── Debug ───
   app.get('/api/info/debug', (req, res) => {
     res.json({
       status: true,

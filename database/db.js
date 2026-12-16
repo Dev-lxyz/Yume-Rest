@@ -1,13 +1,17 @@
-const fs = require('fs')
-const path = require('path')
-const chalk = require('chalk')
+import fs from 'fs'
+import path from 'path'
+import chalk from 'chalk'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 const dbPath = path.join(__dirname, 'database.json')
 
 const initialDB = {
   total_requests: 0,
   users: {},
-  ips: {},        // 🔥 NUEVO → { "1.2.3.4": 42 }
+  ips: {},
   endpoints: {}
 }
 
@@ -30,7 +34,6 @@ function load() {
     fs.writeFileSync(dbPath, JSON.stringify(db, null, 2))
   }
 
-  // Asegurar estructura (compatibilidad con dbs viejas)
   if (typeof db.total_requests !== 'number') db.total_requests = 0
   if (!db.users || typeof db.users !== 'object') db.users = {}
   if (!db.ips || typeof db.ips !== 'object') db.ips = {}
@@ -58,14 +61,6 @@ function reset() {
   return db
 }
 
-// ** ** *** *** ** ** *** *** ***
-// CONTEO
-// ** ** *** *** ** ** *** *** ***
-
-/**
- * Incrementa +1 el total y +1 a la IP. Guarda automáticamente.
- * @returns {number} total de requests actualizado
- */
 function increment(ip = 'unknown') {
   const data = load()
   data.total_requests = (data.total_requests || 0) + 1
@@ -95,24 +90,24 @@ function getTopIps(limit = 10) {
     .map(([ip, count]) => ({ ip, requests: count }))
 }
 
-// ** ** *** *** ** ** *** *** ***
-// EXPORT: API VIVA
-// ** ** *** *** ** ** *** *** ***
-module.exports = {
-  // Funciones base
+const database = {
   load, save, get, reset, dbPath, initialDB,
 
-  // 🔥 Getters vivos — importables desde cualquier endpoint
   get data()      { return load() },
   get requests()  { return load().total_requests || 0 },
   get ips()       { return load().ips || {} },
   get users()     { return load().users || {} },
   get endpoints() { return load().endpoints || {} },
 
-  // Utilidades
   increment,
   getRequests,
   getIpCount,
   getUniqueIps,
   getTopIps
+}
+
+export default database
+export {
+  load, save, get, reset, dbPath, initialDB,
+  increment, getRequests, getIpCount, getUniqueIps, getTopIps
 }

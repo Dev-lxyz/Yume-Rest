@@ -1,8 +1,12 @@
-const fs = require('fs')
-const path = require('path')
-const crypto = require('crypto')
-const axios = require('axios')
-const chalk = require('chalk')
+import fs from 'fs'
+import path from 'path'
+import crypto from 'crypto'
+import axios from 'axios'
+import chalk from 'chalk'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 const settingsPath = path.join(process.cwd(), 'src', 'settings.json')
 const endpointsPath = path.join(process.cwd(), 'src', 'endpoints.json')
@@ -13,14 +17,8 @@ if (!fs.existsSync(usersPath)) {
   console.log(chalk.green('✅ database/users.json creado automáticamente'))
 }
 
-// ** ** *** *** ** ** *** *** ***
-// CONSTANTES
-// ** ** *** *** ** ** *** *** ***
 const MAX_ALLOWED_IPS = 4
 
-// ** ** *** *** ** ** *** *** ***
-// HELPERS BASE
-// ** ** *** *** ** ** *** *** ***
 function loadSettings() {
   try { return JSON.parse(fs.readFileSync(settingsPath, 'utf8')) } catch { return null }
 }
@@ -50,13 +48,9 @@ function normalizeIp(ip) {
   return String(ip || '').replace(/^::ffff:/, '').trim()
 }
 
-// ** ** *** *** ** ** *** *** ***
-// CACHE DE ENDPOINTS CONOCIDOS
-// Solo pedir key si la ruta existe en endpoints.json
-// ** ** *** *** ** ** *** *** ***
 let _endpointPathsCache = null
 let _endpointPathsCacheTime = 0
-const ENDPOINT_CACHE_TTL = 5000 // 5s
+const ENDPOINT_CACHE_TTL = 5000
 
 function loadKnownEndpointPaths() {
   const now = Date.now()
@@ -65,7 +59,7 @@ function loadKnownEndpointPaths() {
   }
 
   const paths = new Set()
-  const paramPaths = [] // paths con :param
+  const paramPaths = []
 
   try {
     const data = JSON.parse(fs.readFileSync(endpointsPath, 'utf8'))
@@ -74,7 +68,6 @@ function loadKnownEndpointPaths() {
         if (!ep.path) return
         const cleanPath = ep.path.split('?')[0]
         if (cleanPath.includes(':')) {
-          // Convertir a regex
           const regex = new RegExp(
             '^' + cleanPath.replace(/:[^/]+/g, '[^/]+').replace(/\//g, '\\/') + '$'
           )
@@ -103,15 +96,11 @@ function isKnownEndpoint(pathname) {
   return false
 }
 
-// Invalidar caché (para cuando admin modifica endpoints.json)
 function invalidateEndpointsCache() {
   _endpointPathsCache = null
   _endpointPathsCacheTime = 0
 }
 
-// ** ** *** *** ** ** *** *** ***
-// GEO CACHE
-// ** ** *** *** ** ** *** *** ***
 const geoCache = new Map()
 
 async function lookupGeo(ip) {
@@ -140,9 +129,6 @@ async function lookupGeo(ip) {
   }
 }
 
-// ** ** *** *** ** ** *** *** ***
-// RATE LIMIT
-// ** ** *** *** ** ** *** *** ***
 const rateLimitMap = new Map()
 
 function parseRateLimit(rateLimitString) {
@@ -208,9 +194,6 @@ function checkRateLimit(user, userIp) {
   return true
 }
 
-// ** ** *** *** ** ** *** *** ***
-// API KEYS
-// ** ** *** *** ** ** *** *** ***
 function generateApiKey() {
   return 'YUME_' + crypto.randomBytes(8).toString('hex')
 }
@@ -251,9 +234,6 @@ function setCustomApiKey(username, newKey) {
   return { ok: true, apikey: key }
 }
 
-// ** ** *** *** ** ** *** *** ***
-// IP WHITELIST
-// ** ** *** *** ** ** *** *** ***
 function isValidIp(ip) {
   if (!ip) return false
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
@@ -309,9 +289,6 @@ function isIpAllowed(user, ip) {
   return list.includes(normalizeIp(ip))
 }
 
-// ** ** *** *** ** ** *** *** ***
-// MIDDLEWARE DE AUTENTICACIÓN
-// ** ** *** *** ** ** *** *** ***
 const PUBLIC_ROUTES = [
   '/', '/docs', '/status', '/status-page', '/top-endpoints',
   '/top-users',
@@ -380,53 +357,32 @@ function validateApiKey(req, res, next) {
   next()
 }
 
-/**
- * Middleware de apikey
- *
- * LÓGICA:
- * 1. Si `force=true` → SIEMPRE valida (para endpoints sensibles)
- * 2. Si `requireApikey=false` → pasa todo
- * 3. Si es ruta pública → pasa
- * 4. Si es /admin o /api/auth/* → pasa (tienen su propia auth interna)
- * 5. Si la ruta NO existe en endpoints.json → pasa (irá al 404)
- * 6. Si la ruta existe como endpoint → valida key
- */
 function createApiKeyMiddleware(options = {}) {
   const { force = false } = options
 
   return (req, res, next) => {
-    // Ya autenticado (auth global previa o force interno)
     if (req.user) return next()
 
-    // Modo forzado
     if (force) {
       return validateApiKey(req, res, next)
     }
 
-    // Settings
     const settings = loadSettings()
     if (!settings || !settings.apiSettings) return next()
     if (settings.apiSettings.requireApikey === false) return next()
 
-    // Rutas públicas
     if (isPublicRoute(req)) return next()
 
-    // Admin y auth tienen su propia lógica
     const p = req.path || ''
     if (p === '/admin' || p.startsWith('/admin/')) return next()
     if (p.startsWith('/api/auth/')) return next()
 
-    // 🔑 CLAVE: si la ruta NO es un endpoint conocido → dejar pasar al 404
     if (!isKnownEndpoint(p)) return next()
 
-    // Ruta de endpoint real → validar key
     return validateApiKey(req, res, next)
   }
 }
 
-// ** ** *** *** ** ** *** *** ***
-// VALIDACIÓN / CRUD
-// ** ** *** *** ** ** *** *** ***
 function validateRegistration({ username, password, email }) {
   if (!username || username.length < 3 || username.length > 20) return 'username must be 3-20 characters'
   if (!/^[a-zA-Z0-9_]+$/.test(username)) return 'username can only contain letters, numbers and underscores'
@@ -563,9 +519,6 @@ function getUserPublic(user) {
   return safe
 }
 
-// ** ** *** *** ** ** *** *** ***
-// STATS
-// ** ** *** *** ** ** *** *** ***
 function getTopUsers(limit = 5) {
   return loadUsers()
     .filter(u => u.stats && (u.stats.total || 0) > 0)
@@ -623,15 +576,10 @@ function getUsersSummary() {
   }
 }
 
-// ** ** *** *** ** ** *** *** ***
-// EXPORTS
-// ** ** *** *** ** ** *** *** ***
-module.exports = {
-  // Middleware
+const auth = {
   validateApiKey,
   createApiKeyMiddleware,
 
-  // CRUD
   createUser,
   loginUser,
   saveLogin,
@@ -642,11 +590,9 @@ module.exports = {
   validateRegistration,
   getUserPublic,
 
-  // Custom key
   setCustomApiKey,
   validateCustomKey,
 
-  // IP whitelist
   setAllowedIps,
   addAllowedIp,
   removeAllowedIp,
@@ -655,11 +601,9 @@ module.exports = {
   normalizeIp,
   MAX_ALLOWED_IPS,
 
-  // Endpoints conocidos (para saber si pedir key o no)
   isKnownEndpoint,
   invalidateEndpointsCache,
 
-  // Getters
   loadUsers,
   saveUsers,
   getUserByApiKey,
@@ -669,11 +613,24 @@ module.exports = {
   isPublicRoute,
   lookupGeo,
 
-  // Stats
   getTopUsers,
   getTopUsersDetailed,
   getUsersSummary,
 
-  // Path
+  usersPath
+}
+
+export default auth
+export {
+  validateApiKey, createApiKeyMiddleware,
+  createUser, loginUser, saveLogin, changePassword, regenerateApiKey,
+  updateProfile, generateApiKey, validateRegistration, getUserPublic,
+  setCustomApiKey, validateCustomKey,
+  setAllowedIps, addAllowedIp, removeAllowedIp, isIpAllowed,
+  isValidIp, normalizeIp, MAX_ALLOWED_IPS,
+  isKnownEndpoint, invalidateEndpointsCache,
+  loadUsers, saveUsers, getUserByApiKey, getUserByUsername,
+  getClientIp, parseRateLimit, isPublicRoute, lookupGeo,
+  getTopUsers, getTopUsersDetailed, getUsersSummary,
   usersPath
 }

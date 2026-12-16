@@ -1,18 +1,24 @@
-const express = require('express')
-const chalk = require('chalk')
-const fs = require('fs')
-const cors = require('cors')
-const path = require('path')
-const os = require('node:os')
-const axios = require('axios')
+import express from 'express'
+import chalk from 'chalk'
+import fs from 'fs'
+import cors from 'cors'
+import path from 'path'
+import os from 'node:os'
+import axios from 'axios'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+import database from './database/db.js'
+import { getEndpointHealth, getTopIpsSummary } from './src/handler.js'
+import auth from './database/users.js'
+
+import './clear.js'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
 const app = express()
 const PORT = process.env.PORT || 3000
 
-const database = require('./database/db.js')
-const { getEndpointHealth, getTopIpsSummary } = require('./src/handler.js')
-const auth = require('./database/users.js')
-
-require('./clear.js')
 const uploadDir = path.join(process.cwd(), "files")
 
 if (!fs.existsSync(uploadDir)) {
@@ -276,12 +282,13 @@ let totalRoutes = 0
 let totalEndpoints = 0
 const apiFolder = path.join(__dirname, './src/api')
 
-fs.readdirSync(apiFolder).forEach(folder => {
+for (const folder of fs.readdirSync(apiFolder)) {
   const folderPath = path.join(apiFolder, folder)
   if (fs.statSync(folderPath).isDirectory()) {
-    fs.readdirSync(folderPath).forEach(file => {
+    for (const file of fs.readdirSync(folderPath)) {
       if (path.extname(file) === '.js') {
-        require(path.join(folderPath, file))(app)
+        const mod = await import(pathToFileURL(path.join(folderPath, file)).href)
+        mod.default(app)
         totalRoutes++
         totalEndpoints++
         console.log(
@@ -291,9 +298,9 @@ fs.readdirSync(apiFolder).forEach(folder => {
           chalk.bold.green(file)
         )
       }
-    })
+    }
   }
-})
+}
 
 console.log(chalk.bgGreen.black('╰===>> Load Complete! ✓ '))
 
@@ -476,4 +483,4 @@ app.listen(PORT, () => {
   console.log(chalk.bgGreen.black(` Server running on port ${PORT} `))
 })
 
-module.exports = app
+export default app

@@ -1,7 +1,8 @@
-module.exports = function (app) {
-  const fs = require('fs')
-  const path = require('path')
+import fs from 'fs'
+import path from 'path'
+import database from '../../../database/db.js'
 
+export default function (app) {
   app.get('/api/status-user', (req, res) => {
     try {
       const ip =
@@ -10,14 +11,15 @@ module.exports = function (app) {
         'unknown'
 
       const currentDate = new Date().toISOString().split('T')[0]
-      const dbPath = path.join(process.cwd(), './src/database.json')
-      const db = JSON.parse(fs.readFileSync(dbPath, 'utf-8'))
+      const db = database.data
 
       const user = db.users?.[ip]
       const settingsPath = path.join(process.cwd(), './src/settings.json')
       const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
       const limit = settings?.apiSettings?.limit || 10005
-      const used = user?.count || 0
+      
+      const isToday = user?.date === currentDate
+      const used = isToday ? (user?.count || 0) : 0
       const remaining = Math.max(limit - used, 0)
 
       res.json({

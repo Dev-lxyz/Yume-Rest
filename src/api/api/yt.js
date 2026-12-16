@@ -1,11 +1,15 @@
-const axios = require('axios')
-const fs = require('fs')
-const path = require('path')
-const crypto = require('crypto')
-const { PassThrough } = require('stream')
-const { pipeline } = require('stream/promises')
+import axios from 'axios'
+import fs from 'fs'
+import path from 'path'
+import crypto from 'crypto'
+import { PassThrough } from 'stream'
+import { pipeline } from 'stream/promises'
+import { fileURLToPath } from 'node:url'
 
-module.exports = function (app) {
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+export default function (app) {
 
   const FILES_DIR = path.join(__dirname, 'files')
   const MAX_SIZE = 800 * 1024 * 1024
@@ -106,7 +110,6 @@ module.exports = function (app) {
     return url
   }
 
-  // Crear enlace instantáneo
   app.get('/file/yt', (req, res) => {
     try {
       const { url, expire = DEFAULT_EXPIRE, cache = 'false' } = req.query
@@ -206,7 +209,6 @@ module.exports = function (app) {
     })
   })
 
-  // Live Tunnel
   app.get('/f/:id', async (req, res) => {
     const item = links.get(req.params.id)
 
