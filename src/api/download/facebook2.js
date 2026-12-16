@@ -1,6 +1,6 @@
 import axios from "axios"
 import qs from "qs"
-import cheerio from "cheerio"
+import * as cheerio from 'cheerio'
 
 export default function (app) {
 
