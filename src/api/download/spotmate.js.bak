@@ -1,11 +1,4 @@
-/*
- * SpotMate endpoint
- * - impit vía require() si tiene bindings
- * - impit vía import() dinámico si require falla
- * - axios + cookie jar como fallback (siempre funciona)
- */
 
-// ─── CommonJS requires ───
 const axios = require('axios')
 const { wrapper } = require('axios-cookiejar-support')
 const { CookieJar } = require('tough-cookie')
@@ -83,7 +76,7 @@ async function httpPostJSON(url, body, headers) {
 
 // ─── Endpoint ───
 module.exports = function (app) {
-  app.get('/api/spotify/download', async (req, res) => {
+  app.get('/dl/sp', async (req, res) => {
     const { url } = req.query
     if (!url) return res.status(400).json({ status: false, error: 'Falta ?url=' })
 

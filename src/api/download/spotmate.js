@@ -1,12 +1,17 @@
+/*
+ * SpotMate endpoint
+ * - impit vía require() / import() si hay bindings
+ * - axios + tough-cookie (uso directo) como fallback
+ */
 
+// ─── CommonJS requires ───
 const axios = require('axios')
-const { wrapper } = require('axios-cookiejar-support')
 const { CookieJar } = require('tough-cookie')
 
-// ─── Cliente axios con cookies ───
-const axiosClient = wrapper(axios.create({ jar: new CookieJar() }))
-
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36'
+
+// ─── CookieJar compartido para axios ───
+const jar = new CookieJar()
 
 // ─── impit: intenta require → import → null ───
 let impit = null
@@ -16,23 +21,21 @@ async function initImpit() {
   if (impitChecked) return impit
   impitChecked = true
 
-  // 1. try require (CommonJS) — como hace youtube-impit.js
   try {
     const { Impit } = require('impit')
     impit = new Impit({ browser: 'chrome' })
-    console.log('[SPOTMATE] impit cargado vía require')
+    console.log('[SPOTMATE] impit vía require')
     return impit
   } catch (e1) {
     console.log('[SPOTMATE] require("impit") falló:', e1.message)
   }
 
-  // 2. try import dinámico (ESM)
   try {
     const mod = await import('impit')
     const Impit = mod.Impit || (mod.default && mod.default.Impit)
     if (Impit) {
       impit = new Impit({ browser: 'chrome' })
-      console.log('[SPOTMATE] impit cargado vía import()')
+      console.log('[SPOTMATE] impit vía import()')
       return impit
     }
   } catch (e2) {
@@ -50,7 +53,18 @@ async function httpGet(url) {
     const r = await imp.fetch(url)
     return await r.text()
   }
-  const r = await axiosClient.get(url)
+
+  const r = await axios.get(url, {
+    headers: { 'User-Agent': UA, 'Accept': 'text/html' },
+    validateStatus: () => true,
+  })
+
+  // Guardar cookies de la respuesta en el jar
+  const setCookies = r.headers['set-cookie'] || []
+  for (const c of setCookies) {
+    try { await jar.setCookie(c, url) } catch {}
+  }
+
   return r.data
 }
 
@@ -67,8 +81,14 @@ async function httpPostJSON(url, body, headers) {
     try { data = JSON.parse(text) } catch { data = text }
     return { ok: r.ok, status: r.status, data }
   }
-  const r = await axiosClient.post(url, body, {
-    headers,
+
+  // axios + cookies del jar
+  const cookieStr = await jar.getCookieString(url)
+  const finalHeaders = { ...headers }
+  if (cookieStr) finalHeaders['Cookie'] = cookieStr
+
+  const r = await axios.post(url, body, {
+    headers: finalHeaders,
     validateStatus: () => true,
   })
   return { ok: r.status >= 200 && r.status < 300, status: r.status, data: r.data }
@@ -76,18 +96,18 @@ async function httpPostJSON(url, body, headers) {
 
 // ─── Endpoint ───
 module.exports = function (app) {
-  app.get('/dl/sp', async (req, res) => {
+  app.get('/api/spotify/download', async (req, res) => {
     const { url } = req.query
     if (!url) return res.status(400).json({ status: false, error: 'Falta ?url=' })
 
     try {
-      // 1. GET → CSRF + cookies
+      // 1. GET → CSRF + cookies en el jar
       const html = await httpGet('https://spotmate.online/en1')
       const match = html.match(/<meta name="csrf-token" content="([^"]+)"/)
       if (!match) throw new Error('No se pudo extraer CSRF token')
       const csrf = match[1]
 
-      // 2. POST → token + cookies
+      // 2. POST → token + cookies del jar
       const r = await httpPostJSON(
         'https://spotmate.online/getTrackData',
         { spotify_url: url },
