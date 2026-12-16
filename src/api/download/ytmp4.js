@@ -78,6 +78,35 @@ async function resolveVideo(url, quality) {
   return { media, title: res.title || null }
 }
 
+// prueba un link para saber si necesita apikey y si funciona
+async function probe(link) {
+  try {
+    const r = await http.get(link, {
+      headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0' },
+      responseType: 'arraybuffer',
+      maxRedirects: 0,
+      validateStatus: () => true,
+    })
+    const ct = String(r.headers['content-type'] || '').toLowerCase()
+    if (r.status === 401 || r.status === 403) {
+      const txt = Buffer.from(r.data || '').toString('utf8').toLowerCase()
+      if (txt.includes('api key') || txt.includes('apikey') || txt.includes('requerida')) {
+        return { ok: false, needsKey: true, status: r.status }
+      }
+      return { ok: false, needsKey: false, status: r.status }
+    }
+    if (r.status >= 300 && r.status < 400) {
+      return { ok: true, needsKey: false, status: r.status, location: r.headers.location }
+    }
+    if (r.status >= 200 && r.status < 300 && !ct.includes('json')) {
+      return { ok: true, needsKey: false, status: r.status }
+    }
+    return { ok: false, needsKey: false, status: r.status }
+  } catch (e) {
+    return { ok: false, needsKey: false, error: e.message }
+  }
+}
+
 async function downloadFile(url, dest) {
   const r = await http.get(url, {
     responseType: 'stream',
@@ -130,8 +159,16 @@ module.exports = function (app) {
 
       const r = await resolveVideo(ytUrl, q)
 
-      // direct=true → devuelve el link de orbitx sin descargar
+      // direct=true → probar el link de orbitx; si pide key, usar un proxy para agregar el header
       if (useDirect) {
+        const p = await probe(r.media)
+        const needsProxy = p.needsKey || !p.ok
+
+        // si necesita key, devolvemos un link a nuestro propio /proxy que agrega el header
+        const dl = needsProxy
+          ? `${req.protocol}://${req.get('host')}/dl/ytmp4/proxy?src=${encodeURIComponent(r.media)}`
+          : r.media
+
         return res.json({
           status: true,
           data: {
@@ -140,7 +177,8 @@ module.exports = function (app) {
             quality: q,
             format: 'mp4',
             direct: true,
-            dl: r.media,
+            proxied: needsProxy,
+            dl,
           },
         })
       }
@@ -169,6 +207,49 @@ module.exports = function (app) {
       })
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message || 'orbitx falló' })
+    }
+  })
+
+  // Proxy que agrega el header apikey y redirige/stream al link de orbitx
+  app.get('/dl/ytmp4/proxy', async (req, res) => {
+    try {
+      const { src } = req.query
+      if (!src) return res.status(400).json({ status: false, message: 'Falta ?src=' })
+
+      const r = await http.get(src, {
+        responseType: 'stream',
+        headers: { apikey: API_KEY, 'User-Agent': 'Mozilla/5.0' },
+        maxRedirects: 0,
+        validateStatus: () => true,
+      })
+
+      // si es redirect, seguir con el header apikey
+      if (r.status >= 300 && r.status < 400 && r.headers.location) {
+        r.data.destroy()
+        const next = r.headers.location.startsWith('http')
+          ? r.headers.location
+          : API_BASE + r.headers.location
+        return res.redirect(302, next)
+      }
+
+      if (r.status < 200 || r.status >= 300) {
+        r.data.destroy()
+        return res.status(r.status).json({ status: false, message: `Orbitx respondió ${r.status}` })
+      }
+
+      const ct = r.headers['content-type'] || 'video/mp4'
+      const cl = r.headers['content-length']
+      const cd = r.headers['content-disposition']
+
+      res.setHeader('Content-Type', ct)
+      if (cl) res.setHeader('Content-Length', cl)
+      if (cd) res.setHeader('Content-Disposition', cd)
+      res.setHeader('Accept-Ranges', 'bytes')
+
+      r.data.pipe(res)
+      r.data.on('error', () => res.destroy())
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 

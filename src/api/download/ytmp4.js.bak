@@ -96,7 +96,6 @@ async function downloadFile(url, dest) {
   return size
 }
 
-// helper: espera que el archivo exista antes de devolver el dl
 async function ensureExists(fp) {
   for (let i = 0; i < 10; i++) {
     if (fs.existsSync(fp)) return true
@@ -109,7 +108,7 @@ module.exports = function (app) {
 
   app.get('/dl/ytmp4', async (req, res) => {
     try {
-      const { url, quality = '360' } = req.query
+      const { url, quality = '360', direct = 'false' } = req.query
       if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
       const id = parseUrl(url)
@@ -118,6 +117,7 @@ module.exports = function (app) {
       }
       const ytUrl = `https://www.youtube.com/watch?v=${id}`
       const q = String(quality).replace('p', '')
+      const useDirect = String(direct).toLowerCase() === 'true'
 
       const opt = await getOptions(ytUrl)
       if (!opt.qualities.includes(q)) {
@@ -130,11 +130,26 @@ module.exports = function (app) {
 
       const r = await resolveVideo(ytUrl, q)
 
+      // direct=true → devuelve el link de orbitx sin descargar
+      if (useDirect) {
+        return res.json({
+          status: true,
+          data: {
+            title: r.title || opt.title || null,
+            thumbnail: opt.thumbnail || null,
+            quality: q,
+            format: 'mp4',
+            direct: true,
+            dl: r.media,
+          },
+        })
+      }
+
+      // direct=false → descarga al server y devuelve link local
       const filename = `${id}_${q}p_${Date.now()}.mp4`
       const dest = path.join(TMP, filename)
       const size = await downloadFile(r.media, dest)
 
-      // verificar que el archivo exista antes de devolver el link
       const ok = await ensureExists(dest)
       if (!ok) throw new Error('Archivo no quedó en disco')
 
@@ -145,8 +160,9 @@ module.exports = function (app) {
           thumbnail: opt.thumbnail || null,
           quality: q,
           format: 'mp4',
-          size,                 // bytes (int)
-          size_formatted: fmtSize(size),  // legible (ej "21.9 MB")
+          direct: false,
+          size,
+          size_formatted: fmtSize(size),
           file: filename,
           dl: `${req.protocol}://${req.get('host')}/stream/${filename}`,
         },
