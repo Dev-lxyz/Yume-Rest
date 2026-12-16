@@ -2,7 +2,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const vm = require('node:vm')
-const { Impit } = require('impit')
+const { Impit } = await import('impit')
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
 const ORIGIN = 'https://savefrom.co.id'
@@ -221,7 +221,7 @@ async function convertUrl(session, targetUrl) {
 }
 
 module.exports = function (app) {
-  // GET /savefrom?url=https://...
+  // GET /dl/savefrom?url=https://...
   app.get('/dl/savefrom', async (req, res) => {
     try {
       const { url } = req.query
