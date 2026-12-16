@@ -1,6 +1,5 @@
-const axios = require('axios')
+import axios from 'axios'
 
-// ─── Config ───
 const API = 'https://api.mangadex.org'
 const HDR = {
   'user-agent': 'mdx-JH/1.0 (personal use; axios)',
@@ -11,7 +10,6 @@ const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 let lastCall = 0
 
-// ─── Helpers ───
 const pick = (...vals) => {
   for (const v of vals) {
     if (v !== undefined && v !== null && v !== '') return v
@@ -95,7 +93,6 @@ const pickTitle = (o, l) => {
 
 const numCmp = (a, b) => parseFloat(a) - parseFloat(b)
 
-// ─── Mapear manga ───
 const mapManga = (m, setLang) => {
   const a = m.attributes || {}
   const rawRel = Array.isArray(m.relationships) ? m.relationships : []
@@ -171,7 +168,6 @@ const getManga = async (id, lang) => {
   return m
 }
 
-// ─── Feed de capítulos ───
 const feed = async (id, lang, o) => {
   const all = []
   let off = 0
@@ -269,10 +265,9 @@ const pickChapters = (list, spec) => {
   return Object.values(resMap)
 }
 
-// ─── Endpoints ───
-module.exports = function (app) {
+export default function (app) {
 
-  // GET /mangadex/search?q=...&lang=es-la&limit=10&page=1&nsfw=false&any=false
+  // ═══════════════ SEARCH ═══════════════
   app.get('/mangadex/search', async (req, res) => {
     try {
       const { q, lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
@@ -313,18 +308,10 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/popular?lang=es-la&limit=10&page=1
-  // GET /mangadex/top | /latest | /new
-  app.get('/mangadex/mode(popular|top|latest|new)', async (req, res) => {
+  // ═══════════════ RANKINGS ═══════════════
+  app.get('/mangadex/popular', async (req, res) => {
     try {
-      const mode = req.params.mode
       const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
-
-      let ordMode = 'followedCount'
-      if (mode === 'top') ordMode = 'rating'
-      else if (mode === 'latest') ordMode = 'latestUploadedChapter'
-      else if (mode === 'new') ordMode = 'createdAt'
-
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
       const fPage = Math.max(parseInt(page) || 1, 1)
       const isNsfw = nsfw === 'true' || nsfw === '1'
@@ -336,7 +323,7 @@ module.exports = function (app) {
         includes: ['cover_art', 'author', 'artist'],
         contentRating: getRatings({ nsfw: isNsfw }),
         hasAvailableChapters: 'true',
-        [`order[${ordMode}]`]: 'desc'
+        'order[followedCount]': 'desc'
       }
       if (!isAny) reqP.availableTranslatedLanguage = [lang]
 
@@ -346,7 +333,7 @@ module.exports = function (app) {
 
       res.json({
         status: true,
-        mode,
+        mode: 'popular',
         lang,
         total: pick(rData.total, 0),
         page: fPage,
@@ -358,7 +345,115 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/detail/id?lang=es-la
+  app.get('/mangadex/top', async (req, res) => {
+    try {
+      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
+      const fPage = Math.max(parseInt(page) || 1, 1)
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const isAny = any === 'true' || any === '1'
+
+      const reqP = {
+        limit: fLimit,
+        offset: (fPage - 1) * fLimit,
+        includes: ['cover_art', 'author', 'artist'],
+        contentRating: getRatings({ nsfw: isNsfw }),
+        hasAvailableChapters: 'true',
+        'order[rating]': 'desc'
+      }
+      if (!isAny) reqP.availableTranslatedLanguage = [lang]
+
+      const rData = await apiGet('/manga', reqP, 5)
+      const list = (Array.isArray(rData.data) ? rData.data : []).map(m => mapManga(m, lang))
+      await addStats(list)
+
+      res.json({
+        status: true,
+        mode: 'top',
+        lang,
+        total: pick(rData.total, 0),
+        page: fPage,
+        limit: fLimit,
+        results: list
+      })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  app.get('/mangadex/latest', async (req, res) => {
+    try {
+      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
+      const fPage = Math.max(parseInt(page) || 1, 1)
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const isAny = any === 'true' || any === '1'
+
+      const reqP = {
+        limit: fLimit,
+        offset: (fPage - 1) * fLimit,
+        includes: ['cover_art', 'author', 'artist'],
+        contentRating: getRatings({ nsfw: isNsfw }),
+        hasAvailableChapters: 'true',
+        'order[latestUploadedChapter]': 'desc'
+      }
+      if (!isAny) reqP.availableTranslatedLanguage = [lang]
+
+      const rData = await apiGet('/manga', reqP, 5)
+      const list = (Array.isArray(rData.data) ? rData.data : []).map(m => mapManga(m, lang))
+      await addStats(list)
+
+      res.json({
+        status: true,
+        mode: 'latest',
+        lang,
+        total: pick(rData.total, 0),
+        page: fPage,
+        limit: fLimit,
+        results: list
+      })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  app.get('/mangadex/new', async (req, res) => {
+    try {
+      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
+      const fPage = Math.max(parseInt(page) || 1, 1)
+      const isNsfw = nsfw === 'true' || nsfw === '1'
+      const isAny = any === 'true' || any === '1'
+
+      const reqP = {
+        limit: fLimit,
+        offset: (fPage - 1) * fLimit,
+        includes: ['cover_art', 'author', 'artist'],
+        contentRating: getRatings({ nsfw: isNsfw }),
+        hasAvailableChapters: 'true',
+        'order[createdAt]': 'desc'
+      }
+      if (!isAny) reqP.availableTranslatedLanguage = [lang]
+
+      const rData = await apiGet('/manga', reqP, 5)
+      const list = (Array.isArray(rData.data) ? rData.data : []).map(m => mapManga(m, lang))
+      await addStats(list)
+
+      res.json({
+        status: true,
+        mode: 'new',
+        lang,
+        total: pick(rData.total, 0),
+        page: fPage,
+        limit: fLimit,
+        results: list
+      })
+    } catch (err) {
+      res.json({ status: false, error: err.message })
+    }
+  })
+
+  // ═══════════════ DETAIL ═══════════════
   app.get('/mangadex/detail/:id', async (req, res) => {
     try {
       const { lang = 'id' } = req.query
@@ -391,7 +486,7 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/chapters/id?lang=es-la&allVersions=false
+  // ═══════════════ CHAPTERS ═══════════════
   app.get('/mangadex/chapters/:id', async (req, res) => {
     try {
       const { lang = 'id', allVersions, nsfw } = req.query
@@ -417,8 +512,8 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/read/chapterId?saver=false
-  app.get('/mangadex/read/chapterId', async (req, res) => {
+  // ═══════════════ READ ═══════════════
+  app.get('/mangadex/read/:chapterId', async (req, res) => {
     try {
       const { saver } = req.query
       const chId = (req.params.chapterId.match(UUID_REGEX) || [])[0]?.toLowerCase()
@@ -444,9 +539,8 @@ module.exports = function (app) {
     }
   })
 
-  // GET /mangadex/download/mangaId?chapters=all&lang=es-la&saver=false
-  // chapters puede ser: all | latest | first | 1-10 | 5 | 1,3,5
-  app.get('/mangadex/download/mangaId', async (req, res) => {
+  // ═══════════════ DOWNLOAD ═══════════════
+  app.get('/mangadex/download/:mangaId', async (req, res) => {
     try {
       const { chapters, lang = 'id', saver, nsfw } = req.query
       const mId = (req.params.mangaId.match(UUID_REGEX) || [])[0]?.toLowerCase()
