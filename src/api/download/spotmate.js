@@ -1,66 +1,57 @@
-// src/api/api/spotify.js
+// src/api/download/spotmate.js
 const { Impit } = require('impit')
-const { CookieJar } = require('tough-cookie')
+
+const impit = new Impit({ browser: 'chrome' })
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36'
 
 module.exports = function (app) {
   app.get('/dl/sp', async (req, res) => {
-    const { url } = req.query;
-    if (!url) {
-      return res.status(400).json({ status: false, error: 'Falta el parámetro "url"' });
-    }
-
-    // 1. Crear un CookieJar para persistir cookies entre peticiones
-    const cookieJar = new CookieJar();
-
-    // 2. Instanciar impit con un navegador (ej. chrome) y el cookieJar
-    const impit = new Impit({
-      browser: "chrome",
-      cookieJar: cookieJar,
-    });
+    const { url } = req.query
+    if (!url) return res.status(400).json({ status: false, error: 'Falta ?url=' })
 
     try {
-      // 3. Primera petición: obtener la página y las cookies de sesión
-      const homeResponse = await impit.fetch('https://spotmate.online/en1');
-      const homeHtml = await homeResponse.text();
+      // 1. GET → página + token CSRF + cookies de sesión
+      const homeRes = await impit.fetch('https://spotmate.online/en1')
+      const html = await homeRes.text()
 
-      // Extraer el token CSRF del meta tag (como ya hacías)
-      const csrfMatch = homeHtml.match(/<meta name="csrf-token" content="([^"]+)"/);
-      if (!csrfMatch) {
-        throw new Error('No se pudo obtener el token CSRF del HTML');
-      }
-      const csrfToken = csrfMatch[1];
+      const match = html.match(/<meta name="csrf-token" content="([^"]+)"/)
+      if (!match) throw new Error('No se pudo obtener CSRF token')
+      const csrf = match[1]
 
-      // (Opcional) Si el token viene en una cookie XSRF-TOKEN, puedes usarla directamente
-      const xsrfCookie = await cookieJar.getCookieString('https://spotmate.online');
-      console.log('[SPOTIFY] Cookies obtenidas:', xsrfCookie);
-
-      // 4. Segunda petición: POST con el token CSRF y las cookies (impit las envía automáticamente)
-      const response = await impit.fetch('https://spotmate.online/getTrackData', {
+      // 2. POST → impit mantiene cookies automáticamente
+      const postRes = await impit.fetch('https://spotmate.online/getTrackData', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': csrfToken, // O 'X-XSRF-TOKEN' si usas la cookie
+          'X-CSRF-TOKEN': csrf,
+          'User-Agent': UA,
+          'Accept': 'application/json, text/plain, */*',
+          'Origin': 'https://spotmate.online',
+          'Referer': 'https://spotmate.online/en1',
         },
-        body: JSON.stringify({
-          spotify_url: url,
-        }),
-      });
+        body: JSON.stringify({ spotify_url: url }),
+      })
 
-      const data = await response.json();
+      const text = await postRes.text()
+      let data
+      try { data = JSON.parse(text) } catch { data = { raw: text } }
 
-      if (!response.ok) {
-        throw new Error(data.message || `Error HTTP: ${response.status}`);
+      if (!postRes.ok) {
+        return res.status(postRes.status).json({
+          status: false,
+          error: 'No se pudo procesar la URL.',
+          details: data,
+        })
       }
 
-      res.json({ status: true, data: data });
-
-    } catch (error) {
-      console.error('[SPOTIFY] Error:', error.message);
+      res.json({ status: true, data })
+    } catch (e) {
       res.status(500).json({
         status: false,
         error: 'No se pudo procesar la URL.',
-        details: error.message,
-      });
+        details: e.message,
+      })
     }
-  });
-};
+  })
+}
