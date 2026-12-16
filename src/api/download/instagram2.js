@@ -1,4 +1,4 @@
-import cheerio from 'cheerio'
+import * as cheerio from 'cheerio'
 import CryptoJS from 'crypto-js'
 import axios from 'axios'
 
