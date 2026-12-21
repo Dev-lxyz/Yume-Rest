@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { MPEGDecoder } from 'mpg123-decoder'
+import FFT from 'fft.js'
 
 export default function (app) {
 
@@ -9,9 +10,9 @@ export default function (app) {
 
   const SAMPLE_RATE = 16000
   const FRAME = 2048
-  const HOP = 128
+  const HOP = 256
   const BINS = FRAME / 2 + 1
-  const HISTORY = 256
+  const HISTORY = 128
   const PEAK_LAG = 45
   const REF_LAG = 48
   const FREQ_NEIGHBOURS = [2, 3, 6, 9]
@@ -22,7 +23,7 @@ export default function (app) {
   const MIN_POWER = 1 / 64
   const BAND_MARKERS = [0x60030040, 0x60030041, 0x60030042, 0x60030043]
   const SIG_PREFIX = 'data:audio/vnd.shazam.sig;base64,'
-  const DEFAULT_SEGMENT = 12
+  const DEFAULT_SEGMENT = 5
 
   let decoder = null
 
@@ -35,51 +36,8 @@ export default function (app) {
 
   const bandOf = hz => (hz >= 250 && hz <= 519 ? 0 : hz >= 520 && hz <= 1449 ? 1 : hz >= 1450 && hz <= 3499 ? 2 : hz >= 3500 && hz <= 5500 ? 3 : -1)
 
-  const buildFft = (n) => {
-    const rev = new Uint32Array(n)
-    let bits = 0
-    while ((1 << bits) < n) bits++
-    for (let i = 0; i < n; i++) {
-      let r = 0
-      for (let b = 0; b < bits; b++) r = (r << 1) | ((i >> b) & 1)
-      rev[i] = r
-    }
-    const cos = new Float64Array(n / 2)
-    const sin = new Float64Array(n / 2)
-    for (let i = 0; i < n / 2; i++) {
-      cos[i] = Math.cos((2 * Math.PI * i) / n)
-      sin[i] = Math.sin((2 * Math.PI * i) / n)
-    }
-    return (re, im) => {
-      for (let i = 0; i < n; i++) {
-        const j = rev[i]
-        if (j > i) {
-          const tr = re[i]; re[i] = re[j]; re[j] = tr
-          const ti = im[i]; im[i] = im[j]; im[j] = ti
-        }
-      }
-      for (let len = 2; len <= n; len *= 2) {
-        const half = len / 2
-        const step = n / len
-        for (let i = 0; i < n; i += len) {
-          for (let k = 0; k < half; k++) {
-            const wr = cos[k * step]
-            const wi = -sin[k * step]
-            const a = i + k
-            const b = a + half
-            const tr = re[b] * wr - im[b] * wi
-            const ti = re[b] * wi + im[b] * wr
-            re[b] = re[a] - tr
-            im[b] = im[a] - ti
-            re[a] += tr
-            im[a] += ti
-          }
-        }
-      }
-    }
-  }
-
-  const fft = buildFft(FRAME)
+  const fftInstance = new FFT(FRAME)
+  const fftOut = fftInstance.createComplexArray()
 
   const hann = new Float64Array(FRAME)
   for (let i = 0; i < FRAME; i++) hann[i] = Math.sin((Math.PI * (i + 1)) / (FRAME + 1)) ** 2
@@ -114,21 +72,27 @@ export default function (app) {
     }
     const peaks = [[], [], [], []]
     const frame = new Float64Array(FRAME)
-    const re = new Float64Array(FRAME)
-    const im = new Float64Array(FRAME)
+    const realInput = new Float64Array(FRAME)
     const slot = lag => ((count - 1 - lag + HISTORY * 4) % HISTORY + HISTORY) % HISTORY
     let count = 0
+
     while (count < total) {
       const base = count * HOP
       for (let i = 0; i < FRAME; i++) {
         const idx = base + i
-        frame[i] = idx < samples.length ? samples[idx] * hann[i] : 0
+        realInput[i] = idx < samples.length ? samples[idx] * hann[i] : 0
       }
-      re.set(frame)
-      im.fill(0)
-      fft(re, im)
+
+      fftInstance.realTransform(fftOut, realInput)
+      fftInstance.completeSpectrum(fftOut)
+
       const power = new Float64Array(BINS)
-      for (let i = 0; i < BINS; i++) power[i] = Math.max((re[i] * re[i] + im[i] * im[i]) / 131072, 1e-10)
+      for (let i = 0; i < BINS; i++) {
+        const re = fftOut[2 * i]
+        const im = fftOut[2 * i + 1]
+        power[i] = Math.max((re * re + im * im) / 131072, 1e-10)
+      }
+
       const spread = Float64Array.from(power)
       for (let i = 0; i < BINS - 2; i++) spread[i] = Math.max(power[i], power[i + 1], power[i + 2])
       count++
@@ -138,6 +102,7 @@ export default function (app) {
       }
       powerHistory[slot(0)] = power
       spreadHistory[slot(0)] = spread
+
       if (count > PEAK_LAG) {
         const frameIndex = count - 1 - PEAK_LAG
         const candidate = powerHistory[slot(PEAK_LAG)]
@@ -360,23 +325,15 @@ export default function (app) {
 
     for (const a of actions) {
       if (a.type !== 'uri' || !a.uri) continue
-
       const uri = a.uri
       const provider = (a.provider || '').toLowerCase()
 
-      if (/open\.spotify\.com/.test(uri)) {
-        links.spotify = { uri, provider: 'spotify' }
-      } else if (/deezer\.com/.test(uri)) {
-        links.deezer = { uri, provider: 'deezer' }
-      } else if (/music\.apple\.com/.test(uri)) {
-        links.apple = { uri, provider: 'apple' }
-      } else if (/youtube\.com|youtu\.be/.test(uri)) {
-        links.youtube = { uri, provider: 'youtube' }
-      } else if (/audio-ssl|\.m4a|\.mp3/.test(uri)) {
-        links.preview = { uri, provider: 'preview' }
-      } else if (provider && !links[provider]) {
-        links[provider] = { uri, provider }
-      }
+      if (/open\.spotify\.com/.test(uri)) links.spotify = { uri, provider: 'spotify' }
+      else if (/deezer\.com/.test(uri)) links.deezer = { uri, provider: 'deezer' }
+      else if (/music\.apple\.com/.test(uri)) links.apple = { uri, provider: 'apple' }
+      else if (/youtube\.com|youtu\.be/.test(uri)) links.youtube = { uri, provider: 'youtube' }
+      else if (/audio-ssl|\.m4a|\.mp3/.test(uri)) links.preview = { uri, provider: 'preview' }
+      else if (provider && !links[provider]) links[provider] = { uri, provider }
     }
 
     return links
