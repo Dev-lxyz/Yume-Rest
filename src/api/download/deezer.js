@@ -1,7 +1,7 @@
 
-const axios = require('axios')
+import axios from 'axios'
 
-module.exports = function (app) {
+export default function (app) {
   const BASE_URL = 'https://deezdownloaders.com'
   const UA = 'Mozilla/5.0 (Linux; Android 16; SM-F966B Build) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
 
