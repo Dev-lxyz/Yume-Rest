@@ -40,7 +40,6 @@ export default function (app) {
     try {
       const {
         url,
-        server = '1',
         expire = 10,
         format = '720p'
       } = req.query
@@ -61,41 +60,25 @@ export default function (app) {
         })
       }
 
-      if (!['1', '2'].includes(String(server))) {
-        return res.status(400).json({
-          status: false,
-          message: 'Servidor inválido. Usa 1 o 2'
-        })
-      }
-
       const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
 
-      let d
-      let downloadUrl
-      let size = null
-      let quality = null
-      let fileFormat = 'mp4'
-      let filename = null
-
-      if (String(server) === '1') {
+      const server1 = async () => {
         const r = await axios.get(API_MP4, {
           params: { url: youtubeUrl, key: KEY },
           timeout: TIMEOUT
         })
 
         if (!r.data?.status || !r.data?.data?.dl) {
-          throw new Error(r.data?.message || 'El servidor 1 no pudo descargar el video')
+          throw new Error(r.data?.message || 'Evogb no pudo descargar el video')
         }
 
-        d = r.data.data
-
-        quality = d.quality || null
-        fileFormat = d.format || 'mp4'
-        size = d.size || await getSize(d.dl)
-        filename = d.filename || null
+        const d = r.data.data
 
         const cloud = await axios.get(API_CLOUD, {
-          params: { url: d.dl, expire },
+          params: {
+            url: d.dl,
+            expire
+          },
           timeout: TIMEOUT
         })
 
@@ -103,50 +86,74 @@ export default function (app) {
           throw new Error(cloud.data?.message || 'Nexus Cloud no pudo generar el enlace')
         }
 
-        downloadUrl = cloud.data.data.dl
-      } else {
-        const r = await axios.get(API_SAVETUBE, {
-          params: { url: youtubeUrl, format },
-          timeout: TIMEOUT
-        })
-
-        if (!r.data?.status || !r.data?.data?.dl) {
-          throw new Error(r.data?.message || 'El servidor 2 no pudo descargar el video')
-        }
-
-        d = r.data.data
-
-        quality = d.quality || d.label || null
-        fileFormat = d.format || d.extension || 'mp4'
-        size = d.size || await getSize(d.downloadUrl || d.dl)
-        filename = d.filename || null
-        downloadUrl = d.dl
-      }
-
-      return res.json({
-        status: true,
-        data: {
-          server: `server ${server}`,
-          id: videoId,
+        return {
+          server: 'server 1',
           title: d.title || null,
           author: d.author || d.author_name || null,
           duration: d.duration || null,
           thumbnail: d.thumbnail || d.thumbnail_url || null,
-          quality,
-          format: fileFormat,
-          size,
-          filename,
-          dl: downloadUrl,
+          quality: d.quality || null,
+          format: d.format || 'mp4',
+          size: d.size || await getSize(d.dl),
+          filename: d.filename || null,
+          dl: cloud.data.data.dl
+        }
+      }
+
+      const server2 = async () => {
+        const r = await axios.get(API_SAVETUBE, {
+          params: {
+            url: youtubeUrl,
+            format
+          },
+          timeout: TIMEOUT
+        })
+
+        if (!r.data?.status || !r.data?.data?.dl) {
+          throw new Error(r.data?.message || 'SaveTube no pudo descargar el video')
+        }
+
+        const d = r.data.data
+
+        return {
+          server: 'server 2',
+          title: d.title || null,
+          author: d.author || d.author_name || null,
+          duration: d.duration || null,
+          thumbnail: d.thumbnail || d.thumbnail_url || null,
+          quality: d.quality || d.label || null,
+          format: d.format || d.extension || 'mp4',
+          size: d.size || await getSize(d.downloadUrl || d.dl),
+          filename: d.filename || null,
+          dl: d.dl
+        }
+      }
+
+      const result = await Promise.any([
+        server1(),
+        server2()
+      ])
+
+      return res.json({
+        status: true,
+        data: {
+          id: videoId,
+          ...result,
           time_ms: Date.now() - start
         }
       })
+
     } catch (error) {
+      const errors = error.errors || [error]
+
       return res.status(500).json({
         status: false,
-        message: error.message,
-        code: error.code || null,
-        httpStatus: error.response?.status || null,
-        response: error.response?.data || null,
+        message: 'Los dos servidores fallaron',
+        errors: errors.map(e => ({
+          message: e.message,
+          code: e.code || null,
+          httpStatus: e.response?.status || null
+        })),
         time_ms: Date.now() - start
       })
     }
