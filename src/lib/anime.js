@@ -1,6 +1,6 @@
-const axios = require("axios");
-const cheerio = require("cheerio");
-const { JSDOM } = require("jsdom");
+import axios from "axios";
+import cheerio from "cheerio";
+import { JSDOM } from "jsdom";
 
 async function getScript(url) {
   try {
@@ -8,7 +8,7 @@ async function getScript(url) {
     const html = await response.text();
     const { document } = new JSDOM(html).window;
     const scripts = document.querySelectorAll('script');
-    return Array.from(scripts).map(script => script.innerHTML).join(' ');  
+    return Array.from(scripts).map(script => script.innerHTML).join(' ');
   } catch (error) {
     console.error('Error:', error);
   }
@@ -171,7 +171,7 @@ async function search(query) {
   return results;
 }
 
-module.exports = {
+export {
   download,
   detail,
   search
