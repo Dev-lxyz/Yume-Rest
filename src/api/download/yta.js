@@ -181,7 +181,7 @@ import axios from 'axios'
 export default function (app) {
 
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
-  const API_BASE = process.env.SHADOW || ''
+  const API_BASE = 'http://170.205.28.210:26935'
 
   const client = axios.create({
     timeout: 120000,
