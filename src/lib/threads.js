@@ -1,8 +1,10 @@
+// threads.js
 import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { gotScraping } from 'got-scraping';
 
 const BASE_URL = 'https://www.threads.com';
-const DEFAULT_USER_AGENT = 'Googlebot/2.1 (+http://www.google.com/bot.html)';
+const CRAWLER_UA = 'Googlebot/2.1 (+http://www.google.com/bot.html)';
 
 const jsonScripts = (html) => [...html.matchAll(/<script[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)]
   .flatMap(([, body]) => {
@@ -20,17 +22,45 @@ const walk = (value, visit) => {
   Object.values(value).forEach((child) => walk(child, visit));
 };
 
+// ✅ Cliente got-scraping configurado para Threads
+// - User-Agent de crawler (Googlebot) para obtener HTML con datos SSR
+// - Headers Sec-Fetch-* completos para evitar shell vacía
+// - HTTP/2 forzado para fingerprint coherente
+const threadsClient = gotScraping.extend({
+  http2: true,
+  useHeaderGenerator: false, // Desactivamos el generador automático
+  headers: {
+    'user-agent': CRAWLER_UA,
+    'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'accept-language': 'en-US,en;q=0.9',
+    'sec-fetch-dest': 'document',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-site': 'none',
+    'sec-fetch-user': '?1',
+  },
+  timeout: { request: 30000 },
+  retry: {
+    limit: 3,
+    statusCodes: [403, 429, 500, 502, 503],
+  },
+});
+
 const fetchPage = async (path, options = {}) => {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: {
-      'user-agent': options.userAgent ?? DEFAULT_USER_AGENT,
-      accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'accept-language': options.language ?? 'en-US,en;q=0.9',
-      ...options.headers
+  const url = `${BASE_URL}${path}`;
+  try {
+    const response = await threadsClient.get(url, {
+      headers: {
+        ...(options.language ? { 'accept-language': options.language } : {}),
+        ...options.headers,
+      },
+    });
+    return response.body;
+  } catch (err) {
+    if (err.response) {
+      throw new Error(`Threads HTTP ${err.response.statusCode} for ${path}`);
     }
-  });
-  if (!response.ok) throw new Error(`Threads HTTP ${response.status} for ${path}`);
-  return response.text();
+    throw err;
+  }
 };
 
 const largest = (candidates = []) => [...candidates]
@@ -127,6 +157,17 @@ const extensionFor = (url, contentType, fallback) => {
   return fallback;
 };
 
+// ✅ Descarga de media también con got-scraping (misma huella TLS/HTTP2)
+const mediaClient = gotScraping.extend({
+  http2: true,
+  useHeaderGenerator: false,
+  headers: {
+    'user-agent': CRAWLER_UA,
+  },
+  timeout: { request: 60000 },
+  retry: { limit: 2, statusCodes: [403, 429, 500, 502, 503] },
+});
+
 export const download = async (username, directory, options = {}) => {
   const { user, threads } = await stalk(username, options);
   const targets = new Map();
@@ -146,10 +187,9 @@ export const download = async (username, directory, options = {}) => {
   const saved = [];
   for (const target of targets.values()) {
     if (options.limit != null && saved.length >= options.limit) break;
-    const response = await fetch(target.url, { headers: { 'user-agent': options.userAgent ?? DEFAULT_USER_AGENT } });
-    if (!response.ok) throw new Error(`Threads media HTTP ${response.status}: ${target.url}`);
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const file = join(directory, `${target.name}${extensionFor(target.url, response.headers.get('content-type'), target.kind === 'video' ? '.mp4' : '.jpg')}`);
+    const response = await mediaClient.get(target.url, { responseType: 'buffer' });
+    const buffer = response.body;
+    const file = join(directory, `${target.name}${extensionFor(target.url, response.headers['content-type'], target.kind === 'video' ? '.mp4' : '.jpg')}`);
     await writeFile(file, buffer);
     saved.push({ file, kind: target.kind, url: target.url, bytes: buffer.length });
   }

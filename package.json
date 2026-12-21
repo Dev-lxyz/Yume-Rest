@@ -30,7 +30,8 @@
     "jsdom": "latest",
     "uuid": "^14.0.3",
     "shazamio-core": "latest",
-    "impit": "latest"
+    "impit": "latest",
+    "got-scraping": "latest"
   },
   "keywords": [
     "nexus_light",
