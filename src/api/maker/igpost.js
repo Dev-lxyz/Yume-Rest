@@ -4,13 +4,13 @@ import path from 'path'
 
 export default function (app) {
 
-  const fontPath = path.join(__dirname, 'font', 'Poppins-SemiBold.ttf')
+  const fontPath = path.join(import.meta.dirname, 'font', 'Poppins-SemiBold.ttf')
 
   async function loadAssets() {
     if (!fs.existsSync(fontPath)) {
       const res = await fetch('https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-SemiBold.ttf')
       const buf = Buffer.from(await res.arrayBuffer())
-      fs.mkdirSync(path.join(__dirname, 'font'), { recursive: true })
+      fs.mkdirSync(path.join(import.meta.dirname, 'font'), { recursive: true })
       fs.writeFileSync(fontPath, buf)
     }
     GlobalFonts.registerFromPath(fontPath, 'Poppins')
@@ -63,7 +63,6 @@ export default function (app) {
 
       const buffer = await fakePost(pp, username, media)
 
-      // ← Devolver imagen directo
       res.setHeader('Content-Type', 'image/png')
       res.setHeader('Content-Disposition', 'inline; filename="igpost.png"')
       res.send(buffer)
