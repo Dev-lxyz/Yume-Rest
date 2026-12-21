@@ -9,7 +9,6 @@ const FRAME = 'https://frame.y2meta-uk.com'
 const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'
 
 const VIDEO_QUALITIES = [1080, 720, 480, 360, 240, 144]
-const AUDIO_BITRATES = [320, 256, 128]
 
 const FILE_TTL = 60 * 1000
 const TMP = path.join(process.cwd(), 'tmp_yt')
@@ -38,16 +37,18 @@ function scheduleCleanup(filename) {
 const httpClient = axios.create({
   timeout: 300000,
   validateStatus: () => true,
-  maxContentLength: 2 * 1024 * 1024 * 1024,
-  maxBodyLength: 2 * 1024 * 1024 * 1024,
-  httpAgent: new http.Agent({ keepAlive: true, maxSockets: 32 }),
-  httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 32 }),
+  maxContentLength: Infinity,
+  maxBodyLength: Infinity,
+  httpAgent: new http.Agent({ keepAlive: true, maxSockets: 64 }),
+  httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 64 }),
   headers: {
     'User-Agent': UA,
     'Referer': FRAME + '/',
     'Origin': FRAME
   }
 })
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const TTL = 60000
 const cache = new Map()
@@ -114,25 +115,31 @@ async function downloadFile(url, dest) {
   })
 
   if (r.status < 200 || r.status >= 300) {
+    r.data.destroy()
     throw new Error(`Download HTTP ${r.status}`)
   }
 
   await new Promise((resolve, reject) => {
-    const w = fs.createWriteStream(dest)
-    r.data.pipe(w)
-    w.on('finish', resolve)
-    w.on('error', reject)
+    const writer = fs.createWriteStream(dest)
+    r.data.pipe(writer)
+    writer.on('finish', resolve)
+    writer.on('error', reject)
     r.data.on('error', reject)
+  }).catch(err => {
+    if (fs.existsSync(dest)) fs.unlinkSync(dest)
+    throw err
   })
 
   const size = fs.statSync(dest).size
-  if (!size) throw new Error('Archivo vacío')
+  if (!size) { fs.unlinkSync(dest); throw new Error('Archivo vacío') }
   return size
 }
 
 export default function (app) {
 
   app.get('/dl/ytv', async (req, res) => {
+    let dest = null
+
     try {
       const { url, quality = '360' } = req.query
 
@@ -150,11 +157,14 @@ export default function (app) {
         })
       }
 
+      const start = Date.now()
+
       const key = await getKey(vid)
       const data = await convert(vid, 'mp4', q, 128, key)
 
       const filename = `${vid}_${q}p_${Date.now()}.mp4`
-      const dest = path.join(TMP, filename)
+      dest = path.join(TMP, filename)
+
       const size = await downloadFile(data.url, dest)
 
       scheduleCleanup(filename)
@@ -163,21 +173,31 @@ export default function (app) {
         status: true,
         data: {
           title: data.filename || null,
+          videoId: vid,
           format: 'mp4',
+          type: 'video',
           quality: `${q}p`,
+          extension: 'mp4',
           mimetype: mimeOf('mp4'),
           size,
+          filename,
+          duration_ms: Date.now() - start,
           file: filename,
-          dl: `${req.protocol}://${req.get('host')}/stream/${filename}`,
+          dl: `${req.protocol}://${req.get('host')}/stream/${encodeURIComponent(filename)}`,
           expires_in: '1 minuto'
         }
       })
+
     } catch (err) {
-      return res.status(500).json({ status: false, message: err.message })
+      if (dest && fs.existsSync(dest)) fs.unlinkSync(dest)
+      return res.status(500).json({
+        status: false,
+        creator: "Nexu's Light",
+        message: err.message || 'cnv.cx falló'
+      })
     }
   })
 
-  // ═══════════════ STREAM (range support) ═══════════════
   app.get('/stream/:file', (req, res) => {
     try {
       const file = path.basename(req.params.file)
@@ -188,20 +208,25 @@ export default function (app) {
       }
 
       const stat = fs.statSync(fp)
-      const range = req.headers.range
       const ext = path.extname(file).slice(1).toLowerCase()
-      const mime = mimeOf(ext) || 'application/octet-stream'
+      const mimeTypes = {
+        mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac',
+        flac: 'audio/flac', opus: 'audio/opus', ogg: 'audio/ogg',
+        wav: 'audio/wav', webm: 'video/webm',
+        mov: 'video/quicktime', mp4: 'video/mp4'
+      }
 
-      res.setHeader('Content-Type', mime)
+      res.setHeader('Content-Type', mimeTypes[ext] || mimeOf(ext) || 'application/octet-stream')
       res.setHeader('Accept-Ranges', 'bytes')
       res.setHeader('Content-Disposition', `inline; filename="${file}"`)
 
+      const range = req.headers.range
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-')
-        const start = parseInt(parts[0], 10)
-        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1
+        const start = Number(parts[0])
+        const end = parts[1] ? Number(parts[1]) : stat.size - 1
 
-        if (isNaN(start) || isNaN(end) || start > end || start >= stat.size) {
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= stat.size) {
           res.setHeader('Content-Range', `bytes */${stat.size}`)
           return res.status(416).end()
         }
@@ -209,11 +234,11 @@ export default function (app) {
         res.status(206)
         res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`)
         res.setHeader('Content-Length', end - start + 1)
-        fs.createReadStream(fp, { start, end }).pipe(res)
-      } else {
-        res.setHeader('Content-Length', stat.size)
-        fs.createReadStream(fp).pipe(res)
+        return fs.createReadStream(fp, { start, end }).pipe(res)
       }
+
+      res.setHeader('Content-Length', stat.size)
+      return fs.createReadStream(fp).pipe(res)
     } catch (err) {
       return res.status(500).json({ status: false, message: err.message })
     }

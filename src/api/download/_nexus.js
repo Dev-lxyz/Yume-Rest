@@ -1,9 +1,8 @@
-// src/api/download/savenow.js
-const axios = require('axios')
-const fs = require('node:fs')
-const path = require('node:path')
-const http = require('node:http')
-const https = require('node:https')
+import axios from 'axios'
+import fs from 'node:fs'
+import path from 'node:path'
+import http from 'node:http'
+import https from 'node:https'
 
 const BASE = 'https://p.savenow.to'
 const APIKEY = 'dfcb6d76f2f6a9894gjkege8a4ab232222'
@@ -87,10 +86,9 @@ function safeName(name) {
     .slice(0, 80) || 'video'
 }
 
-// slug tipo "hola_remix_720p" — minúsculas, espacios/símbolos → _
 function slugName(title, quality, type) {
   const base = String(title || 'video')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quita tildes
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
@@ -152,7 +150,7 @@ async function downloadFile(url, dest) {
   return size
 }
 
-module.exports = function (app) {
+export default function (app) {
 
   app.get('/api/dl/youtube', async (req, res) => {
     let dest = null
@@ -160,7 +158,7 @@ module.exports = function (app) {
     try {
       const { url, format = 'mp3' } = req.query
 
-      if (!url) return res.status(400).json({ status: false, message: 'Falta paramtero ?url=' })
+      if (!url) return res.status(400).json({ status: false, message: 'Falta ?url=' })
 
       const id = parseUrl(url)
       if (!id) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
@@ -187,7 +185,6 @@ module.exports = function (app) {
       const type = AUDIO_FORMATS.includes(selected.toLowerCase()) ? 'audio' : 'video'
       const quality = type === 'audio' ? selected.toUpperCase() : `${selected}p`
 
-      // filename tipo "hola_remix_720p" / "hola_remix_MP3_audio"
       const slug = slugName(title, quality, type)
       const filename = `${slug}.${ext}`
 
