@@ -1,14 +1,16 @@
-import axios from 'axios'
 
-export default function (app) {
+const axios = require('axios')
 
+module.exports = function (app) {
   const BASE_URL = 'https://deezdownloaders.com'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+  const UA = 'Mozilla/5.0 (Linux; Android 16; SM-F966B Build) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
 
   const client = axios.create({
     timeout: 30000,
-    headers: { 'User-Agent': UA },
-    validateStatus: () => true
+    validateStatus: () => true,
+    headers: {
+      'User-Agent': UA
+    }
   })
 
   const QUALITIES = ['MP3_128', 'MP3_320', 'FLAC']
@@ -30,23 +32,46 @@ export default function (app) {
       throw new Error('URL inválida: debe ser un link de deezer.com o un ID numérico')
     }
 
-    if (str.includes('?')) str = str.split('?')[0]
-    return str
+    return str.split('?')[0]
   }
 
-  async function getTrackInfo(deezerUrl) {
-    const res = await client.get(`${BASE_URL}/api/track.php`, {
-      params: { url: deezerUrl },
-      headers: { 'User-Agent': UA, Referer: `${BASE_URL}/` }
+  async function getSession() {
+    const home = await client.get(`${BASE_URL}/`, {
+      headers: { 'User-Agent': UA }
     })
 
-    if (res.status !== 200) {
-      throw new Error(`HTTP Error ${res.status}: no se pudo obtener la info del track`)
+    const html = typeof home.data === 'string'
+      ? home.data
+      : String(home.data || '')
+
+    const ticket = html.match(/PAGE_TICKET\s*=\s*"([^"]+)"/)?.[1]
+
+    if (!ticket) {
+      throw new Error('No se pudo obtener PAGE_TICKET')
     }
 
+    const cookies = home.headers['set-cookie'] || []
+    const cookie = cookies.map(c => c.split(';')[0]).join('; ')
+
+    return {
+      'User-Agent': UA,
+      'X-Page-Ticket': ticket,
+      'Referer': `${BASE_URL}/`,
+      'X-Requested-With': 'XMLHttpRequest',
+      'Cookie': cookie
+    }
+  }
+
+  async function getTrackInfo(deezerUrl, headers) {
+    const res = await client.get(`${BASE_URL}/api/track.php`, {
+      params: { url: deezerUrl },
+      headers
+    })
+
     const data = res.data
-    if (!data || !data.name) {
-      throw new Error('Track no encontrado o link no soportado')
+
+    if (res.status !== 200 || !data || !data.name) {
+      throw new Error(data?.reason || data?.message || `Track no encontrado (HTTP ${res.status})`)
     }
 
     return {
@@ -62,12 +87,13 @@ export default function (app) {
   }
 
   async function downloadTrack(deezerUrl, quality = 'MP3_128') {
-    const trackInfo = await getTrackInfo(deezerUrl)
+    const headers = await getSession()
+    const track = await getTrackInfo(deezerUrl, headers)
 
     const payload = new URLSearchParams({
-      name: clean(trackInfo.name),
-      artist: clean(trackInfo.artist),
-      url: trackInfo.url,
+      name: clean(track.name),
+      artist: clean(track.artist),
+      url: deezerUrl,
       token: 'none',
       zip_download: 'false',
       quality
@@ -78,71 +104,66 @@ export default function (app) {
       payload.toString(),
       {
         headers: {
-          'User-Agent': UA,
+          ...headers,
           'Referer': `${BASE_URL}/track.php`,
           'Origin': BASE_URL,
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'X-Requested-With': 'XMLHttpRequest'
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
         }
       }
     )
 
-    if (res.status !== 200) {
-      throw new Error(`Downloader HTTP Error: ${res.status}`)
-    }
-
     const data = res.data
-    if (!data || !data.success || !data.dlink) {
-      throw new Error(data?.reason || 'No se pudo generar el link de descarga desde deezdownloaders.com')
+
+    if (res.status !== 200 || !data?.success || !data?.dlink) {
+      throw new Error(data?.reason || data?.message || `No se pudo generar el enlace (HTTP ${res.status})`)
     }
 
     return {
-      title: trackInfo.name,
-      artist: trackInfo.artist,
-      album: trackInfo.album,
-      duration: trackInfo.duration,
-      releaseDate: trackInfo.releaseDate,
-      thumbnail: trackInfo.thumbnail,
+      title: track.name,
+      artist: track.artist,
+      album: track.album,
+      duration: track.duration,
+      releaseDate: track.releaseDate,
+      thumbnail: track.thumbnail,
+      trackPosition: track.trackPosition,
       quality,
       downloadUrl: data.dlink,
-      sourceUrl: trackInfo.url
+      sourceUrl: track.url
     }
   }
 
   app.get('/dl/deezer', async (req, res) => {
     try {
       const { url, id, quality = 'MP3_128' } = req.query
-
       const input = url || id
 
       if (!input) {
         return res.json({
           status: false,
-          message: '❀ Falta parametro ?url= (link Deezer) o ?id='
+          message: 'Falta parametro ?url= o ?id='
         })
       }
 
       if (!QUALITIES.includes(quality)) {
         return res.json({
           status: false,
-          message: `❀ quality inválida. Usa: ${QUALITIES.join(', ')}`
+          message: `Quality inválida. Usa: ${QUALITIES.join(', ')}`
         })
       }
 
       const deezerUrl = normalizeInput(input)
       const result = await downloadTrack(deezerUrl, quality)
 
-      res.json({
+      return res.json({
         status: true,
         data: result
       })
 
     } catch (err) {
-      res.json({
+      return res.status(500).json({
         status: false,
         message: err.message
       })
     }
   })
-
 }
