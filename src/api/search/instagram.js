@@ -82,7 +82,7 @@ export default function (app) {
     }
   }
 
-  app.get("/search/reels", async (req, res) => {
+  app.get("/search/instagram", async (req, res) => {
     try {
       const {
         q,

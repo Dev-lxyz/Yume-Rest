@@ -43,14 +43,15 @@ export default function (app) {
       }
 
       const started = Date.now()
-      const url = `${BASE}/search?q=${encodeURIComponent(keyword)}&key=${API_KEY}&client_key=tenor_web&searchfilter=sticker&limit=${lim}`
+      // ARREGLADO: -sticker para que no de stickers, y media_filter HD
+      const url = `${BASE}/search?q=${encodeURIComponent(keyword)}&key=${API_KEY}&client_key=tenor_web&searchfilter=-sticker&limit=${lim}&media_filter=mediumgif,mp4,loopedmp4,gif,tinygif`
 
       const apiRes = await fetch(url)
       if (!apiRes.ok) {
         throw new Error(`HTTP ${apiRes.status}`)
       }
 
-      const data = await apiRes.json()
+      const data = await res.json()
       if (!data.results) {
         throw new Error('Formato de API cambió o límite alcanzado')
       }
@@ -60,16 +61,19 @@ export default function (app) {
         return {
           id: item.id,
           title: item.content_description || null,
-          media_url: mf.gif?.url || mf.tinygif?.url || null,
+          // Ahora media_url es HD, no el gif chiquito
+          media_url: mf.mediumgif?.url || mf.mp4?.url || mf.gif?.url || null,
           gif: mf.gif?.url || null,
+          mediumgif: mf.mediumgif?.url || null,
           tinygif: mf.tinygif?.url || null,
           mp4: mf.mp4?.url || null,
+          loopedmp4: mf.loopedmp4?.url || null,
           webm: mf.webm?.url || null,
           webp: mf.webp?.url || null,
-          width: mf.gif?.dims?.[0] || mf.tinygif?.dims?.[0] || null,
-          height: mf.gif?.dims?.[1] || mf.tinygif?.dims?.[1] || null,
-          duration: mf.gif?.duration || null,
-          size: mf.gif?.size || null,
+          width: mf.mediumgif?.dims?.[0] || mf.gif?.dims?.[0] || null,
+          height: mf.mediumgif?.dims?.[1] || mf.gif?.dims?.[1] || null,
+          duration: mf.mediumgif?.duration || mf.gif?.duration || null,
+          size: mf.mediumgif?.size || mf.gif?.size || null,
           created: item.created || null
         }
       })

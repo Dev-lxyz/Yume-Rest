@@ -79,7 +79,7 @@ const apiGet = async (p, paramsObj = {}, tries = 5) => {
   throw new Error('Rate limit persistente, intentá de nuevo en un rato.')
 }
 
-const getLang = (o) => pick(o?.lang, 'id')
+const getLang = (o) => pick(o?.lang, 'es')
 const getRatings = (o) => {
   const arr = ['safe', 'suggestive', 'erotica']
   if (o?.nsfw === true) arr.push('pornographic')
@@ -270,7 +270,7 @@ export default function (app) {
   // ═══════════════ SEARCH ═══════════════
   app.get('/mangadex/search', async (req, res) => {
     try {
-      const { q, lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const { q, lang = 'es', limit = '10', page = '1', nsfw, any } = req.query
       if (!q) return res.json({ status: false, error: 'Falta el parámetro q (query de búsqueda)' })
 
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
@@ -311,7 +311,7 @@ export default function (app) {
   // ═══════════════ RANKINGS ═══════════════
   app.get('/mangadex/popular', async (req, res) => {
     try {
-      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const { lang = 'es', limit = '10', page = '1', nsfw, any } = req.query
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
       const fPage = Math.max(parseInt(page) || 1, 1)
       const isNsfw = nsfw === 'true' || nsfw === '1'
@@ -347,7 +347,7 @@ export default function (app) {
 
   app.get('/mangadex/top', async (req, res) => {
     try {
-      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const { lang = 'es', limit = '10', page = '1', nsfw, any } = req.query
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
       const fPage = Math.max(parseInt(page) || 1, 1)
       const isNsfw = nsfw === 'true' || nsfw === '1'
@@ -383,7 +383,7 @@ export default function (app) {
 
   app.get('/mangadex/latest', async (req, res) => {
     try {
-      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const { lang = 'es', limit = '10', page = '1', nsfw, any } = req.query
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
       const fPage = Math.max(parseInt(page) || 1, 1)
       const isNsfw = nsfw === 'true' || nsfw === '1'
@@ -419,7 +419,7 @@ export default function (app) {
 
   app.get('/mangadex/new', async (req, res) => {
     try {
-      const { lang = 'id', limit = '10', page = '1', nsfw, any } = req.query
+      const { lang = 'es', limit = '10', page = '1', nsfw, any } = req.query
       const fLimit = Math.min(Math.max(parseInt(limit) || 10, 1), 100)
       const fPage = Math.max(parseInt(page) || 1, 1)
       const isNsfw = nsfw === 'true' || nsfw === '1'
@@ -456,7 +456,7 @@ export default function (app) {
   // ═══════════════ DETAIL ═══════════════
   app.get('/mangadex/detail/:id', async (req, res) => {
     try {
-      const { lang = 'id' } = req.query
+      const { lang = 'es' } = req.query
       const mId = (req.params.id.match(UUID_REGEX) || [])[0]?.toLowerCase()
       if (!mId) return res.json({ status: false, error: 'ID debe ser un UUID válido' })
 
@@ -489,7 +489,7 @@ export default function (app) {
   // ═══════════════ CHAPTERS ═══════════════
   app.get('/mangadex/chapters/:id', async (req, res) => {
     try {
-      const { lang = 'id', allVersions, nsfw } = req.query
+      const { lang = 'es', allVersions, nsfw } = req.query
       const mId = (req.params.id.match(UUID_REGEX) || [])[0]?.toLowerCase()
       if (!mId) return res.json({ status: false, error: 'ID debe ser un UUID válido' })
 
@@ -542,7 +542,7 @@ export default function (app) {
   // ═══════════════ DOWNLOAD ═══════════════
   app.get('/mangadex/download/:mangaId', async (req, res) => {
     try {
-      const { chapters, lang = 'id', saver, nsfw } = req.query
+      const { chapters, lang = 'es', saver, nsfw } = req.query
       const mId = (req.params.mangaId.match(UUID_REGEX) || [])[0]?.toLowerCase()
       if (!mId) return res.json({ status: false, error: 'mangaId debe ser un UUID válido' })
       if (!chapters) return res.json({ status: false, error: 'Falta el parámetro chapters (all/latest/1-10/5...)' })

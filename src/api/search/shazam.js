@@ -132,7 +132,7 @@ function parseRef(v) {
 }
 
 export default function (app) {
-  app.get('/shazam', async (req, res) => {
+  app.get('/search/shazam', async (req, res) => {
     try {
       const { q, url, id, mode = 'search' } = req.query
 
@@ -148,8 +148,8 @@ export default function (app) {
         return res.json({ status: true, data })
       }
 
-      if (!q) return res.status(400).json({ status: false, message: 'Falta ?q= o ?mode=detail&url=' })
-
+      if (!q) return res.status(400).json({ status: false, message: 'Falta el paramtero ?q= o ?mode=detail&url=' })
+{}
       const data = await searchSongs(q)
       return res.json({ status: true, data })
     } catch (err) {

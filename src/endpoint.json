@@ -11,7 +11,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "query": "Enter query...",
+            "query": "Enter Query",
             "key": "ᥡ᥆ᥙr ᥲ⍴іkᥱᥡ..."
           }
         },
@@ -42,7 +42,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query..."
+            "q": "Enter Query"
           }
         }
       ]
@@ -857,13 +857,24 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗦𝗵𝗮𝘇𝗮𝗺",
+          "desc": "Busca contenido de shazam.",
+          "path": "/search/shazam",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query"
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗫/𝗧𝘄𝗶𝘁𝘁𝗲𝗿",
-          "desc": "search from x/Twitter videos.",
+          "desc": "busca contenido de X/Twitter post.",
           "path": "/search/x",
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query",
+            "num": "Enter limit"
           }
         },
         {
@@ -873,7 +884,8 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query",
+            "num": "Enter limit"
           }
         },
         {
@@ -883,18 +895,18 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "num": "Enter limit..."
           }
         },
         {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗜𝗻𝘀𝘁𝗮𝗴𝗿𝗮𝗺 𝗥𝗲𝗲𝗹𝘀",
           "desc": "Busca contenido de Instagram.",
-          "path": "/search/reels",
+          "path": "/search/instagram",
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -914,7 +926,7 @@
           "method": "GET",
           "status": false,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "page": "Enter page *"
           }
         },
@@ -925,7 +937,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -935,7 +947,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -945,7 +957,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "count": "Enter count..."
           }
         },
@@ -966,7 +978,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "Enter limit..."
           }
         },
@@ -977,7 +989,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query...",
+            "q": "Enter Query",
             "page": "Enter page..."
           }
         },
@@ -988,7 +1000,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "query": "Enter Query...."
+            "query": "Enter Query."
           }
         },
         {
@@ -998,7 +1010,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "limit": "Enter limit..."
           }
         },
@@ -1009,7 +1021,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1019,7 +1031,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "limit": "Enter limit...",
             "page": "Enter page.."
           }
@@ -1031,7 +1043,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1041,7 +1053,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "limit": "Enter límit : 10"
           }
         },
@@ -1052,7 +1064,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "limit": "Enter límit : 10"
           }
         },
@@ -1063,7 +1075,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1073,7 +1085,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...",
+            "q": "Enter Query",
             "limit": "Enter límit : 10"
           }
         },
@@ -1084,7 +1096,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1094,7 +1106,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1104,7 +1116,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1135,7 +1147,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "10"
           }
         },
@@ -1146,7 +1158,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1156,7 +1168,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1166,7 +1178,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1176,7 +1188,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "10"
           }
         },
@@ -1187,7 +1199,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1197,7 +1209,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1207,7 +1219,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1217,7 +1229,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1227,7 +1239,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1237,7 +1249,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1247,7 +1259,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1257,7 +1269,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1267,7 +1279,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1277,7 +1289,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1287,7 +1299,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1297,7 +1309,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1307,7 +1319,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1317,7 +1329,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1327,7 +1339,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1337,7 +1349,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1347,7 +1359,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "10"
           }
         },
@@ -1358,7 +1370,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1368,7 +1380,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "page": "page : 1"
           }
         },
@@ -1379,7 +1391,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "10"
           }
         },
@@ -1390,7 +1402,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1400,7 +1412,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query....",
+            "q": "Enter Query.",
             "limit": "10"
           }
         },
@@ -1411,7 +1423,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1432,7 +1444,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1442,7 +1454,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         }
       ]
@@ -1765,7 +1777,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1837,7 +1849,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -1867,7 +1879,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1877,7 +1889,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -1887,7 +1899,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         }
       ]
@@ -1912,7 +1924,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query....",
+            "q": "Enter Query.",
             "chapter": "Enter page...."
           } 
         },
@@ -1966,7 +1978,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           } 
         },
         {
@@ -1986,7 +1998,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -2006,7 +2018,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           }
         },
         {
@@ -2071,7 +2083,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter Query...."
+            "q": "Enter Query."
           } 
         }
       ]
@@ -3461,7 +3473,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -3481,7 +3493,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query..."
+            "q": "Enter Query"
           }
         },
         {
@@ -3491,7 +3503,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query...",
+            "q": "Enter Query",
             "format": "Enter Format : mp3, mp4, all"
           }
         },
@@ -3502,7 +3514,7 @@
           "method": "GET",
           "status": true,
           "params": {
-            "q": "Enter query..."
+            "q": "Enter Query"
           }
         }
       ]
