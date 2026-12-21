@@ -1,301 +1,234 @@
-import fs from 'fs'
-import path from 'path'
-import { Readable } from 'stream'
-import { finished } from 'stream/promises'
+import crypto from 'node:crypto'
 
 export default function (app) {
-  const BASE_URL = 'https://www.omdown.site'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-  const FALLBACK_ACTION_ID = '708399a12b89c0c44316117a83426033874649eaec'
-  const NEXT_ROUTER_STATE_TREE = '%5B%22%22%2C%7B%22children%22%3A%5B%5B%22locale%22%2C%22id%22%2C%22d%22%2Cnull%5D%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%2Cnull%2Cnull%2C4096%5D%7D%2Cnull%2Cnull%2C4112%5D%7D%2Cnull%2Cnull%2C4112%5D'
 
-  const PLATFORM_RULES = [
-    [/(?:^|\.)shortdrama\.tiktok\.com$/i, 'PineDrama'],
-    [/(?:^|\.)tiktok\.com$/i, 'TikTok'],
-    [/(?:^|\.)(?:douyin\.com|iesdouyin\.com)$/i, 'Douyin'],
-    [/(?:^|\.)(?:kuaishou\.com|kwai\.com)$/i, 'Kuaishou'],
-    [/(?:^|\.)(?:snackvideo\.com|sck\.io)$/i, 'SnackVideo'],
-    [/(?:^|\.)(?:xiaohongshu\.com|rednote\.com|xhslink\.com)$/i, 'RedNote'],
-    [/(?:^|\.)(?:youtu\.be|youtube\.com)$/i, 'YouTube'],
-    [/(?:^|\.)(?:instagram\.com|instagr\.am|ig\.me)$/i, 'Instagram'],
-    [/(?:^|\.)(?:twitter\.com|x\.com|t\.co)$/i, 'X'],
-    [/(?:^|\.)(?:facebook\.com|fb\.watch|fb\.com)$/i, 'Facebook'],
-    [/(?:^|\.)threads\.(?:net|com)$/i, 'Threads'],
-    [/(?:^|\.)(?:bsky\.app|bsky\.social)$/i, 'Bluesky'],
-    [/(?:^|\.)(?:reddit\.com|redd\.it)$/i, 'Reddit'],
-    [/(?:^|\.)capcut\.com$/i, 'CapCut'],
-    [/(?:^|\.)snapchat\.com$/i, 'Snapchat'],
-    [/(?:^|\.)twitch\.tv$/i, 'Twitch'],
-    [/(?:^|\.)(?:bilibili\.com|bilibili\.tv|b23\.tv|bili\.im)$/i, 'Bilibili'],
-    [/(?:^|\.)(?:dailymotion\.com|dai\.ly)$/i, 'Dailymotion'],
-    [/(?:^|\.)lahelu\.com$/i, 'Lahelu'],
-    [/(?:^|\.)(?:spotify\.com|spoti\.fi)$/i, 'Spotify'],
-    [/(?:^|\.)soundcloud\.com$/i, 'SoundCloud'],
-    [/(?:^|\.)(?:music\.apple\.com|apple\.co)$/i, 'Apple Music'],
-    [/(?:^|\.)(?:pinterest\.(?:com|co\.[a-z]{2}|[a-z]{2,3})|pin\.it)$/i, 'Pinterest'],
-    [/(?:^|\.)deviantart\.com$/i, 'DeviantArt'],
-    [/(?:^|\.)pixiv\.net$/i, 'Pixiv'],
-    [/(?:^|\.)mangadex\.org$/i, 'MangaDex'],
-    [/(?:^|\.)imgur\.com$/i, 'Imgur']
+  const BASE = 'https://snapwc.com'
+  const API = 'https://api.snapwc.com'
+  const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36'
+
+  const SERVER_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvDU+dR2bSews55172x4L
+s/ja+Dxt9ViZcj/nY0YodYo7l4jEKtEiCNV28lpFj3CkP4HKRCjL/jYkQNKGPwVg
+gUCGr/jBF1FpDLsqa0kg+dtfkm5Xm9QAyMBeG/jPdl5BEPOVh33A1UkPO/Xw6kSH
+rfghOUwBMzRBtXeYuJiYs5sKrf+Wy5sv708TI6G4hAPJG/69W4NNFJi/ipBNxntG
+dAoUHpEy4iYsvBgiccE7U0MBDnSHSqBBtIdMMFRHARn/tc+jXaadS0a4YmhTygiN
+eAJU4QuqAE25CsvkzIYIVEmlRXVcC0afw76XcwDpKBMVR5bEPzd3tMEfA+R34L1D
+fQIDAQAB
+-----END PUBLIC KEY-----`
+
+  const PLATFORMS = [
+    { key: 'youtube', name: 'YouTube', path: '/youtube-v2', hosts: ['youtube.com', 'youtu.be'] },
+    { key: 'tiktok', name: 'TikTok', path: '/tiktok', hosts: ['tiktok.com', 'douyin.com', 'iesdouyin.com'] },
+    { key: 'twitter', name: 'X (Twitter)', path: '/twitter', hosts: ['twitter.com', 'x.com', 't.co'] },
+    { key: 'instagram', name: 'Instagram', path: '/instagram', hosts: ['instagram.com'] },
+    { key: 'facebook', name: 'Facebook', path: '/facebook', hosts: ['facebook.com', 'fb.watch'] },
+    { key: 'dailymotion', name: 'Dailymotion', path: '/dailymotion', hosts: ['dailymotion.com', 'dai.ly'] },
+    { key: 'reddit', name: 'Reddit', path: '/reddit', hosts: ['reddit.com', 'redd.it'] },
+    { key: 'pinterest', name: 'Pinterest', path: '/pinterest', hosts: ['pinterest.com', 'pin.it'] },
+    { key: 'threads', name: 'Threads', path: '/threads', hosts: ['threads.com', 'threads.net'] },
+    { key: 'vk', name: 'VK', path: '/vk', hosts: ['vk.com', 'vkvideo.ru', 'vk.ru', 'vkplay.live', 'vkplay.ru'] },
+    { key: 'okru', name: 'OK.ru', path: '/okru', hosts: ['ok.ru', 'odnoklassniki.ru'] },
+    { key: 'bilibili', name: 'Bilibili', path: '/bilibili', hosts: ['bilibili.com', 'b23.tv', 'bili2233.cn', 'bilibili.tv', 'bili.im'] },
+    { key: 'xiaohongshu', name: 'Xiaohongshu', path: '/xiaohongshu', hosts: ['xiaohongshu.com', 'xhslink.com', 'xhslink.cn', 'rednote.com'] },
+    { key: 'suno', name: 'Suno', path: '/suno', hosts: ['suno.com'] },
+    { key: 'soundcloud', name: 'SoundCloud', path: '/soundcloud', hosts: ['soundcloud.com'] },
+    { key: 'sites', name: 'Other Sites', path: '/sites', hosts: ['weibo.com', 'weibo.cn', 't.cn'] }
   ]
 
-  class OmDownloader {
-    constructor() {
-      this.cookies = null
-      this.actionId = null
-      this.expires = 0
-    }
+  const fail = (code, message, extra = {}) => {
+    throw Object.assign(new Error(message), { code, ...extra })
+  }
 
-    detectPlatform(input) {
-      try {
-        const u = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`)
-        for (const [pattern, name] of PLATFORM_RULES) {
-          if (pattern.test(u.hostname)) return name
-        }
-      } catch {}
-      return 'TikTok'
-    }
+  const jar = new Map()
+  let visitorReady = null
+  let captchaToken = null
+  let verifiedUrl = null
 
-    async initSession(force = false) {
-      if (!force && this.cookies && this.actionId && Date.now() < this.expires) {
-        return { cookies: this.cookies, actionId: this.actionId }
-      }
+  const cookieHeader = () => [...jar].map(([key, value]) => `${key}=${value}`).join('; ')
 
-      const res = await fetch(`${BASE_URL}/id`, {
-        headers: { 'User-Agent': UA }
-      })
-
-      if (!res.ok) throw new Error(`Session error: ${res.status}`)
-
-      const setCookies = res.headers.getSetCookie
-        ? res.headers.getSetCookie()
-        : (res.headers.get('set-cookie') || '').split(',')
-
-      const cookieMap = new Map()
-
-      for (const header of setCookies) {
-        const match = header.match(/^\s*([a-zA-Z0-9_-]+)=([^;]+)/)
-        if (match) cookieMap.set(match[1], match[2])
-      }
-
-      this.cookies = [...cookieMap.entries()]
-        .map(([k, v]) => `${k}=${v}`)
-        .join('; ')
-
-      this.expires = Date.now() + 4 * 60 * 60 * 1000
-
-      const html = await res.text()
-      const scripts = [...html.matchAll(/src=["'](\/_next\/static\/chunks\/[^"']+\.js)["']/g)]
-        .map(m => `${BASE_URL}${m[1]}`)
-
-      let discovered = null
-
-      for (const script of scripts) {
-        try {
-          const r = await fetch(script, { headers: { 'User-Agent': UA } })
-          if (!r.ok) continue
-
-          const js = await r.text()
-          if (!js.includes('resolveMediaAction')) continue
-
-          const match = js.match(/createServerReference\)?\(["']([a-f0-9]{32,64})["'][^)]*["']resolveMediaAction["']/i)
-            || js.match(/["']([a-f0-9]{32,64})["'][^"']{0,60}resolveMediaAction/i)
-
-          if (match) {
-            discovered = match[1]
-            break
-          }
-        } catch {}
-      }
-
-      this.actionId = discovered || FALLBACK_ACTION_ID
-      return { cookies: this.cookies, actionId: this.actionId }
-    }
-
-    parseFlightStream(raw) {
-      const chunks = new Map()
-      let pos = 0
-
-      while (pos < raw.length) {
-        while (pos < raw.length && (raw[pos] === '\r' || raw[pos] === '\n')) pos++
-        if (pos >= raw.length) break
-
-        const colon = raw.indexOf(':', pos)
-        if (colon === -1) break
-
-        const id = raw.slice(pos, colon)
-        const next = raw[colon + 1]
-
-        if (next === 'T') {
-          const comma = raw.indexOf(',', colon + 1)
-          if (comma !== -1) {
-            const len = parseInt(raw.slice(colon + 2, comma), 16)
-            const value = raw.slice(comma + 1, comma + 1 + len)
-            chunks.set(id, value)
-            pos = comma + 1 + len
-            continue
-          }
-        }
-
-        const nl = raw.indexOf('\n', colon + 1)
-        const end = nl === -1 ? raw.length : nl
-        const content = raw.slice(colon + 1, end).trim()
-
-        try {
-          chunks.set(id, JSON.parse(content))
-        } catch {
-          chunks.set(id, content)
-        }
-
-        pos = end + 1
-      }
-
-      return chunks
-    }
-
-    resolveReferences(value, chunks) {
-      if (value === '$undefined') return null
-
-      if (typeof value === 'string' && value.startsWith('$')) {
-        const id = value.slice(1)
-        if (chunks.has(id)) return this.resolveReferences(chunks.get(id), chunks)
-      }
-
-      if (Array.isArray(value)) return value.map(v => this.resolveReferences(v, chunks))
-
-      if (value && typeof value === 'object') {
-        const result = {}
-        for (const [k, v] of Object.entries(value)) {
-          result[k] = this.resolveReferences(v, chunks)
-        }
-        return result
-      }
-
-      return value
-    }
-
-    async resolve(mediaUrl, options = {}) {
-      if (!mediaUrl || typeof mediaUrl !== 'string') {
-        throw new Error('URL inválida')
-      }
-
-      const platform = options.platform || this.detectPlatform(mediaUrl)
-      const locale = options.locale || 'id'
-      const { cookies, actionId } = await this.initSession()
-
-      const res = await fetch(`${BASE_URL}/${locale}`, {
-        method: 'POST',
-        headers: {
-          'User-Agent': UA,
-          'Accept': 'text/x-component',
-          'Content-Type': 'text/plain;charset=UTF-8',
-          'Next-Action': actionId,
-          'Next-Router-State-Tree': NEXT_ROUTER_STATE_TREE,
-          'Origin': BASE_URL,
-          'Referer': `${BASE_URL}/${locale}`,
-          'Cookie': cookies,
-          'Sec-Fetch-Dest': 'empty',
-          'Sec-Fetch-Mode': 'cors',
-          'Sec-Fetch-Site': 'same-origin'
-        },
-        body: JSON.stringify([mediaUrl.trim(), platform, locale])
-      })
-
-      if (!res.ok) throw new Error(`OmDown HTTP ${res.status}`)
-
-      const raw = await res.text()
-      const chunks = this.parseFlightStream(raw)
-      const payload = chunks.get('1')
-
-      if (!payload) throw new Error('Respuesta inválida de OmDown')
-      if (payload.success === false) throw new Error(payload.error || 'Error al resolver')
-
-      const data = this.resolveReferences(payload.data, chunks)
-
-      const absolute = url => {
-        if (!url || typeof url !== 'string') return url
-        if (/^https?:\/\//i.test(url)) return url
-        return `${BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`
-      }
-
-      if (data.thumbnailUrl) data.thumbnailUrl = absolute(data.thumbnailUrl)
-      if (data.authorAvatar) data.authorAvatar = absolute(data.authorAvatar)
-      if (data.previewUrl) data.previewUrl = absolute(data.previewUrl)
-
-      if (data.music?.playUrl) data.music.playUrl = absolute(data.music.playUrl)
-
-      if (Array.isArray(data.formats)) {
-        data.formats = data.formats.map(fmt => {
-          let dl = fmt.downloadUrl
-
-          if (dl && dl !== 'all-playlist' && dl !== 'all-slides') {
-            dl = absolute(dl)
-            if (!dl.includes('download=1')) {
-              dl += (dl.includes('?') ? '&' : '?') + 'download=1'
-            }
-          }
-
-          return {
-            ...fmt,
-            dl: typeof dl === 'string' && dl.startsWith('http') ? dl : null,
-            downloadUrl: dl
-          }
-        })
-      }
-
-      if (Array.isArray(data.slides)) {
-        data.slides = data.slides.map(slide => ({
-          ...slide,
-          imageUrl: absolute(slide.imageUrl),
-          thumbnailUrl: absolute(slide.thumbnailUrl),
-          downloadUrl: absolute(slide.downloadUrl)
-        }))
-      }
-
-      return {
-        success: true,
-        platform: data.platform || platform,
-        title: data.title || null,
-        author: data.author || null,
-        authorAvatar: data.authorAvatar || null,
-        durationLabel: data.durationLabel || null,
-        thumbnailUrl: data.thumbnailUrl || null,
-        previewUrl: data.previewUrl || null,
-        rawUrl: data.rawUrl || mediaUrl,
-        isCarousel: Boolean(data.isCarousel),
-        stats: data.stats || null,
-        music: data.music || null,
-        slides: data.slides || null,
-        formats: data.formats || [],
-        sessionCookies: cookies
-      }
+  const saveCookies = response => {
+    for (const line of response.headers.getSetCookie?.() || []) {
+      const pair = line.split(';')[0]
+      const index = pair.indexOf('=')
+      if (index > 0) jar.set(pair.slice(0, index), pair.slice(index + 1))
     }
   }
 
-  const downloader = new OmDownloader()
+  const request = async (path, body, encrypted = false) => {
+    let payload = body
+    let privateKey = null
+
+    if (encrypted) {
+      const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 512 })
+      privateKey = pair.privateKey
+      const secret = crypto.randomBytes(16).toString('hex')
+      const key = crypto.createHash('sha256').update(secret).digest()
+      const iv = crypto.randomBytes(16)
+      const cipher = crypto.createCipheriv('aes-256-cbc', key, iv)
+      const data = Buffer.concat([cipher.update(JSON.stringify(body), 'utf8'), cipher.final()])
+      payload = {
+        encrypted_key: crypto.publicEncrypt({ key: SERVER_PUBLIC_KEY, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(secret)).toString('base64'),
+        encrypted_data: Buffer.concat([iv, data]).toString('base64'),
+        client_public_key: pair.publicKey.export({ type: 'spki', format: 'pem' })
+      }
+    }
+
+    const response = await fetch(`${API}${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-locale': 'en-US',
+        origin: BASE,
+        referer: `${BASE}/`,
+        cookie: cookieHeader(),
+        'user-agent': UA
+      },
+      body: JSON.stringify(payload)
+    })
+
+    saveCookies(response)
+
+    const text = await response.text()
+    let json = null
+    try { json = JSON.parse(text) } catch { json = null }
+
+    if (!response.ok) {
+      fail(
+        response.status === 422 && /captcha/i.test(text) ? 'SNAPWC_CAPTCHA_REQUIRED' : 'SNAPWC_REQUEST_FAILED',
+        text.slice(0, 300) || `Request failed: ${response.status}`,
+        { status: response.status }
+      )
+    }
+
+    if (encrypted && json?.encrypted_data) {
+      const secret = crypto.privateDecrypt({ key: privateKey, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(json.encrypted_key, 'base64')).toString()
+      const key = crypto.createHash('sha256').update(secret).digest()
+      const buffer = Buffer.from(json.encrypted_data, 'base64')
+      const decipher = crypto.createDecipheriv('aes-256-cbc', key, buffer.subarray(0, 16))
+      return JSON.parse(Buffer.concat([decipher.update(buffer.subarray(16)), decipher.final()]).toString())
+    }
+
+    return json
+  }
+
+  const ensureVisitor = async () => {
+    if (!visitorReady) visitorReady = request('/api.visitor/init', {}).catch(error => { visitorReady = null; throw error })
+    return visitorReady
+  }
+
+  const cleanUrl = input => {
+    const match = String(input || '').match(/https?:\/\/[^\s]+/)
+    if (!match) fail('SNAPWC_INVALID_URL', 'Se requiere una URL pública de media')
+    return match[0].replace(/[),.]+$/, '')
+  }
+
+  const media = item => item ? {
+    quality: item.quality ?? null,
+    qualityName: item.quality_note || (item.quality ? `${item.quality}p` : null),
+    protocol: item.protocol || null,
+    extension: item.ext || null,
+    size: item.size ?? null,
+    url: item.url || null,
+    decrypt: item.decrypt || null
+  } : null
+
+  const detectPlatform = input => {
+    const url = cleanUrl(input)
+    const host = new URL(url).hostname.toLowerCase()
+    const found = PLATFORMS.find(platform => platform.hosts.some(item => host === item || host.endsWith(`.${item}`)))
+    return found
+      ? { key: found.key, name: found.name, url: `${BASE}${found.path}`, sourceUrl: url }
+      : { key: 'sites', name: 'Other Sites', url: `${BASE}/sites`, sourceUrl: url }
+  }
+
+  const parseUrl = async input => {
+    const url = cleanUrl(input)
+    await ensureVisitor()
+
+    if (verifiedUrl !== url) {
+      const data = await request('/api.captcha/is_required', { scenario: 'parser', data: { url } })
+      if (data?.status === true) {
+        fail('SNAPWC_CAPTCHA_REQUIRED', 'SnapWC requiere captcha. Usa /dl/snapwc?captcha=... o llama a /dl/snapwc/captcha y /dl/snapwc/verify')
+      }
+    }
+
+    verifiedUrl = null
+    const data = await request('/api.parser/parse', { url }, true)
+
+    return {
+      extractor: data.extractor || null,
+      title: data.title || null,
+      cover: data.cover || null,
+      images: (data.images || []).map(item => typeof item === 'string' ? { url: item } : media(item)),
+      videos: (data.videos || []).map(media),
+      audios: (data.audios || []).map(media),
+      muxed: (data.muxed || []).map(media),
+      subtitles: (data.subtitles || []).map(item => ({
+        language: item.lang || null,
+        name: item.name || null,
+        extension: item.ext || null,
+        url: item.url || null
+      })),
+      meta: data.meta || {},
+      headers: data.headers || {},
+      sourceUrl: url
+    }
+  }
+
+  const download = async (input, options = {}) => {
+    const parsed = typeof input === 'string' ? await parseUrl(input) : input
+    const chain = options.kind ? [options.kind] : ['muxed', 'video', 'audio', 'image']
+    const lists = {
+      muxed: parsed.muxed,
+      video: parsed.videos,
+      audio: parsed.audios,
+      image: parsed.images,
+      subtitle: parsed.subtitles
+    }
+    const kind = chain.find(name => lists[name]?.length) || chain[0]
+    const list = lists[kind] || []
+    const sorted = [...list].sort((a, b) => (b.quality || 0) - (a.quality || 0))
+    const chosen = options.quality ? sorted.find(item => item.quality === options.quality) || sorted[0] : sorted[0]
+
+    if (!chosen?.url) fail('SNAPWC_NO_MEDIA', `No se devolvió media de tipo ${kind} para esta URL`)
+
+    return { title: parsed.title, extractor: parsed.extractor, kind, ...chosen }
+  }
 
   app.get('/dl/aio/v2', async (req, res) => {
     try {
-      const { url } = req.query
+      const { url, kind, quality } = req.query
 
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: 'Falta el parámetro ?url='
+          message: 'Falta el paramtero ?url= de tiktok/facebook/Instagra/ect..'
         })
       }
 
-      const data = await downloader.resolve(url)
+      const started = Date.now()
+      const clean = cleanUrl(url)
+      const platform = detectPlatform(clean)
+      const data = await download(clean, {
+        kind: kind || undefined,
+        quality: quality ? parseInt(quality, 10) : undefined
+      })
 
       return res.json({
         status: true,
-        result: data
+        platform,
+        data,
+        time_ms: Date.now() - started
       })
-    } catch (e) {
-      return res.status(500).json({
+
+    } catch (err) {
+      const status = err.code === 'SNAPWC_CAPTCHA_REQUIRED' ? 428 : 500
+      return res.status(status).json({
         status: false,
-        message: e.message
+        message: err.message,
+        code: err.code || null
       })
     }
   })
+
 }
