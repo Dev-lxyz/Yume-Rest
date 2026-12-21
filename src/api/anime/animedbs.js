@@ -1,6 +1,8 @@
 import { JSDOM } from 'jsdom'
 import * as cheerio from 'cheerio'
 import { CookieJar } from 'tough-cookie'
+import { gotScraping } from 'got-scraping'
+import { Impit } from 'impit'
 
 export default function (app) {
 
@@ -21,6 +23,32 @@ export default function (app) {
     'sec-fetch-site': 'none',
     'sec-fetch-user': '?1'
   }
+
+  const CRAWLER_UA = 'Googlebot/2.1 (+http://www.google.com/bot.html)'
+
+  const threadsClient = gotScraping.extend({
+    http2: true,
+    useHeaderGenerator: false,
+    headers: {
+      'user-agent': CRAWLER_UA,
+      'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
+      'sec-fetch-dest': 'document',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-site': 'none',
+      'sec-fetch-user': '?1',
+    },
+    timeout: { request: 30000 },
+    retry: {
+      limit: 2,
+      statusCodes: [403, 429, 500, 502, 503],
+    },
+  })
+
+  const impitClient = new Impit({
+    browser: 'chrome',
+    http3: false,
+  })
 
   const absolute = u => {
     if (!u) return null
@@ -45,25 +73,39 @@ export default function (app) {
     return String(text || '').replace(/\s+/g, ' ').trim()
   }
 
+  async function fetchWithGot(url, headers = {}) {
+    try {
+      const res = await threadsClient.get(url, { headers })
+      return { status: res.statusCode, body: res.body, url: res.url || url }
+    } catch (err) {
+      if (err.response) {
+        return { status: err.response.statusCode, body: err.response.body || '', url }
+      }
+      throw err
+    }
+  }
+
+  async function fetchWithImpit(url, headers = {}) {
+    const res = await impitClient.fetch(url, { headers })
+    const body = await res.text()
+    return { status: res.status, body, url }
+  }
+
   async function request(target) {
     const jar = new CookieJar()
 
-    const saveCookies = async response => {
-      const cookies = response.headers.getSetCookie?.() || []
+    const saveCookies = async (res) => {
+      const cookies = res.headers?.getSetCookie?.() || []
       for (const cookie of cookies) {
-        await jar.setCookie(cookie, response.url || BASE)
+        await jar.setCookie(cookie, res.url || BASE)
       }
     }
 
-    const first = await fetch(BASE + '/', {
-      headers: {
-        ...HDR,
-        referer: BASE + '/',
-        'sec-fetch-site': 'none'
-      },
-      redirect: 'follow'
+    const first = await fetchWithGot(BASE + '/', {
+      ...HDR,
+      referer: BASE + '/',
+      'sec-fetch-site': 'none'
     })
-
     await saveCookies(first)
 
     const getHeaders = async (referer, site = 'same-origin') => ({
@@ -73,26 +115,26 @@ export default function (app) {
       'sec-fetch-site': site
     })
 
-    const response = await fetch(target, {
-      method: 'GET',
-      headers: await getHeaders(BASE + '/'),
-      redirect: 'follow'
-    })
-
+    const response = await fetchWithGot(target, await getHeaders(BASE + '/'))
     await saveCookies(response)
 
     if (response.status === 403) {
-      const retry = await fetch(target, {
-        method: 'GET',
-        headers: {
-          ...await getHeaders(BASE + '/'),
-          'cache-control': 'max-age=0'
-        },
-        redirect: 'follow'
-      })
+      try {
+        const retry = await fetchWithImpit(target, {
+          ...HDR,
+          referer: BASE + '/',
+          cookie: await jar.getCookieString(target),
+        })
+        if (retry.status >= 200 && retry.status < 300) {
+          return retry
+        }
+      } catch {}
 
-      await saveCookies(retry)
-      return retry
+      const retryGot = await fetchWithGot(target, {
+        ...await getHeaders(BASE + '/'),
+        'cache-control': 'max-age=0'
+      })
+      return retryGot
     }
 
     return response
@@ -101,7 +143,7 @@ export default function (app) {
   async function getPage(target) {
     const response = await request(target)
 
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       const error = new Error(`HTTP ${response.status} al consultar AnimeDBS`)
       error.code = response.status
       error.source = target
@@ -109,7 +151,7 @@ export default function (app) {
     }
 
     return {
-      html: await response.text(),
+      html: response.body,
       source: response.url || target
     }
   }
