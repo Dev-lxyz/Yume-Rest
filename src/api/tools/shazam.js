@@ -283,16 +283,11 @@ export default function (app) {
     const dec = await getDecoder()
     const result = dec.decode(new Uint8Array(buffer))
     const samples = result.samples
-
     const len = samples.length
     const mono = new Float64Array(len)
-    for (let i = 0; i < len; i++) {
-      mono[i] = samples[i]
-    }
-
+    for (let i = 0; i < len; i++) mono[i] = samples[i]
     const rate = result.sampleRate
     dec.free()
-
     return resample(mono, rate)
   }
 
