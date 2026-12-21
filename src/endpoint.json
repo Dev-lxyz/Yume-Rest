@@ -2094,6 +2094,26 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗻𝗮𝗰𝗸𝘃𝗶𝗱𝗲𝗼 𝗦𝘁𝗮𝗹𝗸",
+          "desc": "Busca contenido de un usuario de snackvideo mediante stalking.",
+          "path": "/stalk/snackvideo",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "user": "Enter username."
+          }
+        },
+        {
+          "name": "𝗕𝗶𝗹𝗶𝗯𝗶𝗹𝗶 𝗦𝘁𝗮𝗹𝗸",
+          "desc": "Busca contenido de un usuario de snackvideo mediante stalking.",
+          "path": "/stalk/stalk/bilibili",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "url": "Enter username/url."
+          }
+        },
+        {
           "name": "𝗣𝗶𝗻𝘁𝗲𝗿𝗲𝘀𝘁 𝗦𝘁𝗮𝗹𝗸",
           "desc": "Informacion de un usuario de pinterest.",
           "path": "/stalk/pinterest",
