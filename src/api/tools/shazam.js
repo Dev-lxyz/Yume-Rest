@@ -1,27 +1,10 @@
-import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
+import { MPEGDecoder } from 'mpg123-decoder'
 
 export default function (app) {
 
-  const WWW = 'https://www.shazam.com'
   const AMP = 'https://amp.shazam.com'
-  const CDN = 'https://cdn.shazam.com'
-  const ITUNES = 'https://itunes.apple.com'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
   const APP_UA = 'Shazam/17.3.0-261203 (Android 14; sdk 34)'
-  const NAV_HEADERS = {
-    'user-agent': UA,
-    accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'accept-language': 'en-US,en;q=0.9',
-    'accept-encoding': 'gzip, deflate, br',
-    'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24"',
-    'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"',
-    'sec-fetch-dest': 'document',
-    'sec-fetch-mode': 'navigate',
-    'sec-fetch-site': 'none',
-    'upgrade-insecure-requests': '1'
-  }
   const APP_HEADERS = { 'user-agent': APP_UA, accept: '*/*', 'accept-language': 'en-US' }
 
   const SAMPLE_RATE = 16000
@@ -41,7 +24,14 @@ export default function (app) {
   const SIG_PREFIX = 'data:audio/vnd.shazam.sig;base64,'
   const DEFAULT_SEGMENT = 12
 
-  const sleep = ms => new Promise(r => setTimeout(r, ms))
+  let decoder = null
+
+  const getDecoder = async () => {
+    if (decoder) return decoder
+    decoder = new MPEGDecoder()
+    await decoder.ready
+    return decoder
+  }
 
   const bandOf = hz => (hz >= 250 && hz <= 519 ? 0 : hz >= 520 && hz <= 1449 ? 1 : hz >= 1450 && hz <= 3499 ? 2 : hz >= 3500 && hz <= 5500 ? 3 : -1)
 
@@ -234,25 +224,100 @@ export default function (app) {
     return SIG_PREFIX + raw.toString('base64')
   }
 
-  const decodeWithFfmpeg = input => {
-    const args = ['-v', 'error', '-i', Buffer.isBuffer(input) ? 'pipe:0' : input, '-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE), 'pipe:1']
-    const result = spawnSync('ffmpeg', args, { input: Buffer.isBuffer(input) ? input : undefined, maxBuffer: 1 << 28 })
-    if (result.error) throw new Error(`shazam: ffmpeg no disponible (${result.error.code || result.error.message})`)
-    if (result.status !== 0) throw new Error(`shazam: ffmpeg falló (${result.stderr?.toString().trim().slice(0, 200) || result.status})`)
-    const pcm = result.stdout
-    return new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length >> 1)
+  const parseWav = buffer => {
+    if (buffer.length < 44 || buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') return null
+    let offset = 12
+    let format = null
+    let data = null
+    while (offset + 8 <= buffer.length) {
+      const id = buffer.toString('ascii', offset, offset + 4)
+      const size = buffer.readUInt32LE(offset + 4)
+      const start = offset + 8
+      if (id === 'fmt ') {
+        format = {
+          code: buffer.readUInt16LE(start),
+          channels: buffer.readUInt16LE(start + 2),
+          rate: buffer.readUInt32LE(start + 4),
+          bits: buffer.readUInt16LE(start + 14)
+        }
+      } else if (id === 'data') {
+        data = buffer.subarray(start, Math.min(start + size, buffer.length))
+      }
+      offset = start + size + (size % 2)
+      if (format && data) break
+    }
+    if (!format || !data) return null
+    if (format.code !== 1 && format.code !== 3) return null
+    const width = format.bits / 8
+    const frames = Math.floor(data.length / (width * format.channels))
+    const mono = new Float64Array(frames)
+    for (let i = 0; i < frames; i++) {
+      let sum = 0
+      for (let c = 0; c < format.channels; c++) {
+        const pos = (i * format.channels + c) * width
+        const value = format.code === 3 ? data.readFloatLE(pos) : format.bits === 16 ? data.readInt16LE(pos) / 32768 : format.bits === 8 ? (data.readUInt8(pos) - 128) / 128 : data.readInt32LE(pos) / 2147483648
+        sum += value
+      }
+      mono[i] = sum / format.channels
+    }
+    return { rate: format.rate, mono }
+  }
+
+  const resample = (mono, rate) => {
+    if (rate === SAMPLE_RATE) return Int16Array.from(mono, v => Math.max(-32768, Math.min(32767, Math.round(v * 32767))))
+    const ratio = rate / SAMPLE_RATE
+    const length = Math.floor(mono.length / ratio)
+    const out = new Int16Array(length)
+    for (let i = 0; i < length; i++) {
+      const pos = i * ratio
+      const left = Math.floor(pos)
+      const frac = pos - left
+      const a = mono[left] || 0
+      const b = mono[left + 1] ?? a
+      out[i] = Math.max(-32768, Math.min(32767, Math.round((a + (b - a) * frac) * 32767)))
+    }
+    return out
+  }
+
+  const decodeMp3 = async (buffer) => {
+    const dec = await getDecoder()
+    const result = dec.decode(new Uint8Array(buffer))
+    const samples = result.samples
+
+    const len = samples.length
+    const mono = new Float64Array(len)
+    for (let i = 0; i < len; i++) {
+      mono[i] = samples[i]
+    }
+
+    const rate = result.sampleRate
+    dec.free()
+
+    return resample(mono, rate)
   }
 
   const toSamples = async input => {
     if (input instanceof Int16Array) return input
+
     let buffer = input
+
     if (typeof buffer === 'string' && buffer.startsWith('http')) {
       const res = await fetch(buffer)
       if (!res.ok) throw new Error(`shazam: descarga de audio ${res.status}`)
       buffer = Buffer.from(await res.arrayBuffer())
     }
+
     if (!Buffer.isBuffer(buffer)) throw new Error('shazam: input debe ser URL, Buffer o Int16Array')
-    return decodeWithFfmpeg(buffer)
+
+    const wav = parseWav(buffer)
+    if (wav) return resample(wav.mono, wav.rate)
+
+    const head = buffer.slice(0, 3).toString('ascii')
+    if (head === 'ID3' || (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)) {
+      return decodeMp3(buffer)
+    }
+
+    throw new Error('shazam: formato no soportado (WAV o MP3)')
   }
 
   const middleSegment = (samples, seconds = DEFAULT_SEGMENT) => {
@@ -290,6 +355,38 @@ export default function (app) {
     return res.json()
   }
 
+  const extractShazamLinks = (data) => {
+    const actions = [].concat(
+      data.hub?.actions || [],
+      ...(data.hub?.options || []).map(o => [].concat(o.actions || []))
+    )
+
+    const links = {}
+
+    for (const a of actions) {
+      if (a.type !== 'uri' || !a.uri) continue
+
+      const uri = a.uri
+      const provider = (a.provider || '').toLowerCase()
+
+      if (/open\.spotify\.com/.test(uri)) {
+        links.spotify = { uri, provider: 'spotify' }
+      } else if (/deezer\.com/.test(uri)) {
+        links.deezer = { uri, provider: 'deezer' }
+      } else if (/music\.apple\.com/.test(uri)) {
+        links.apple = { uri, provider: 'apple' }
+      } else if (/youtube\.com|youtu\.be/.test(uri)) {
+        links.youtube = { uri, provider: 'youtube' }
+      } else if (/audio-ssl|\.m4a|\.mp3/.test(uri)) {
+        links.preview = { uri, provider: 'preview' }
+      } else if (provider && !links[provider]) {
+        links[provider] = { uri, provider }
+      }
+    }
+
+    return links
+  }
+
   const track = async (key, { language = 'en-US', country = 'US', device = 'iphone' } = {}) => {
     const url = `${AMP}/discovery/v5/${language}/${country}/${device}/-/track/${key}?shazamapiversion=v3&video=v3`
     const res = await fetch(url, { headers: APP_HEADERS })
@@ -301,6 +398,8 @@ export default function (app) {
     }
     const actions = [].concat(data.hub?.actions || []).concat(...(data.hub?.options || []).map(o => [].concat(o.actions || [])))
     const preview = actions.find(a => a.type === 'uri' && /audio-ssl|\.m4a/.test(a.uri || ''))?.uri || null
+    const links = extractShazamLinks(data)
+
     return {
       key: data.key,
       title: data.title,
@@ -320,7 +419,8 @@ export default function (app) {
       preview,
       explicit: data.hub?.explicit ?? null,
       providers: (data.hub?.providers || []).map(p => p.type),
-      relatedUrl: data.sections?.find(s => s.type === 'RELATED')?.url || null
+      relatedUrl: data.sections?.find(s => s.type === 'RELATED')?.url || null,
+      links
     }
   }
 

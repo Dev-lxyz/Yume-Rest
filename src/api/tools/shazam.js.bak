@@ -1,0 +1,35 @@
+const track = async (key, { language = 'en-US', country = 'US', device = 'iphone' } = {}) => {
+  const url = `${AMP}/discovery/v5/${language}/${country}/${device}/-/track/${key}?shazamapiversion=v3&video=v3`
+  const res = await fetch(url, { headers: APP_HEADERS })
+  if (!res.ok) throw new Error(`shazam: track ${res.status}`)
+  const data = await res.json()
+  const metadata = {}
+  for (const section of data.sections || []) {
+    for (const item of section.metadata || []) metadata[item.title] = item.text
+  }
+  const actions = [].concat(data.hub?.actions || []).concat(...(data.hub?.options || []).map(o => [].concat(o.actions || [])))
+  const preview = actions.find(a => a.type === 'uri' && /audio-ssl|\.m4a/.test(a.uri || ''))?.uri || null
+
+  return {
+    key: data.key,
+    title: data.title,
+    subtitle: data.subtitle,
+    artist: data.artists?.[0]?.name || data.subtitle,
+    artistId: data.artists?.[0]?.id || null,
+    artistAdamId: data.artists?.[0]?.adamid || null,
+    album: metadata.Album || null,
+    label: metadata.Label || null,
+    released: metadata.Released || null,
+    genre: (data.genres?.primary || '').split('|')[0] || null,
+    isrc: data.isrc || null,
+    albumAdamId: data.albumadamid || null,
+    artwork: data.images?.coverart || data.images?.background || data.share?.image || null,
+    avatar: data.share?.avatar || null,
+    url: data.share?.href || `https://www.shazam.com/song/${data.key}`,
+    preview,
+    explicit: data.hub?.explicit ?? null,
+    providers: (data.hub?.providers || []).map(p => p.type),
+    relatedUrl: data.sections?.find(s => s.type === 'RELATED')?.url || null,
+    _raw: data
+  }
+}
