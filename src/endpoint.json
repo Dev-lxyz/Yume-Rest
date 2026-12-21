@@ -857,6 +857,16 @@
       "status": true,
       "items": [
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗧𝗵𝗿𝗲𝗮𝗱𝘀",
+          "desc": "Busca contenido de threads.",
+          "path": "/search/threads",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query"
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗦𝗵𝗮𝘇𝗮𝗺",
           "desc": "Busca contenido de shazam.",
           "path": "/search/shazam",
@@ -2093,6 +2103,16 @@
       "name": "STALKING",
       "status": true,
       "items": [
+        {
+          "name": "𝗧𝗵𝗿𝗲𝗮𝗱𝘀 𝗦𝘁𝗮𝗹𝗸",
+          "desc": "Busca contenido de un usuario de threads mediante stalking.",
+          "path": "/stalk/threads",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "user": "Enter username."
+          }
+        },
         {
           "name": "𝗦𝗻𝗮𝗰𝗸𝘃𝗶𝗱𝗲𝗼 𝗦𝘁𝗮𝗹𝗸",
           "desc": "Busca contenido de un usuario de snackvideo mediante stalking.",
