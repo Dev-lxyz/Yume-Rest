@@ -1,4 +1,4 @@
-
+// src/api/download/savenow.js
 const axios = require('axios')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -50,16 +50,12 @@ function parseUrl(url) {
     const id = u.hostname === 'youtu.be'
       ? u.pathname.slice(1)
       : u.searchParams.get('v') || u.pathname.split('/').pop()
-
     return /^[\w-]{11}$/.test(id) ? id : null
-  } catch {
-    return null
-  }
+  } catch { return null }
 }
 
 function getExtension(format) {
   const f = format.toLowerCase()
-
   if (f === 'mp3') return 'mp3'
   if (f === 'm4a') return 'm4a'
   if (f === 'aac') return 'aac'
@@ -69,26 +65,18 @@ function getExtension(format) {
   if (f === 'wav') return 'wav'
   if (f === 'webm' || f === '8k') return 'webm'
   if (format.startsWith('MOV')) return 'mov'
-
   return 'mp4'
 }
 
 function getMime(format) {
   const ext = getExtension(format)
-
   const types = {
-    mp3: 'audio/mpeg',
-    m4a: 'audio/mp4',
-    aac: 'audio/aac',
-    flac: 'audio/flac',
-    opus: 'audio/opus',
-    ogg: 'audio/ogg',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac',
+    flac: 'audio/flac', opus: 'audio/opus', ogg: 'audio/ogg',
     wav: 'audio/wav',
     webm: format === 'webm' ? 'audio/webm' : 'video/webm',
-    mov: 'video/quicktime',
-    mp4: 'video/mp4'
+    mov: 'video/quicktime', mp4: 'video/mp4'
   }
-
   return types[ext] || 'application/octet-stream'
 }
 
@@ -99,91 +87,59 @@ function safeName(name) {
     .slice(0, 80) || 'video'
 }
 
+// slug tipo "hola_remix_720p" — minúsculas, espacios/símbolos → _
+function slugName(title, quality, type) {
+  const base = String(title || 'video')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quita tildes
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60) || 'video'
+  const q = String(quality || '').replace(/[^\w]/g, '')
+  return `${base}_${q}_${type}`
+}
+
 async function initialize(url, format) {
-  const params = new URLSearchParams({
-    format,
-    url,
-    apikey: APIKEY
-  })
+  const params = new URLSearchParams({ format, url, apikey: APIKEY })
+  if (format === 'mp3') params.set('audio_quality', '320')
 
-  if (format === 'mp3') {
-    params.set('audio_quality', '320')
-  }
-
-  const r = await client.get(`${BASE}/api/v2/download?${params}`, {
-    headers: HEADERS
-  })
-
-  if (r.status < 200 || r.status >= 300) {
-    throw new Error(`Init HTTP ${r.status}: ${JSON.stringify(r.data)}`)
-  }
-
-  if (!r.data?.success || !r.data?.id) {
-    throw new Error(r.data?.message || JSON.stringify(r.data))
-  }
-
+  const r = await client.get(`${BASE}/api/v2/download?${params}`, { headers: HEADERS })
+  if (r.status < 200 || r.status >= 300) throw new Error(`Init HTTP ${r.status}: ${JSON.stringify(r.data)}`)
+  if (!r.data?.success || !r.data?.id) throw new Error(r.data?.message || JSON.stringify(r.data))
   return r.data
 }
 
 async function getProgress(id) {
-  const r = await client.get(`${BASE}/api/progress?id=${encodeURIComponent(id)}`, {
-    headers: HEADERS
-  })
-
-  if (r.status < 200 || r.status >= 300) {
-    throw new Error(`Progress HTTP ${r.status}`)
-  }
-
+  const r = await client.get(`${BASE}/api/progress?id=${encodeURIComponent(id)}`, { headers: HEADERS })
+  if (r.status < 200 || r.status >= 300) throw new Error(`Progress HTTP ${r.status}`)
   return r.data || {}
 }
 
 async function resolveDownload(id) {
   let progress = {}
-
   for (let i = 0; i < 60; i++) {
     await sleep(1000)
-
     progress = await getProgress(id)
-
     if (progress.progress >= 1000) {
-      if (
-        (progress.success === true || progress.success === 1) &&
-        progress.download_url
-      ) {
-        return progress
-      }
-
-      throw new Error(
-        progress.error ||
-        progress.message ||
-        progress.text ||
-        'SaveNow no pudo generar el archivo'
-      )
+      if ((progress.success === true || progress.success === 1) && progress.download_url) return progress
+      throw new Error(progress.error || progress.message || progress.text || 'SaveNow no pudo generar el archivo')
     }
   }
-
   throw new Error('Tardó demasiado, intenta de nuevo')
 }
 
 async function downloadFile(url, dest) {
   const r = await client.get(url, {
     responseType: 'stream',
-    headers: {
-      'User-Agent': HEADERS['User-Agent'],
-      Accept: '*/*'
-    }
+    headers: { 'User-Agent': HEADERS['User-Agent'], Accept: '*/*' }
   })
-
   if (r.status < 200 || r.status >= 300) {
     r.data.destroy()
     throw new Error(`Download HTTP ${r.status}`)
   }
-
   await new Promise((resolve, reject) => {
     const writer = fs.createWriteStream(dest)
-
     r.data.pipe(writer)
-
     writer.on('finish', resolve)
     writer.on('error', reject)
     r.data.on('error', reject)
@@ -191,14 +147,8 @@ async function downloadFile(url, dest) {
     if (fs.existsSync(dest)) fs.unlinkSync(dest)
     throw err
   })
-
   const size = fs.statSync(dest).size
-
-  if (!size) {
-    fs.unlinkSync(dest)
-    throw new Error('Archivo vacío')
-  }
-
+  if (!size) { fs.unlinkSync(dest); throw new Error('Archivo vacío') }
   return size
 }
 
@@ -210,27 +160,13 @@ module.exports = function (app) {
     try {
       const { url, format = 'mp3' } = req.query
 
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta ?url='
-        })
-      }
+      if (!url) return res.status(400).json({ status: false, message: 'Falta paramtero ?url=' })
 
       const id = parseUrl(url)
-
-      if (!id) {
-        return res.status(400).json({
-          status: false,
-          message: 'URL de YouTube inválida'
-        })
-      }
+      if (!id) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
 
       const fmt = String(format).trim()
-      const selected = FORMATS.find(
-        f => f.toLowerCase() === fmt.toLowerCase()
-      )
-
+      const selected = FORMATS.find(f => f.toLowerCase() === fmt.toLowerCase())
       if (!selected) {
         return res.status(400).json({
           status: false,
@@ -244,16 +180,18 @@ module.exports = function (app) {
       const start = Date.now()
 
       const init = await initialize(ytUrl, selected)
-
       const progress = await resolveDownload(init.id)
 
       const title = progress.title || init.title || 'video'
       const ext = getExtension(selected)
+      const type = AUDIO_FORMATS.includes(selected.toLowerCase()) ? 'audio' : 'video'
+      const quality = type === 'audio' ? selected.toUpperCase() : `${selected}p`
 
-      const filename = `${safeName(title)}_${id}_${Date.now()}.${ext}`
+      // filename tipo "hola_remix_720p" / "hola_remix_MP3_audio"
+      const slug = slugName(title, quality, type)
+      const filename = `${slug}.${ext}`
 
       dest = path.join(TMP, filename)
-
       const size = await downloadFile(progress.download_url, dest)
 
       return res.json({
@@ -263,12 +201,8 @@ module.exports = function (app) {
           title,
           id,
           format: selected,
-          type: AUDIO_FORMATS.includes(selected.toLowerCase())
-            ? 'audio'
-            : 'video',
-          quality: AUDIO_FORMATS.includes(selected.toLowerCase())
-            ? selected.toUpperCase()
-            : selected,
+          type,
+          quality,
           extension: ext,
           mimetype: getMime(selected),
           size,
@@ -280,10 +214,7 @@ module.exports = function (app) {
       })
 
     } catch (err) {
-      if (dest && fs.existsSync(dest)) {
-        fs.unlinkSync(dest)
-      }
-
+      if (dest && fs.existsSync(dest)) fs.unlinkSync(dest)
       return res.status(500).json({
         status: false,
         creator: "Nexu's Light",
@@ -296,28 +227,17 @@ module.exports = function (app) {
     try {
       const file = path.basename(req.params.file)
       const fp = path.join(TMP, file)
-
       if (!fs.existsSync(fp)) {
-        return res.status(404).json({
-          status: false,
-          message: 'Archivo no encontrado'
-        })
+        return res.status(404).json({ status: false, message: 'Archivo no encontrado' })
       }
 
       const stat = fs.statSync(fp)
       const ext = path.extname(file).slice(1).toLowerCase()
-
       const mimeTypes = {
-        mp3: 'audio/mpeg',
-        m4a: 'audio/mp4',
-        aac: 'audio/aac',
-        flac: 'audio/flac',
-        opus: 'audio/opus',
-        ogg: 'audio/ogg',
-        wav: 'audio/wav',
-        webm: 'video/webm',
-        mov: 'video/quicktime',
-        mp4: 'video/mp4'
+        mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac',
+        flac: 'audio/flac', opus: 'audio/opus', ogg: 'audio/ogg',
+        wav: 'audio/wav', webm: 'video/webm',
+        mov: 'video/quicktime', mp4: 'video/mp4'
       }
 
       res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream')
@@ -325,37 +245,24 @@ module.exports = function (app) {
       res.setHeader('Content-Disposition', `inline; filename="${file}"`)
 
       const range = req.headers.range
-
       if (range) {
         const parts = range.replace(/bytes=/, '').split('-')
         const start = Number(parts[0])
         const end = parts[1] ? Number(parts[1]) : stat.size - 1
 
-        if (
-          !Number.isInteger(start) ||
-          !Number.isInteger(end) ||
-          start < 0 ||
-          end < start ||
-          end >= stat.size
-        ) {
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= stat.size) {
           return res.status(416).end()
         }
-
         res.status(206)
         res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`)
         res.setHeader('Content-Length', end - start + 1)
-
         return fs.createReadStream(fp, { start, end }).pipe(res)
       }
 
       res.setHeader('Content-Length', stat.size)
       return fs.createReadStream(fp).pipe(res)
-
     } catch (err) {
-      return res.status(500).json({
-        status: false,
-        message: err.message
-      })
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
 
