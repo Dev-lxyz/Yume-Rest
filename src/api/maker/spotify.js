@@ -1,8 +1,7 @@
 import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas'
 import path from 'path'
 
-// Asegúrate de tener el archivo de fuente en esta ruta relativa al proyecto
-GlobalFonts.registerFromPath(path.join(__dirname, 'font', 'Poppins-SemiBold.ttf'), 'Poppins')
+GlobalFonts.registerFromPath(path.join(import.meta.dirname, 'font', 'Poppins-SemiBold.ttf'), 'Poppins')
 
 async function fakeframemusic(image, judul, artist) {
   const bg = await loadImage('https://raw.githubusercontent.com/RIFKIror/Assest/refs/heads/main/img/589f67a8775acfb204206049b56d9964.webp.jpg')
@@ -67,7 +66,6 @@ async function fakeframemusic(image, judul, artist) {
 
 export default function (app) {
 
-  // ─── Cache 5 minutos ───
   const cache = new Map()
   const CACHE_TTL = 5 * 60 * 1000
 
@@ -86,7 +84,6 @@ export default function (app) {
     cache.set(key, { data, exp: Date.now() + CACHE_TTL })
   }
 
-  // GET /maker/musicframe?image=https://...&title=...&artist=...
   app.get('/maker/musicframe', async (req, res) => {
     try {
       const { image, title, artist } = req.query
