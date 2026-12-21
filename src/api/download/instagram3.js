@@ -1,345 +1,230 @@
-const PATH_REGEX = /instagram\.com\/(p|reel|reels)\/([a-zA-Z0-9_-]+)/
-
+// src/api/dl/instagram-v2.js
 export default function (app) {
 
-  function extractShortcode(url) {
-    if (!url) return null
-    const match = url.match(PATH_REGEX)
-    return match ? match[2] : null
-  }
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  const IG_APP_ID = '936619743392459'
 
-  function extractPath(url) {
-    if (!url) return 'p'
-    const match = url.match(PATH_REGEX)
-    const raw = match ? match[1] : 'p'
-    return raw === 'reels' ? 'reel' : raw
-  }
-
-  function getResolution(url) {
-    const m = url.match(/stp=.*?[ps](\d+)x(\d+)/)
-    if (m) return `${m[1]}x${m[2]}`
-    const efg = url.match(/[?&]efg=([A-Za-z0-9_-]+)/)
-    if (efg) {
-      try {
-        const json = JSON.parse(Buffer.from(efg[1], 'base64url').toString())
-        const tag = json.vencode_tag || json.encode_tag || ''
-        const rm = tag.match(/\.(\d{3,4})p?[._]/)
-        if (rm) return `${rm[1]}x${rm[1]}`
-      } catch {}
-    }
-    return ''
-  }
-
-  function uniqueByUrl(arr) {
-    const seen = new Set()
-    return arr.filter(v => { const k = v.url; return seen.has(k) ? false : seen.add(k) })
-  }
-
-  function extractSlideData(html) {
-    const idx = html.indexOf('"xig_polaris_media"')
-    if (idx === -1) return null
-    const start = html.lastIndexOf('{"__bbox"', idx)
-    if (start === -1) return null
-    let depth = 1, end = start + 8
-    for (; end < html.length; end++) {
-      if (html[end] === '{') depth++
-      if (html[end] === '}') depth--
-      if (depth === 0) { end++; break }
-    }
-    let bbox
-    try { bbox = JSON.parse(html.slice(start, end)) } catch { return null }
-    const xig = bbox?.__bbox?.result?.data?.xig_polaris_media
-    if (!xig) return null
-    return xig.if_not_gated_logged_out || xig
-  }
-
-  function extractEmbedData(html) {
-    const handleMatch = html.match(/s\.handle\(\s*(\{.*?\})\s*\)\s*;/)
-    if (!handleMatch) return null
-    const outer = JSON.parse(handleMatch[1])
-    const embedData = outer?.require?.[1]?.[3]?.[0]
-    if (!embedData?.contextJSON) return null
-    const parsed = JSON.parse(embedData.contextJSON)
-    const item = parsed?.gql_data?.shortcode_media
-    if (!item) return null
-    const user = item.owner || {}
-    const caption = item.edge_media_to_caption?.edges?.[0]?.node?.text || item.caption || ''
-    const thumbnails = (item.display_resources || []).map(r => ({
-      url: r.src || '', width: r.config_width || 0, height: r.config_height || 0,
-    }))
-    return {
-      metadata: {
-        id: item.id || '', code: item.shortcode || '', caption,
-        createTime: item.taken_at ? new Date(item.taken_at * 1000).toLocaleString() : '',
-        type: item.__typename || '', isVideo: !!item.is_video,
-        videoViewCount: item.video_view_count || 0,
-        likeCount: item.edge_liked_by?.count || 0,
-        commentCount: item.edge_media_to_comment?.count || 0,
-      },
-      author: {
-        id: user.id || '', username: user.username || 'N/A',
-        fullName: user.full_name || '', profilePic: user.profile_pic_url || '',
-        verified: !!user.is_verified, followerCount: user.edge_followed_by?.count || 0,
-      },
-      media: {
-        thumbnail: item.display_url || '', thumbnails,
-        videoUrl: item.video_url || '',
-        videoResolution: item.video_url ? getResolution(item.video_url) : '',
-      },
-    }
-  }
-
-  function extractMetaData(html) {
-    const getMeta = (prop) => {
-      const reg = new RegExp(`<meta[^>]+property=[\"']${prop}[\"'][^>]+content=[\"]([^\"]+)[\"]`)
-      const m = html.match(reg)
-      return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#\d+;/g, '') : ''
-    }
-    const imageUrl = getMeta('og:image')
-    if (!imageUrl) return null
-    const desc = getMeta('og:description')
-    const usernameMatch = html.match(/instagram\.com\/([^\/\s\"']+)\/p\//)
-    const username = usernameMatch ? usernameMatch[1] : 'N/A'
-    const likeMatch = desc.match(/([\d,.]+)\s+likes/)
-    const commentMatch = desc.match(/([\d,.]+)\s+comments/)
-    let caption = desc
-    if (likeMatch || commentMatch) {
-      const prefix = `${likeMatch?.[1] || '0'} likes, ${commentMatch?.[1] || '0'} comments - `
-      caption = desc.replace(prefix, '').trim()
-    }
-    return {
-      metadata: {
-        code: getMeta('og:url').match(/\/([a-zA-Z0-9_-]+)\/?$/)?.[1] || '',
-        caption, type: 'GraphImage', isVideo: false,
-        likeCount: likeMatch ? parseInt(likeMatch[1].replace(/,/g, '')) : 0,
-        commentCount: commentMatch ? parseInt(commentMatch[1].replace(/,/g, '')) : 0,
-      },
-      author: { username },
-      media: { thumbnail: imageUrl, thumbnails: [{ url: imageUrl, width: 0, height: 0 }], videoUrl: '' },
-    }
-  }
-
-  function buildFallbackResult(data) {
-    return {
-      status: true,
-      result: {
-        metadata: data.metadata,
-        author: data.author,
-        media: {
-          total_slides: 1,
-          slides: [{
-            slide_id: data.metadata.code, index: 1,
-            images: data.media.thumbnails.length > 0
-              ? data.media.thumbnails.map(t => ({ url: t.url, resolution: getResolution(t.url) }))
-              : data.media.thumbnail ? [{ url: data.media.thumbnail, resolution: '' }] : [],
-            videos: data.media.videoUrl ? [{ url: data.media.videoUrl, type: 'video/mp4' }] : [],
-          }],
-        },
-      },
-    }
-  }
-
-  function buildVideoResult(raw, shortcode) {
-    const versions = raw.video_versions || []
-    const user = raw.user || {}
-    const caption = raw.caption?.text || raw.accessibility_caption || ''
-    const thumbnails = (raw.image_versions2?.candidates || []).map(c => {
-      const res = getResolution(c.url)
-      const dims = res ? res.split('x') : [0, 0]
-      return { url: c.url, width: +dims[0], height: +dims[1] }
+  async function resolveShareUrl(input) {
+    if (!/instagram\.com\/share\//i.test(input)) return input
+    const res = await fetch(input, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { 'User-Agent': UA },
     })
-    return {
-      status: true,
-      result: {
-        metadata: {
-          id: raw.pk || '', code: raw.code || shortcode, caption,
-          createTime: raw.taken_at ? new Date(raw.taken_at * 1000).toLocaleString() : '',
-          type: raw.__typename || 'GraphVideo', isVideo: true,
-          videoViewCount: raw.video_view_count || raw.play_count || 0,
-          likeCount: raw.like_count || 0, commentCount: raw.comment_count || 0,
-        },
-        author: {
-          id: user.pk || user.id || '', username: user.username || 'N/A',
-          fullName: user.full_name || '', profilePic: user.profile_pic_url || '',
-          verified: !!user.is_verified,
-          followerCount: user.follower_count || user.edge_followed_by?.count || 0,
-        },
-        media: {
-          thumbnail: raw.display_url || raw.display_uri || '',
-          thumbnails,
-          videos: uniqueByUrl(versions).map(v => ({
-            url: v.url, type: 'video/mp4', resolution: getResolution(v.url),
-          })),
-        },
-      },
-    }
+    return res.url || input
   }
 
-  function buildSlidesResult(raw) {
-    const user = raw.user || {}
-    const caption = raw.caption?.text || raw.accessibility_caption || ''
-    const items = raw.carousel_media || []
-
-    if (!items.length) {
-      const hi = raw.image_versions2?.candidates || []
-      return {
-        status: true,
-        result: {
-          metadata: {
-            code: raw.code || '', caption, type: raw.__typename || '',
-            isVideo: raw.media_type === 2,
-            likeCount: raw.like_count || 0, commentCount: raw.comment_count || 0,
-          },
-          author: { username: raw.user?.username || 'N/A' },
-          media: {
-            total_slides: 1,
-            slides: [{
-              slide_id: raw.code || '', index: 1,
-              images: hi.length
-                ? hi.map(c => ({ url: c.url, resolution: getResolution(c.url) }))
-                : raw.display_uri ? [{ url: raw.display_uri, resolution: '' }] : [],
-              videos: raw.video_versions?.length
-                ? uniqueByUrl(raw.video_versions).map(v => ({ url: v.url, type: 'video/mp4', resolution: getResolution(v.url) }))
-                : raw.video_url ? [{ url: raw.video_url, type: 'video/mp4', resolution: getResolution(raw.video_url) }] : [],
-            }],
-          },
-        },
-      }
-    }
-
-    const slides = items.map((item, i) => {
-      const iv2 = item.image_versions2?.candidates || []
-      return {
-        slide_id: item.code || item.pk || '', index: i + 1,
-        images: iv2.length
-          ? iv2.map(c => ({ url: c.url, resolution: getResolution(c.url) }))
-          : item.display_uri ? [{ url: item.display_uri, resolution: '' }] : [],
-        videos: uniqueByUrl(item.video_versions || []).map(v => ({
-          url: v.url, type: 'video/mp4', resolution: getResolution(v.url),
-        })),
-      }
-    })
-
-    return {
-      status: true,
-      result: {
-        metadata: {
-          id: raw.pk || '', code: raw.code || '', caption,
-          createTime: raw.taken_at ? new Date(raw.taken_at * 1000).toLocaleString() : '',
-          type: raw.__typename || '', isVideo: !!raw.is_video,
-          likeCount: raw.like_count || 0, commentCount: raw.comment_count || 0,
-        },
-        author: {
-          username: user.username || 'N/A', fullName: user.full_name || '',
-          profilePic: user.profile_pic_url || '', verified: !!user.is_verified,
-        },
-        media: { total_slides: slides.length, slides },
-      },
-    }
+  function extractShortcode(input) {
+    const m = input.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i)
+    if (m) return m[1]
+    if (/^[A-Za-z0-9_-]{8,20}$/.test(input.trim())) return input.trim()
+    throw new Error(`URL o shortcode de Instagram inválido: ${input}`)
   }
 
-  function createCookieJar() {
-    let jar = ''
-    function parseSetCookie(val) {
-      return (val || '').split(',').map(c => c.split(';')[0].trim()).filter(Boolean).join('; ')
-    }
-    return {
-      getCookies() { return jar },
-      setCookies(setCookie) { jar = parseSetCookie(setCookie) },
-      async init(ua) {
-        const res = await fetch('https://www.instagram.com/', {
-          headers: {
-            'User-Agent': ua,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-            'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-            'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'none', 'Sec-Fetch-User': '?1',
-            'Upgrade-Insecure-Requests': '1',
-          },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(15000),
+  function normalizeMedia(m, shortcode) {
+    const caption =
+      m.edge_media_to_caption?.edges?.[0]?.node?.text ||
+      m.caption?.text ||
+      ''
+    const author = m.owner?.username || m.user?.username || ''
+    const carousel = []
+
+    if (Array.isArray(m.edge_sidecar_to_children?.edges)) {
+      for (const edge of m.edge_sidecar_to_children.edges) {
+        const n = edge.node
+        carousel.push({
+          type: n.is_video ? 'video' : 'image',
+          url: n.video_url || n.display_url || null,
+          thumbnail: n.display_url || null,
         })
-        this.setCookies(res.headers.get('set-cookie'))
-        return jar
-      },
-      async fetch(url, extra = {}) {
-        const headers = {
-          'User-Agent': extra.ua || 'Mozilla/5.0 (Linux; Android 15; 25028RN03A) AppleWebKit/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-          'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate',
-          'Sec-Fetch-Site': 'same-origin', 'Upgrade-Insecure-Requests': '1',
-          ...(extra.headers || {}),
-        }
-        if (jar) headers.Cookie = jar
-        const res = await fetch(url, { headers, signal: extra.signal || AbortSignal.timeout(15000) })
-        const newCookies = res.headers.get('set-cookie')
-        if (newCookies) this.setCookies(newCookies)
-        return res
-      },
+      }
+    } else if (Array.isArray(m.carousel_media)) {
+      for (const item of m.carousel_media) {
+        const vUrl = item.video_versions?.[0]?.url || null
+        const iUrl = item.image_versions2?.candidates?.[0]?.url || null
+        carousel.push({
+          type: vUrl ? 'video' : 'image',
+          url: vUrl || iUrl,
+          thumbnail: iUrl,
+        })
+      }
     }
+
+    const videoUrl =
+      m.video_url ||
+      m.video_versions?.[0]?.url ||
+      carousel.find((c) => c.type === 'video')?.url ||
+      null
+
+    const imageUrl =
+      m.display_url ||
+      m.image_versions2?.candidates?.[0]?.url ||
+      carousel[0]?.thumbnail ||
+      null
+
+    const media = carousel.length
+      ? carousel
+      : [{ type: videoUrl ? 'video' : 'image', url: videoUrl || imageUrl, thumbnail: imageUrl }]
+
+    return {
+      shortcode: m.shortcode || m.code || shortcode,
+      type: carousel.length ? 'carousel' : videoUrl ? 'video' : 'image',
+      author,
+      caption,
+      durationSec: m.video_duration ?? null,
+      takenAt: m.taken_at_timestamp || m.taken_at || null,
+      count: media.length,
+      media,
+    }
+  }
+
+  async function fetchViaEmbed(shortcode) {
+    const res = await fetch(`https://www.instagram.com/p/${shortcode}/embed/captioned/`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+    })
+    if (!res.ok) throw new Error(`Embed HTTP ${res.status}`)
+    const html = await res.text()
+    let ctx = null
+    const escMarker = '\\"contextJSON\\":\\"'
+    const rawMarker = '"contextJSON":"'
+    if (html.includes(escMarker)) {
+      const startIdx = html.indexOf(escMarker) + escMarker.length
+      let i = startIdx
+      while (i < html.length) {
+        if (html[i] === '\\' && html[i + 1] === '"' && html[i - 1] !== '\\') break
+        i += 1
+      }
+      const inner = html.slice(startIdx, i).replace(/\\\\/g, '\\').replace(/\\"/g, '"')
+      ctx = JSON.parse(JSON.parse(`"${inner}"`))
+    } else if (html.includes(rawMarker)) {
+      const startIdx = html.indexOf(rawMarker) + rawMarker.length
+      let i = startIdx
+      let escaped = false
+      while (i < html.length) {
+        const ch = html[i]
+        if (escaped) escaped = false
+        else if (ch === '\\') escaped = true
+        else if (ch === '"') break
+        i += 1
+      }
+      const rawStr = html.slice(startIdx - 1, i + 1)
+      ctx = JSON.parse(JSON.parse(rawStr))
+    } else {
+      throw new Error('Embed contextJSON no encontrado')
+    }
+    const media = ctx?.gql_data?.shortcode_media
+    if (!media) throw new Error('Embed shortcode_media faltante')
+    return normalizeMedia(media, shortcode)
+  }
+
+  async function fetchViaGraphQL(shortcode) {
+    const pageRes = await fetch(`https://www.instagram.com/p/${shortcode}/`, {
+      headers: { 'User-Agent': UA },
+    })
+    const html = await pageRes.text()
+    const lsdMatch =
+      html.match(/"LSD",\[\],\{"token":"([^"]+)"/) ||
+      html.match(/"lsd":"([^"]+)"/)
+    const lsd = lsdMatch ? lsdMatch[1] : ''
+    const setCookie = pageRes.headers.get('set-cookie') || ''
+    const csrf = (setCookie.match(/csrftoken=([^;]+)/) || [])[1] || ''
+
+    const body = new URLSearchParams({
+      ...(lsd ? { lsd } : {}),
+      variables: JSON.stringify({ shortcode }),
+      doc_id: '8845758582119845',
+    })
+
+    const res = await fetch('https://www.instagram.com/graphql/query', {
+      method: 'POST',
+      headers: {
+        'User-Agent': UA,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-IG-App-ID': IG_APP_ID,
+        ...(lsd ? { 'X-FB-LSD': lsd } : {}),
+        ...(csrf ? { 'X-CSRFToken': csrf } : {}),
+        Referer: `https://www.instagram.com/p/${shortcode}/`,
+        Origin: 'https://www.instagram.com',
+      },
+      body: body.toString(),
+    })
+    if (!res.ok) throw new Error(`GraphQL HTTP ${res.status}`)
+    const json = await res.json()
+    const media = json?.data?.xdt_shortcode_media
+    if (!media) throw new Error('xdt_shortcode_media vacío')
+    return normalizeMedia(media, shortcode)
+  }
+
+  async function fetchViaWebInfo(shortcode) {
+    const res = await fetch(`https://www.instagram.com/p/${shortcode}/?__a=1&__d=dis`, {
+      headers: { 'User-Agent': UA, 'X-IG-App-ID': IG_APP_ID },
+    })
+    if (!res.ok) throw new Error(`WebInfo HTTP ${res.status}`)
+    const json = await res.json()
+    const item = json?.items?.[0] || json?.graphql?.shortcode_media
+    if (!item) throw new Error('Media item vacío')
+    return normalizeMedia(item, shortcode)
+  }
+
+  async function scrape(urlOrCode) {
+    const resolved = await resolveShareUrl(urlOrCode)
+    const shortcode = extractShortcode(resolved)
+    const errors = []
+    for (const fn of [fetchViaEmbed, fetchViaGraphQL, fetchViaWebInfo]) {
+      try {
+        const data = await fn(shortcode)
+        return { ok: true, ...data }
+      } catch (e) {
+        errors.push(e.message)
+      }
+    }
+    throw new Error(`Todos los métodos fallaron (${errors.join(' | ')})`)
   }
 
   app.get('/dl/instagram/v3', async (req, res) => {
     try {
-      const { url } = req.query
-      if (!url) return res.json({ status: false, message: 'Falta parametro ?url=' })
-      if (!url.includes('instagram.com')) return res.json({ status: false, message: 'URL debe ser de Instagram' })
+      const { url, shortcode, code, index } = req.query
+      const input = url || shortcode || code
 
-      const shortcode = extractShortcode(url)
-      if (!shortcode) return res.json({ status: false, message: 'No se pudo extraer el shortcode' })
-
-      const ua = 'Mozilla/5.0 (Linux; Android 15; 25028RN03A) AppleWebKit/537.36'
-      const jar = createCookieJar()
-      const path = extractPath(url)
-
-      const mainRes = await jar.fetch(`https://www.instagram.com/${path}/${shortcode}/`, { ua })
-      let html = await mainRes.text()
-      let raw = extractSlideData(html)
-
-      if (!raw) {
-        await jar.init(ua)
-        const retryRes = await jar.fetch(`https://www.instagram.com/${path}/${shortcode}/`, { ua })
-        html = await retryRes.text()
-        raw = extractSlideData(html)
+      if (!input) {
+        return res.status(400).json({
+          status: false,
+          message: 'Falta ?url= o ?shortcode='
+        })
       }
 
-      if (raw) {
-        if (raw.carousel_media?.length) {
-          return res.json(buildSlidesResult(raw))
+      const started = Date.now()
+      const data = await scrape(input)
+      const idx = index ? parseInt(index) : null
+
+      const media = idx
+        ? (data.media[idx - 1] ? [{ index: idx, ...data.media[idx - 1] }] : [])
+        : data.media.map((m, i) => ({ index: i + 1, ...m }))
+
+      return res.json({
+        status: true,
+        data: {
+          shortcode: data.shortcode,
+          type: data.type,
+          author: data.author,
+          caption: data.caption,
+          durationSec: data.durationSec,
+          count: media.length,
+          media: media.map(m => ({
+            index: m.index,
+            type: m.type,
+            url: m.url,
+            thumbnail: m.thumbnail
+          })),
+          time_ms: Date.now() - started
         }
-
-        const vidData = buildVideoResult(raw, shortcode)
-        if (vidData.result.media.videos?.length) {
-          return res.json(vidData)
-        }
-
-        return res.json(buildSlidesResult(raw))
-      }
-
-      const embedRes = await jar.fetch(`https://www.instagram.com/${path}/${shortcode}/embed/captioned/`, { ua })
-      html = await embedRes.text()
-      let data = extractEmbedData(html)
-
-      if (!data) {
-        const fallbackRes = await jar.fetch(`https://www.instagram.com/${path}/${shortcode}/`, { ua })
-        html = await fallbackRes.text()
-        data = extractMetaData(html)
-      }
-
-      if (!data) return res.json({ status: false, error: 'No se encontraron datos' })
-
-      if (data.media.videoUrl) {
-        data.media.videos = [{ url: data.media.videoUrl, type: 'video/mp4', resolution: getResolution(data.media.videoUrl) }]
-        delete data.media.videoUrl
-        delete data.media.videoResolution
-        return res.json({ status: true, result: data })
-      }
-
-      return res.json(buildFallbackResult(data))
+      })
 
     } catch (err) {
-      res.json({ status: false, error: err.message })
+      return res.status(500).json({
+        status: false,
+        message: err.message
+      })
     }
   })
 
