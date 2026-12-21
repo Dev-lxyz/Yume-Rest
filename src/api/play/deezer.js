@@ -79,7 +79,7 @@ export default function (app) {
         headers: HEADERS
       })
 
-      const download = await axios.get(`${req.protocol}://${req.get('host')}/download/deezer`, {
+      const download = await axios.get(`${req.protocol}://${req.get('host')}/dl/deezer`, {
         params: { url: track.link },
         headers: HEADERS
       })
