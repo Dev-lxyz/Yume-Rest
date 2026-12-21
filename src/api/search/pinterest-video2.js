@@ -1,5 +1,5 @@
 
-import pinterest from '../../lib/pinterest'
+import pinterest from '../../lib/pinterest.js'
 
 export default function (app) {
 
