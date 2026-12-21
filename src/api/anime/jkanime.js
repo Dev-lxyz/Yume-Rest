@@ -1,5 +1,5 @@
-import axios from 'axios'
 import * as cheerio from 'cheerio'
+import { gotScraping } from 'got-scraping'
 
 export default function (app) {
 
@@ -11,6 +11,24 @@ export default function (app) {
     'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
     'referer': BASE + '/'
   }
+
+  const client = gotScraping.extend({
+    http2: true,
+    useHeaderGenerator: false,
+    headers: HDR,
+    timeout: { request: 15000 },
+    retry: {
+      limit: 2,
+      statusCodes: [403, 429, 500, 502, 503],
+    },
+    cache: new Map(),
+    dnsCache: true,
+  })
+
+  const CACHE_TTL = 60 * 1000
+  const cache = new Map()
+  const cget = k => { const e = cache.get(k); if (!e || Date.now() > e.exp) { cache.delete(k); return null } return e.value }
+  const cset = (k, v) => { cache.set(k, { value: v, exp: Date.now() + CACHE_TTL }); if (cache.size > 300) cache.delete(cache.keys().next().value) }
 
   const absolute = (url, base = BASE) => {
     if (!url) return null
@@ -24,12 +42,23 @@ export default function (app) {
   const clean = value => (value || '').replace(/\s+/g, ' ').trim()
 
   const request = async url => {
-    const { data } = await axios.get(url, {
-      headers: HDR,
-      timeout: 30000,
-      maxRedirects: 5
-    })
-    return cheerio.load(data)
+    const ck = `page:${url}`
+    const cached = cget(ck)
+    if (cached) return cheerio.load(cached)
+
+    const res = await client.get(url)
+    cset(ck, res.body)
+    return cheerio.load(res.body)
+  }
+
+  const requestHtml = async url => {
+    const ck = `html:${url}`
+    const cached = cget(ck)
+    if (cached) return cached
+
+    const res = await client.get(url)
+    cset(ck, res.body)
+    return res.body
   }
 
   const getImage = ($, el) => {
