@@ -34,7 +34,7 @@ function unescapeIgString(str) {
     .replace(/\\u([\dA-Fa-f]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
 }
 
-function collectJsonObjects(root, maxNodes = 4000) {
+function collectJsonObjects(root, maxNodes = 10000) {
   const results = []
   const queue = [root]
   const seen = new Set()
@@ -131,7 +131,40 @@ function getBestVideoUrl(node) {
 
 function getDuration(node) {
   if (!node || typeof node !== 'object') return 0
-  return node.video_duration || node.duration || 0
+
+  const objects = collectJsonObjects(node)
+
+  const keys = [
+    'video_duration',
+    'duration',
+    'video_length'
+  ]
+
+  for (const obj of objects) {
+    for (const key of keys) {
+      const value = obj[key]
+      const duration = Number(value)
+
+      if (Number.isFinite(duration) && duration > 0) {
+        return duration
+      }
+    }
+  }
+
+  return 0
+}
+
+function formatDuration(seconds) {
+  if (!seconds || !Number.isFinite(seconds)) return '00:00'
+
+  const total = Math.floor(seconds)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+    : `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
 function extractCaption(node, html) {
@@ -163,7 +196,9 @@ function extractAuthor(node, html) {
 
     if (ogTitle?.[1]) {
       const decoded = unescapeIgString(ogTitle[1])
-      username = decoded.match(/^([^\s(]+)\s+on Instagram/i)?.[1] ||
+
+      username =
+        decoded.match(/^([^\s(]+)\s+on Instagram/i)?.[1] ||
         decoded.match(/\(@([^)]+)\)/)?.[1] || ''
     }
   }
@@ -178,7 +213,28 @@ function extractAuthor(node, html) {
   }
 }
 
+function findNumericValue(objects, keys) {
+  for (const obj of objects) {
+    for (const key of keys) {
+      const value = obj?.[key]
+
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        return value
+      }
+
+      if (typeof value === 'string' && value.trim() && /^\d+$/.test(value.trim())) {
+        return Number(value)
+      }
+    }
+  }
+
+  return 0
+}
+
 function extractStats(node) {
+  const objects = collectJsonObjects(node || {})
+
+  // Likes y comentarios: se conserva la extracción que ya funcionaba.
   const likes =
     node?.edge_media_preview_like?.count ??
     node?.edge_liked_by?.count ??
@@ -192,21 +248,35 @@ function extractStats(node) {
     node?.comments ??
     0
 
-  const views =
-    node?.video_view_count ??
-    node?.view_count ??
-    0
+  const views = findNumericValue(objects, [
+    'video_view_count',
+    'view_count',
+    'video_views',
+    'ig_view_count',
+    'fb_view_count'
+  ])
 
-  const plays =
-    node?.play_count ??
-    node?.video_play_count ??
-    0
+  const plays = findNumericValue(objects, [
+    'play_count',
+    'video_play_count',
+    'ig_play_count',
+    'fb_play_count',
+    'plays'
+  ])
+
+  const shares = findNumericValue(objects, [
+    'share_count',
+    'reshare_count',
+    'shares',
+    'send_count'
+  ])
 
   return {
     likes: Number(likes) || 0,
     comments: Number(comments) || 0,
-    views: Number(views) || 0,
-    plays: Number(plays) || 0
+    views,
+    plays,
+    shares
   }
 }
 
@@ -217,11 +287,36 @@ function extractDate(node) {
     node?.created_at ||
     null
 
-  if (!timestamp) return null
+  if (!timestamp) {
+    return {
+      date: null,
+      date_iso: null
+    }
+  }
 
   const date = new Date(Number(timestamp) * 1000)
 
-  return isNaN(date.getTime()) ? null : date.toISOString()
+  if (isNaN(date.getTime())) {
+    return {
+      date: null,
+      date_iso: null
+    }
+  }
+
+  const formatted = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Lima',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(date)
+
+  return {
+    date: formatted,
+    date_iso: date.toISOString()
+  }
 }
 
 function buildMediaList(node, html) {
@@ -270,7 +365,7 @@ function buildMediaList(node, html) {
         type: 'video',
         url: unescapeIgString(video[1]),
         thumbnail: image?.[1] ? unescapeIgString(image[1]) : '',
-        duration: 0
+        duration: getDuration(node)
       })
     } else if (image?.[1]) {
       media.push({
@@ -295,6 +390,59 @@ function getPostType(node, media) {
   }
 
   return 'image'
+}
+
+function formatSize(bytes) {
+  if (!bytes || bytes <= 0) return 'Unknown'
+
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`
+
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+async function getMediaSize(url) {
+  if (!url) {
+    return {
+      size: 0,
+      size_formatted: 'Unknown'
+    }
+  }
+
+  try {
+    const response = await axios.head(url, {
+      timeout: 10000,
+      maxRedirects: 5,
+      validateStatus: () => true
+    })
+
+    const size = Number(response.headers['content-length']) || 0
+
+    return {
+      size,
+      size_formatted: formatSize(size)
+    }
+  } catch {
+    return {
+      size: 0,
+      size_formatted: 'Unknown'
+    }
+  }
+}
+
+async function enrichMedia(media) {
+  return Promise.all(media.map(async item => {
+    const sizeInfo = await getMediaSize(item.url)
+
+    return {
+      ...item,
+      ...sizeInfo,
+      format: item.type === 'video' ? 'MP4' : 'JPG',
+      duration_formatted: item.type === 'video'
+        ? formatDuration(item.duration)
+        : '00:00'
+    }
+  }))
 }
 
 async function scrapeInstagram(url) {
@@ -336,19 +484,21 @@ async function scrapeInstagram(url) {
   }
 
   const media = buildMediaList(node, html)
+  const finalMedia = await enrichMedia(media)
+
   const title = extractCaption(node, html)
   const author = extractAuthor(node, html)
   const stats = extractStats(node)
+  const dateInfo = extractDate(node)
 
   const thumbnail =
     getBestImageUrl(node) ||
-    media.find(item => item.thumbnail)?.thumbnail ||
+    finalMedia.find(item => item.thumbnail)?.thumbnail ||
     ''
 
-  const date = extractDate(node)
-  const type = getPostType(node, media)
+  const type = getPostType(node, finalMedia)
 
-  if (!media.length && !title && !author.username) {
+  if (!finalMedia.length && !title && !author.username) {
     throw new Error('No se encontraron datos del contenido.')
   }
 
@@ -357,12 +507,13 @@ async function scrapeInstagram(url) {
     title,
     author,
     stats,
-    date,
+    date: dateInfo.date,
+    date_iso: dateInfo.date_iso,
     link: canonicalUrl,
     type,
     thumbnail,
-    total_media: media.length,
-    media
+    total_media: finalMedia.length,
+    media: finalMedia
   }
 }
 
