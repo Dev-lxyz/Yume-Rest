@@ -61,10 +61,44 @@ export default function (app) {
       }
 
       const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
+      let result
+      let primaryError
 
-      const server1 = async () => {
+      try {
+        const r = await axios.get(API_SAVETUBE, {
+          params: {
+            url: youtubeUrl,
+            format
+          },
+          timeout: TIMEOUT
+        })
+
+        if (!r.data?.status || !r.data?.data?.dl) {
+          throw new Error(r.data?.message || 'SaveTube no pudo descargar el video')
+        }
+
+        const d = r.data.data
+
+        result = {
+          server: 'server 2',
+          title: d.title || null,
+          author: d.author || d.author_name || null,
+          duration: d.duration || null,
+          thumbnail: d.thumbnail || d.thumbnail_url || null,
+          quality: d.quality || d.label || null,
+          format: d.format || d.extension || 'mp4',
+          size: d.size || await getSize(d.downloadUrl || d.dl),
+          filename: d.filename || null,
+          dl: d.dl
+        }
+      } catch (error) {
+        primaryError = error
+
         const r = await axios.get(API_MP4, {
-          params: { url: youtubeUrl, key: KEY },
+          params: {
+            url: youtubeUrl,
+            key: KEY
+          },
           timeout: TIMEOUT
         })
 
@@ -86,7 +120,7 @@ export default function (app) {
           throw new Error(cloud.data?.message || 'Nexus Cloud no pudo generar el enlace')
         }
 
-        return {
+        result = {
           server: 'server 1',
           title: d.title || null,
           author: d.author || d.author_name || null,
@@ -100,40 +134,6 @@ export default function (app) {
         }
       }
 
-      const server2 = async () => {
-        const r = await axios.get(API_SAVETUBE, {
-          params: {
-            url: youtubeUrl,
-            format
-          },
-          timeout: TIMEOUT
-        })
-
-        if (!r.data?.status || !r.data?.data?.dl) {
-          throw new Error(r.data?.message || 'SaveTube no pudo descargar el video')
-        }
-
-        const d = r.data.data
-
-        return {
-          server: 'server 2',
-          title: d.title || null,
-          author: d.author || d.author_name || null,
-          duration: d.duration || null,
-          thumbnail: d.thumbnail || d.thumbnail_url || null,
-          quality: d.quality || d.label || null,
-          format: d.format || d.extension || 'mp4',
-          size: d.size || await getSize(d.downloadUrl || d.dl),
-          filename: d.filename || null,
-          dl: d.dl
-        }
-      }
-
-      const result = await Promise.any([
-        server1(),
-        server2()
-      ])
-
       return res.json({
         status: true,
         data: {
@@ -144,16 +144,21 @@ export default function (app) {
       })
 
     } catch (error) {
-      const errors = error.errors || [error]
-
       return res.status(500).json({
         status: false,
-        message: 'Los dos servidores fallaron',
-        errors: errors.map(e => ({
-          message: e.message,
-          code: e.code || null,
-          httpStatus: e.response?.status || null
-        })),
+        message: 'Fallaron los dos servidores',
+        errors: [
+          {
+            server: '1',
+            message: error.primaryError?.message || null
+          },
+          {
+            server: '2',
+            message: error.message,
+            code: error.code || null,
+            httpStatus: error.response?.status || null
+          }
+        ],
         time_ms: Date.now() - start
       })
     }
