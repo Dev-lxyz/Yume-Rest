@@ -1,7 +1,7 @@
 
 import axios from 'axios'
 
-const API_KEY = process.env.MISTRAL_API_KEY || 'mstrl_hFgB4IlSoBG79uImJAGkk4Kkw4fyFypZ_0p5FgD'
+const API_KEY = process.env.MISTRAL_API_KEY || 'mstrl_5KFj3Lj7GeXLIhj4qSIuX3aWO1Ke5cT1_1wrnFQ'
 const API_URL = 'https://api.mistral.ai/v1/chat/completions'
 
 async function askMistral(text, model = 'mistral-small-latest') {
