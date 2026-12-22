@@ -36,5 +36,7 @@ export const {
   getTopUsers,
   getTopUsersDetailed,
   getUsersSummary,
+  getSettingsApiKeys,
+  getKeyFromSettings,
   usersPath
 } = auth
