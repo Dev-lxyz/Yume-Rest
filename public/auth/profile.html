@@ -1,634 +1,167 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Mi Perfil · Nexu's light API</title>
-<link rel="icon" href="/public/favicon.ico" />
-<style>
-  :root {
-    --bg: #0a0a10; --card: #15151f; --border: #23232f;
-    --text: #e4e4eb; --muted: #8b8b9e;
-    --accent: #ffb6c1; --accent-2: #a78bfa;
-    --success: #4ade80; --error: #f87171; --warn: #fbbf24;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background: radial-gradient(circle at 20% 0%, #1a0f1a 0%, var(--bg) 50%);
-    min-height: 100vh; color: var(--text); padding: 24px 16px;
-  }
-  .wrapper { max-width: 900px; margin: 0 auto; animation: fadeIn .5s ease; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080b12">
 
-  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-  .topbar .brand {
-    font-size: 1.3rem; font-weight: 700;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-  }
-  .btn-logout {
-    background: transparent; color: var(--error); border: 1px solid rgba(248, 113, 113, 0.3);
-    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 600; transition: .2s;
-  }
-  .btn-logout:hover { background: rgba(248, 113, 113, 0.1); }
+  <title>Mi perfil | Nexu's Light</title>
 
-  .profile-card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-    overflow: hidden; margin-bottom: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.4);
-  }
-  .banner {
-    height: 140px; background: linear-gradient(135deg, #2a1a2a 0%, #1a1a2f 100%);
-    background-size: cover; background-position: center;
-  }
-  .profile-info {
-    padding: 0 28px 28px; margin-top: -50px; display: flex; align-items: flex-end;
-    gap: 20px; flex-wrap: wrap;
-  }
-  .avatar {
-    width: 100px; height: 100px; border-radius: 50%; border: 4px solid var(--card);
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    display: flex; align-items: center; justify-content: center;
-    font-size: 2.2rem; font-weight: 700; color: #0a0a10;
-    background-size: cover; background-position: center; flex-shrink: 0;
-  }
-  .profile-text { flex: 1; min-width: 200px; padding-bottom: 6px; }
-  .profile-text h1 { font-size: 1.5rem; margin-bottom: 4px; }
-  .profile-text .meta { color: var(--muted); font-size: 0.85rem; display: flex; gap: 12px; flex-wrap: wrap; }
-  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; }
-  .badge-ok { background: rgba(74, 222, 128, 0.15); color: var(--success); }
-  .badge-off { background: rgba(248, 113, 113, 0.15); color: var(--error); }
-  .badge-warn { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
-
-  .key-section { background: #0f0f17; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 28px 24px; }
-  .key-section label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; display: block; margin-bottom: 8px; }
-  .key-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .key-value {
-    flex: 1; min-width: 200px; font-family: 'Courier New', monospace; color: var(--accent);
-    font-size: 0.9rem; word-break: break-all; padding: 8px 12px;
-    background: var(--bg); border-radius: 8px; border: 1px solid var(--border);
-  }
-  .key-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  .mini-btn {
-    background: transparent; border: 1px solid var(--border); color: var(--text);
-    padding: 8px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;
-    transition: .2s; white-space: nowrap;
-  }
-  .mini-btn:hover { border-color: var(--accent); color: var(--accent); }
-  .mini-btn.danger { color: var(--warn); border-color: rgba(251, 191, 36, 0.3); }
-  .mini-btn.danger:hover { background: rgba(251, 191, 36, 0.1); color: var(--warn); border-color: var(--warn); }
-
-  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-  .stat .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
-  .stat .value { font-size: 1.5rem; font-weight: 700; color: var(--accent); }
-  .stat .value.muted { color: var(--text); font-size: 1rem; font-family: 'Courier New', monospace; }
-
-  .section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 20px; }
-  .section h2 { font-size: 1.1rem; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
-  .section .desc { color: var(--muted); font-size: 0.85rem; margin-bottom: 20px; }
-  .section .desc strong { color: var(--accent); }
-
-  .field { margin-bottom: 14px; }
-  .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; font-weight: 500; }
-  .field input {
-    width: 100%; padding: 11px 14px; background: #0f0f17; border: 1px solid var(--border);
-    border-radius: 10px; color: var(--text); font-size: 0.9rem; outline: none; transition: .2s;
-  }
-  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 182, 193, 0.15); }
-  .field input.mono { font-family: 'Courier New', monospace; }
-  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 560px) { .field-row { grid-template-columns: 1fr; } }
-
-  .btn {
-    padding: 11px 22px; border: none; border-radius: 10px; font-size: 0.9rem; font-weight: 600;
-    cursor: pointer; transition: .2s; display: inline-flex; align-items: center; gap: 8px;
-  }
-  .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0a0a10; }
-  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(255, 182, 193, 0.25); }
-  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-  .btn .spinner { width: 14px; height: 14px; border: 2px solid #0a0a10; border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* IP list */
-  .ip-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-  .ip-item {
-    display: flex; justify-content: space-between; align-items: center; gap: 12px;
-    padding: 10px 14px; background: #0f0f17; border: 1px solid var(--border);
-    border-radius: 10px; font-size: 0.85rem;
-  }
-  .ip-item .ip-text { font-family: 'Courier New', monospace; color: var(--accent); font-weight: 600; }
-  .ip-item .ip-badge { padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; background: rgba(74, 222, 128, 0.15); color: var(--success); font-weight: 600; }
-  .ip-item .ip-del {
-    background: transparent; border: 1px solid rgba(248, 113, 113, 0.3);
-    color: var(--error); padding: 4px 10px; border-radius: 6px; cursor: pointer;
-    font-size: 0.75rem; transition: .2s;
-  }
-  .ip-item .ip-del:hover { background: rgba(248, 113, 113, 0.1); }
-  .ip-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .ip-add-row input { flex: 1; min-width: 180px; }
-  .ip-empty { text-align: center; padding: 16px; color: var(--muted); font-size: 0.85rem; background: #0f0f17; border-radius: 10px; border: 1px dashed var(--border); margin-bottom: 16px; }
-  .ip-hint {
-    background: rgba(255, 182, 193, 0.06); border: 1px solid rgba(255, 182, 193, 0.2);
-    border-radius: 10px; padding: 12px 14px; font-size: 0.8rem; color: var(--muted);
-    margin-bottom: 16px; line-height: 1.5;
-  }
-  .ip-hint strong { color: var(--accent); }
-  .ip-hint code { background: #0f0f17; padding: 2px 6px; border-radius: 4px; font-family: 'Courier New', monospace; color: var(--accent); }
-
-  .history-list { display: flex; flex-direction: column; gap: 8px; }
-  .history-item {
-    display: flex; justify-content: space-between; align-items: center; gap: 12px;
-    padding: 12px 14px; background: #0f0f17; border: 1px solid var(--border);
-    border-radius: 10px; font-size: 0.85rem; flex-wrap: wrap;
-  }
-  .history-item .left { flex: 1; min-width: 200px; }
-  .history-item .ip { color: var(--accent); font-family: 'Courier New', monospace; font-weight: 600; margin-bottom: 2px; }
-  .history-item .loc { color: var(--muted); font-size: 0.78rem; }
-  .history-item .date { color: var(--muted); font-size: 0.75rem; font-family: 'Courier New', monospace; white-space: nowrap; }
-
-  .toast {
-    position: fixed; bottom: 24px; right: 24px; background: var(--card);
-    border: 1px solid var(--border); border-radius: 12px; padding: 14px 20px;
-    font-size: 0.9rem; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
-    transform: translateY(200%); transition: transform .3s ease; z-index: 1000; max-width: 340px;
-  }
-  .toast.show { transform: translateY(0); }
-  .toast.success { border-left: 4px solid var(--success); }
-  .toast.error { border-left: 4px solid var(--error); }
-  .toast.info { border-left: 4px solid var(--accent); }
-
-  .loading-screen {
-    position: fixed; inset: 0; background: var(--bg); display: flex;
-    align-items: center; justify-content: center; z-index: 999;
-    flex-direction: column; gap: 16px;
-  }
-  .loading-screen.hidden { display: none; }
-  .loading-screen .spinner {
-    width: 40px; height: 40px; border: 4px solid var(--border);
-    border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
-  }
-  .loading-screen p { color: var(--muted); font-size: 0.9rem; }
-  .empty { text-align: center; padding: 24px; color: var(--muted); font-size: 0.9rem; }
-</style>
+  <link rel="stylesheet" href="./css/auth.css">
+  <link rel="stylesheet" href="./css/profile.css">
 </head>
 <body>
 
-<div id="loadingScreen" class="loading-screen">
-  <div class="spinner"></div>
-  <p>Cargando perfil...</p>
-</div>
+  <main class="profile-container">
 
-<div class="wrapper" id="mainContent" style="display:none">
+    <header class="profile-header">
+      <a href="/" class="profile-brand">
+        Nexu's <span>Light</span>
+      </a>
 
-  <div class="topbar">
-    <div class="brand">Nexu's light API</div>
-    <button class="btn-logout" onclick="logout()">Cerrar sesión</button>
-  </div>
-
-  <div class="profile-card">
-    <div class="banner" id="bannerEl"></div>
-    <div class="profile-info">
-      <div class="avatar" id="avatarEl">?</div>
-      <div class="profile-text">
-        <h1 id="usernameEl">...</h1>
-        <div class="meta">
-          <span id="emailEl">—</span>
-          <span id="statusEl" class="badge badge-ok">● Activo</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="key-section">
-      <label>Tu API key actual</label>
-      <div class="key-row">
-        <div class="key-value" id="apikeyEl">YUME_...</div>
-        <div class="key-actions">
-          <button class="mini-btn" id="toggleKeyBtn" onclick="toggleKey()">👁 Ver</button>
-          <button class="mini-btn" onclick="copyKey()">📋 Copiar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- STATS -->
-  <div class="stats-grid">
-    <div class="stat"><div class="label">Requests totales</div><div class="value" id="statTotal">0</div></div>
-    <div class="stat"><div class="label">Usos hoy</div><div class="value" id="statUsos">0</div></div>
-    <div class="stat"><div class="label">Límite</div><div class="value" id="statLimit">0</div></div>
-    <div class="stat"><div class="label">Última IP</div><div class="value muted" id="statLastIp">—</div></div>
-  </div>
-
-  <!-- 🆕 CUSTOM KEY -->
-  <div class="section">
-    <h2>🔑 API Key personalizada</h2>
-    <p class="desc">Escribe tu propia key (<strong>8-64 caracteres</strong>, solo letras, números, <code>_</code> y <code>-</code>) o genera una aleatoria</p>
-
-    <div class="field">
-      <label for="customKeyInput">Tu key</label>
-      <input type="text" id="customKeyInput" class="mono" placeholder="mi_super_key_2026" />
-    </div>
-
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-primary" id="saveCustomKeyBtn" onclick="saveCustomKey()">
-        <span>Guardar mi key</span>
+      <button type="button" id="logoutButton" class="profile-logout">
+        Cerrar sesión
       </button>
-      <button class="mini-btn" style="padding:11px 18px;font-size:0.9rem" onclick="regenerateKey()">🎲 Generar aleatoria</button>
-    </div>
-  </div>
+    </header>
 
-  <!-- 🆕 IP WHITELIST -->
-  <div class="section">
-    <h2>🌐 IPs permitidas</h2>
-    <p class="desc">Si agregas IPs, tu key <strong>solo funcionará desde esas IPs</strong>. Máximo <strong id="maxIpsLabel">4</strong> IPs. Si la lista está vacía, funciona desde cualquier lugar.</p>
-
-    <div class="ip-hint">
-      Tu IP actual: <code id="currentIpEl">—</code>
-      <button class="mini-btn" style="padding:4px 10px;font-size:0.75rem;margin-left:6px" onclick="addCurrentIp()">➕ Agregar mi IP</button>
-    </div>
-
-    <div class="ip-list" id="ipList">
-      <div class="ip-empty">Sin IPs configuradas — la key funciona desde cualquier IP</div>
-    </div>
-
-    <div class="ip-add-row">
-      <input type="text" id="newIpInput" class="mono" placeholder="190.234.12.5" />
-      <button class="mini-btn" style="padding:11px 18px" onclick="addIp()">➕ Agregar IP</button>
-    </div>
-  </div>
-
-  <!-- EDITAR PERFIL -->
-  <div class="section">
-    <h2>✏️ Editar perfil</h2>
-    <p class="desc">Actualiza tu email, avatar y banner</p>
-    <div class="field-row">
-      <div class="field"><label for="editEmail">Email</label><input type="email" id="editEmail" placeholder="tu@correo.com" /></div>
-      <div class="field"><label for="editRateLimit">Rate limit</label><input type="text" id="editRateLimit" placeholder="1000/day" /></div>
-    </div>
-    <div class="field"><label for="editAvatar">URL del avatar</label><input type="url" id="editAvatar" placeholder="https://..." /></div>
-    <div class="field"><label for="editBanner">URL del banner</label><input type="url" id="editBanner" placeholder="https://..." /></div>
-    <button class="btn btn-primary" id="saveProfileBtn" onclick="saveProfile()"><span>Guardar cambios</span></button>
-  </div>
-
-  <!-- CAMBIAR PASSWORD -->
-  <div class="section">
-    <h2>🔒 Cambiar contraseña</h2>
-    <p class="desc">Mínimo 6 caracteres</p>
-    <div class="field-row">
-      <div class="field"><label for="oldPassword">Contraseña actual</label><input type="password" id="oldPassword" placeholder="••••••••" /></div>
-      <div class="field"><label for="newPassword">Nueva contraseña</label><input type="password" id="newPassword" placeholder="••••••••" /></div>
-    </div>
-    <button class="btn btn-primary" id="changePassBtn" onclick="changePassword()"><span>Cambiar contraseña</span></button>
-  </div>
-
-  <!-- HISTORIAL -->
-  <div class="section">
-    <h2>📜 Historial de logins</h2>
-    <p class="desc">Últimos 10 accesos a tu cuenta</p>
-    <div id="historyList" class="history-list"><div class="empty">Sin historial</div></div>
-  </div>
-
-</div>
-
-<div id="toast" class="toast"></div>
-
-<script>
-const API = {
-  me:          '/api/auth/me',
-  update:      '/api/auth/me',
-  regen:       '/api/auth/regenerate-key',
-  customKey:   '/api/auth/set-custom-key',
-  allowedIps:  '/api/auth/allowed-ips',
-  ipAdd:       '/api/auth/allowed-ips/add',
-  ipRemove:    '/api/auth/allowed-ips/remove',
-  password:    '/api/auth/change-password',
-  history:     '/api/auth/history'
-}
-
-let currentUser = null
-let keyVisible = false
-let currentIp = null
-let maxAllowedIps = 4
-
-function getKey() { return localStorage.getItem('yume_apikey') }
-
-function logout() {
-  if (!confirm('¿Cerrar sesión?')) return
-  localStorage.removeItem('yume_apikey')
-  localStorage.removeItem('yume_username')
-  window.location.href = '/auth/login'
-}
-
-function toast(msg, type = 'info') {
-  const el = document.getElementById('toast')
-  el.textContent = msg
-  el.className = 'toast show ' + type
-  clearTimeout(el._t)
-  el._t = setTimeout(() => { el.className = 'toast ' + type }, 3000)
-}
-
-async function apiCall(url, opts = {}) {
-  const key = getKey()
-  if (!key) { window.location.href = '/auth/login'; throw new Error('No session') }
-  const sep = url.includes('?') ? '&' : '?'
-  const finalUrl = url + sep + 'key=' + encodeURIComponent(key)
-  const res = await fetch(finalUrl, opts)
-  const data = await res.json().catch(() => ({}))
-  if (res.status === 401 || res.status === 403) {
-    if (data.error === 'IP not allowed') {
-      return { ok: false, status: res.status, data, ipBlocked: true }
-    }
-    localStorage.removeItem('yume_apikey')
-    window.location.href = '/auth/login'
-    throw new Error('Sesión expirada')
-  }
-  return { ok: res.ok, status: res.status, data }
-}
-
-async function loadProfile() {
-  try {
-    const { ok, data } = await apiCall(API.me)
-    if (!ok || !data.ok) throw new Error(data.error || 'Error cargando perfil')
-
-    currentUser = data.user
-    currentIp = data.ip
-    maxAllowedIps = data.max_allowed_ips || 4
-    renderUser()
-    await loadHistory()
-    document.getElementById('loadingScreen').classList.add('hidden')
-    document.getElementById('mainContent').style.display = 'block'
-  } catch (err) {
-    document.getElementById('loadingScreen').innerHTML =
-      '<p style="color:#f87171">Error: ' + err.message + '</p>' +
-      '<button onclick="location.href=\'/auth/login\'" style="margin-top:12px;padding:10px 20px;border-radius:8px;background:#ffb6c1;border:none;font-weight:600;cursor:pointer">Volver al login</button>'
-  }
-}
-
-function renderUser() {
-  const u = currentUser
-  if (!u) return
-
-  document.getElementById('usernameEl').textContent = u.username || '—'
-  document.getElementById('emailEl').textContent = u.email || 'Sin email'
-
-  const statusEl = document.getElementById('statusEl')
-  if (u.enabled === false) {
-    statusEl.textContent = '● Deshabilitado'
-    statusEl.className = 'badge badge-off'
-  } else {
-    statusEl.textContent = '● Activo'
-    statusEl.className = 'badge badge-ok'
-  }
-
-  const av = document.getElementById('avatarEl')
-  if (u.avatar) { av.style.backgroundImage = `url(${u.avatar})`; av.textContent = '' }
-  else { av.style.backgroundImage = ''; av.textContent = (u.username || '?')[0].toUpperCase() }
-
-  const bn = document.getElementById('bannerEl')
-  if (u.banner) bn.style.backgroundImage = `url(${u.banner})`
-  else bn.style.backgroundImage = ''
-
-  document.getElementById('apikeyEl').textContent = keyVisible
-    ? u.apikey
-    : u.apikey.slice(0, 10) + '••••••••'
-
-  const st = u.stats || {}
-  document.getElementById('statTotal').textContent = st.total || 0
-  document.getElementById('statUsos').textContent = st.usos || 0
-  document.getElementById('statLimit').textContent = st.limit || '—'
-  document.getElementById('statLastIp').textContent = st.lastIp || '—'
-
-  // Custom key input
-  document.getElementById('customKeyInput').value = u.apikey || ''
-
-  // IP whitelist
-  document.getElementById('currentIpEl').textContent = currentIp || '—'
-  document.getElementById('maxIpsLabel').textContent = maxAllowedIps
-  renderIpList(u.allowedIps || [])
-
-  // Form de edición
-  document.getElementById('editEmail').value = u.email || ''
-  document.getElementById('editRateLimit').value = u.rateLimit || ''
-  document.getElementById('editAvatar').value = u.avatar || ''
-  document.getElementById('editBanner').value = u.banner || ''
-}
-
-function renderIpList(ips) {
-  const list = document.getElementById('ipList')
-  if (!ips.length) {
-    list.innerHTML = '<div class="ip-empty">Sin IPs configuradas — la key funciona desde cualquier IP</div>'
-    return
-  }
-  list.innerHTML = ips.map(ip => `
-    <div class="ip-item">
+    <section class="profile-welcome">
       <div>
-        <span class="ip-text">${escapeHtml(ip)}</span>
-        ${ip === currentIp ? '<span class="ip-badge">tu IP</span>' : ''}
+        <p class="profile-eyebrow">PANEL DE CUENTA</p>
+        <h1>Mi perfil</h1>
+        <p class="profile-subtitle">
+          Administra tu cuenta y tus claves de API.
+        </p>
       </div>
-      <button class="ip-del" onclick="removeIp('${escapeAttr(ip)}')">✕ Quitar</button>
-    </div>
-  `).join('')
-}
+    </section>
 
-function escapeHtml(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c])
-}
-function escapeAttr(s) { return escapeHtml(s) }
+    <div id="profileAlert" class="auth-alert" role="alert"></div>
 
-function formatDate(iso) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  const pad = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+    <section class="profile-grid">
 
-async function loadHistory() {
-  try {
-    const { ok, data } = await apiCall(API.history)
-    if (!ok || !data.ok) return
-    const list = document.getElementById('historyList')
-    const hist = data.loginHistory || []
-    if (!hist.length) { list.innerHTML = '<div class="empty">Sin historial todavía</div>'; return }
-    list.innerHTML = hist.map(h => `
-      <div class="history-item">
-        <div class="left">
-          <div class="ip">${escapeHtml(h.ip)}</div>
-          <div class="loc">${escapeHtml(h.city || '?')}, ${escapeHtml(h.country || '?')} · ${escapeHtml(h.isp || '')}</div>
+      <!-- INFORMACIÓN DEL USUARIO -->
+      <article class="profile-card">
+        <div class="profile-card-heading">
+          <h2>Información de cuenta</h2>
+          <span class="profile-icon">◈</span>
         </div>
-        <div class="date">${formatDate(h.date)}</div>
+
+        <div class="profile-avatar" id="profileAvatar">N</div>
+
+        <div class="profile-user-info">
+          <h3 id="profileUsername">Cargando...</h3>
+          <span id="profileRole" class="profile-role">Usuario</span>
+        </div>
+
+        <div class="profile-details">
+          <div class="profile-detail">
+            <span>ID de usuario</span>
+            <strong id="profileId">—</strong>
+          </div>
+
+          <div class="profile-detail">
+            <span>Fecha de registro</span>
+            <strong id="profileCreatedAt">—</strong>
+          </div>
+
+          <div class="profile-detail">
+            <span>Estado</span>
+            <strong id="profileStatus">—</strong>
+          </div>
+        </div>
+      </article>
+
+      <!-- CAMBIAR CONTRASEÑA -->
+      <article class="profile-card">
+        <div class="profile-card-heading">
+          <h2>Cambiar contraseña</h2>
+          <span class="profile-icon">⌑</span>
+        </div>
+
+        <form id="passwordForm" class="auth-form">
+
+          <div class="auth-field">
+            <label for="currentPassword">Contraseña actual</label>
+            <input
+              class="auth-input"
+              type="password"
+              id="currentPassword"
+              name="currentPassword"
+              autocomplete="current-password"
+              required
+            >
+          </div>
+
+          <div class="auth-field">
+            <label for="newPassword">Nueva contraseña</label>
+            <input
+              class="auth-input"
+              type="password"
+              id="newPassword"
+              name="newPassword"
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              required
+            >
+          </div>
+
+          <div class="auth-field">
+            <label for="confirmNewPassword">Confirmar nueva contraseña</label>
+            <input
+              class="auth-input"
+              type="password"
+              id="confirmNewPassword"
+              name="confirmNewPassword"
+              minlength="8"
+              maxlength="128"
+              autocomplete="new-password"
+              required
+            >
+          </div>
+
+          <button type="submit" id="passwordButton" class="auth-button">
+            Actualizar contraseña
+          </button>
+
+        </form>
+      </article>
+
+    </section>
+
+    <!-- API KEYS -->
+    <section class="profile-card profile-api-card">
+
+      <div class="profile-card-heading">
+        <div>
+          <h2>Mis API Keys</h2>
+          <p>Administra tus claves y sus configuraciones.</p>
+        </div>
+
+        <button type="button" id="createApiKeyButton" class="auth-button profile-create-button">
+          + Crear API Key
+        </button>
       </div>
-    `).join('')
-  } catch {}
-}
 
-// =====================
-// API KEY
-// =====================
-function toggleKey() {
-  keyVisible = !keyVisible
-  document.getElementById('toggleKeyBtn').textContent = keyVisible ? '🙈 Ocultar' : '👁 Ver'
-  document.getElementById('apikeyEl').textContent = keyVisible
-    ? currentUser.apikey
-    : currentUser.apikey.slice(0, 10) + '••••••••'
-}
+      <div id="apiKeyAlert" class="auth-alert" role="alert"></div>
 
-async function copyKey() {
-  try {
-    await navigator.clipboard.writeText(currentUser.apikey)
-    toast('API key copiada', 'success')
-  } catch { toast('No se pudo copiar', 'error') }
-}
+      <div id="apiKeysContainer" class="api-keys-container">
+        <div class="api-keys-empty">
+          Cargando API Keys...
+        </div>
+      </div>
 
-async function regenerateKey() {
-  if (!confirm('¿Generar una API key aleatoria nueva? La anterior dejará de funcionar.')) return
-  const btn = event.target
-  btn.disabled = true
-  btn.textContent = '...'
-  try {
-    const { ok, data } = await apiCall(API.regen, { method: 'POST' })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
-    currentUser.apikey = data.apikey
-    localStorage.setItem('yume_apikey', data.apikey)
-    keyVisible = true
-    renderUser()
-    toast('API key regenerada', 'success')
-  } catch (err) { toast(err.message || 'Error', 'error') }
-  finally { btn.disabled = false; btn.textContent = '🎲 Generar aleatoria' }
-}
+    </section>
 
-async function saveCustomKey() {
-  const newKey = document.getElementById('customKeyInput').value.trim()
-  if (!newKey) return toast('Escribe una key primero', 'error')
-  if (!confirm('¿Guardar esta key personalizada? La actual dejará de funcionar.')) return
+    <footer class="profile-footer">
+      Nexu's Light · Panel de usuario
+    </footer>
 
-  const btn = document.getElementById('saveCustomKeyBtn')
-  btn.disabled = true
-  btn.innerHTML = '<span class="spinner"></span><span>Guardando...</span>'
+  </main>
 
-  try {
-    const { ok, data } = await apiCall(API.customKey, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newKey })
-    })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
+  <script src="./js/auth.js" defer></script>
+  <script src="./js/profile.js" defer></script>
+  <script src="./js/api-keys.js" defer></script>
 
-    currentUser.apikey = data.apikey
-    localStorage.setItem('yume_apikey', data.apikey)
-    keyVisible = true
-    renderUser()
-    toast('API key personalizada guardada', 'success')
-  } catch (err) {
-    toast(err.message || 'Error', 'error')
-  } finally {
-    btn.disabled = false
-    btn.innerHTML = '<span>Guardar mi key</span>'
-  }
-}
-
-// =====================
-// IP WHITELIST
-// =====================
-async function addIp() {
-  const ip = document.getElementById('newIpInput').value.trim()
-  if (!ip) return toast('Escribe una IP', 'error')
-  await doAddIp(ip)
-}
-
-async function addCurrentIp() {
-  if (!currentIp) return toast('No se pudo detectar tu IP', 'error')
-  await doAddIp(currentIp)
-}
-
-async function doAddIp(ip) {
-  const list = currentUser.allowedIps || []
-  if (list.includes(ip)) return toast('Esa IP ya está en la lista', 'error')
-  if (list.length >= maxAllowedIps) return toast(`Máximo ${maxAllowedIps} IPs`, 'error')
-
-  try {
-    const { ok, data } = await apiCall(API.ipAdd, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ip })
-    })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
-    currentUser.allowedIps = data.allowedIps
-    document.getElementById('newIpInput').value = ''
-    renderIpList(currentUser.allowedIps)
-    toast('IP agregada', 'success')
-  } catch (err) { toast(err.message || 'Error', 'error') }
-}
-
-async function removeIp(ip) {
-  if (!confirm(`¿Quitar ${ip} de la lista?`)) return
-  try {
-    const { ok, data } = await apiCall(API.ipRemove, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ip })
-    })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
-    currentUser.allowedIps = data.allowedIps
-    renderIpList(currentUser.allowedIps)
-    toast('IP eliminada', 'success')
-  } catch (err) { toast(err.message || 'Error', 'error') }
-}
-
-// =====================
-// PERFIL
-// =====================
-async function saveProfile() {
-  const btn = document.getElementById('saveProfileBtn')
-  btn.disabled = true
-  btn.innerHTML = '<span class="spinner"></span><span>Guardando...</span>'
-  try {
-    const body = {
-      email: document.getElementById('editEmail').value.trim() || null,
-      rateLimit: document.getElementById('editRateLimit').value.trim() || undefined,
-      avatar: document.getElementById('editAvatar').value.trim() || null,
-      banner: document.getElementById('editBanner').value.trim() || null
-    }
-    const { ok, data } = await apiCall(API.update, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
-    currentUser = data.user
-    renderUser()
-    toast('Perfil actualizado', 'success')
-  } catch (err) { toast(err.message || 'Error', 'error') }
-  finally { btn.disabled = false; btn.innerHTML = '<span>Guardar cambios</span>' }
-}
-
-async function changePassword() {
-  const oldPassword = document.getElementById('oldPassword').value
-  const newPassword = document.getElementById('newPassword').value
-  if (!oldPassword || !newPassword) return toast('Completa ambos campos', 'error')
-  if (newPassword.length < 6) return toast('Mínimo 6 caracteres', 'error')
-
-  const btn = document.getElementById('changePassBtn')
-  btn.disabled = true
-  btn.innerHTML = '<span class="spinner"></span><span>Cambiando...</span>'
-
-  try {
-    const { ok, data } = await apiCall(API.password, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ oldPassword, newPassword })
-    })
-    if (!ok || !data.ok) throw new Error(data.error || 'Error')
-    document.getElementById('oldPassword').value = ''
-    document.getElementById('newPassword').value = ''
-    toast('Contraseña actualizada', 'success')
-  } catch (err) { toast(err.message || 'Error', 'error') }
-  finally { btn.disabled = false; btn.innerHTML = '<span>Cambiar contraseña</span>' }
-}
-
-;(function init() {
-  if (!getKey()) { window.location.href = '/auth/login'; return }
-  loadProfile()
-})()
-</script>
 </body>
 </html>

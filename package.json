@@ -29,7 +29,7 @@
     "fast-xml-parser": "latest",
     "jsdom": "latest",
     "uuid": "^14.0.3",
-    "shazamio-core": "latest",
+    "better-sqlite3": "latest",
     "impit": "latest",
     "got-scraping": "latest"
   },

@@ -8,27 +8,41 @@ import axios from 'axios'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import database from './database/db.js'
+import {
+  getUsersSummary,
+  getAllUsers
+} from './database/auth/users.js'
+
 import { getEndpointHealth, getTopIpsSummary } from './src/handler.js'
-import auth from './database/users.js'
+import { runMigrations } from './database/auth/migrations.js'
+
+import authRoutes from './src/auth/routes.js'
+import apiKeysRoutes from './src/auth/api-keys.js'
 
 import './clear.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+// === NUEVA BASE DE DATOS AUTH ===
+const authDatabase = runMigrations()
+
+console.log(chalk.green('✓ Auth database initialized'))
+console.log(chalk.gray(`✓ Migrations: ${authDatabase.migrations.length}`))
+
 const app = express()
 const PORT = process.env.PORT || 26301
 
-const uploadDir = path.join(process.cwd(), "files")
+const uploadDir = path.join(process.cwd(), 'files')
 
 if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir)
+  fs.mkdirSync(uploadDir, { recursive: true })
 }
 
-app.use("/files", express.static(uploadDir))
+app.use('/files', express.static(uploadDir))
 
-app.enable("trust proxy")
-app.set("json spaces", 2)
+app.enable('trust proxy')
+app.set('json spaces', 2)
 app.use(express.json())
 app.use(express.urlencoded({ extended: false }))
 app.use(cors())
@@ -39,8 +53,12 @@ app.use('/src', express.static(path.join(__dirname, 'src')))
 const settingsPath = path.join(__dirname, './src/settings.json')
 const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
 
+// === BASE DE DATOS DE ESTADÍSTICAS ===
 const db = database.load()
-function saveDB() { database.save() }
+
+function saveDB() {
+  database.save()
+}
 
 let requestCount = db.total_requests || 0
 const apiStartTime = Date.now()
@@ -62,8 +80,12 @@ const geoCache = new Map()
 async function getCountry(ip) {
   if (!ip || ip === 'unknown') return 'XX'
   if (geoCache.has(ip)) return geoCache.get(ip)
+
   try {
-    const { data } = await axios.get(`https://ipapi.co/${ip}/json/`, { timeout: 3000 })
+    const { data } = await axios.get(`https://ipapi.co/${ip}/json/`, {
+      timeout: 3000
+    })
+
     const code = data.country_code || 'XX'
     geoCache.set(ip, code)
     return code
@@ -75,8 +97,10 @@ async function getCountry(ip) {
 
 function formatDate(iso) {
   if (!iso) return 'N/A'
+
   const d = new Date(iso)
   const pad = n => String(n).padStart(2, '0')
+
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
@@ -89,7 +113,12 @@ function getSystemInfo() {
   const networkList = Object.entries(nets).flatMap(([iface, addrs]) =>
     (addrs || [])
       .filter(a => a.family === 'IPv4' || a.family === 4)
-      .map(a => ({ iface, ip4: a.address, mac: a.mac, internal: a.internal }))
+      .map(a => ({
+        iface,
+        ip4: a.address,
+        mac: a.mac,
+        internal: a.internal
+      }))
   )
 
   return {
@@ -112,53 +141,34 @@ function getSystemInfo() {
 
 console.log(chalk.magentaBright('\n❀ Iniciando API...\n'))
 console.log(chalk.cyanBright('=============================='))
-console.log(chalk.cyanBright('        YUME REST API         '))
+console.log(chalk.cyanBright("       NEXU'S LIGHT API       "))
 console.log(chalk.cyanBright('==============================\n'))
 
 console.log(chalk.hex('#FFB6C1')(`
-             ⢀ ⡤⢤⣀⣤⣀⡀                    
-       ⢀⣠⢾⠞⢩⣧⡨⠿⠿⢿⡝⠯⠛⠶⣄                 
-     ⢀⣶⠟⠍⠁⢒⠿⡠⠖⠉⠉⢙⣷⠁  ⠈⠩⣲⣄              
-    ⢤⡿⣥⡖⣲⣿⣿⣞⣁⣀⠴⢚⣿⠛⣷⡈⣆ ⠱⡌⠉⢧             
-   ⢰⡿⢛⣶⣿⣿⣿⠋⣹⣟⣁⣴⣾⠃⢀⡏⠇⠸⡀ ⢱ ⢈⡇            
-   ⣿⡇⡘⣾⣿⣿⡇⣸⡯⠽⠟⢋⣉⠑⡞⠈⡼⢠⢧  ⡇⠈⢿            
-  ⠐⡿⢰⢁⡟ ⠉⣰⠙⡿⣷⣶⢦⡄⢰⠁⢰⠃⣸⡌ ⢸⠃⢀⢾            
-   ⣷⢸⢸⢧⡰⢼⣿⡀⠉⠁⠈   ⢧⢇⣸⣳⠁⡰⢃ ⣸⣿⡄           
-   ⢿⣿⡸⣼⡝⢦⠣⠁      ⠘⠙⠻⢥⠞⢁⠜⣰⣿⣿⡿           
-   ⠈⢿⢿⣼⣇⠘⣧⡀     ⠄    ⣼⣧⣾⡷⠛⢿⠓           
-    ⠸⠺⣿⣿⣇⣿⠙⢦⡀      ⢀⣼⡿⠋   ⠈            
-  ⢀⡤⠶⠶⠿⢿⣿⡇  ⠈⠓⠤⣤⡤⠖⠊⠉                   
- ⡴⠋     ⠙⠓⠤⠄⣀⡀ ⢸⣷⣦⡤⠤⠖⠒⠒⠢⢤⡀             
-⢸⠃     ⢀⢆⡀ ⠂⠒⠒⠒⠻⠦⣄⡀ ⠀⠢⠤⠤⢄⡹⣦⣀           
-⡚      ⡸⠋     ⢀   ⠈⠳⡄     ⠈⠉⠳⣤⡀        
-⢹     ⢠⠇      ⠻⠇    ⠙⡄       ⣾⣵⣄       
- ⣇    ⢸⡀             ⡇       ⠈ ⣿       
- ⠻⡄    ⢇            ⣠⣇         ⡿       
-  ⣷    ⠈⡦⣀       ⣀⠠⠖⠋⠈⠳⣄      ⢠⡟       
-  ⠹⡄    ⢸⠈⠉⠒⠒⠒⠊⠉⠁      ⠈⠳⣆⡀ ⢀⡴⠟        
-   ⢥    ⢸⡆               ⠐⡿⠛⠉          
-   ⢸⡄   ⢸⣧             ⢀  ⣧            
-   ⠈⣷    ⡹⣿⡴⠋          ⠘  ⠛⢧⡀          
-    ⣿⠄   ⣿⠋                 ⠱⣄         
-    ⠭⠄  ⡰⠁                   ⠈⠻⡄       
-    ⠸⡆ ⢰⠁                ⠠     ⠈⠻⡄       
-     ⢻⣄⡎                         ⠢⡱⡄  ⠄
-     ⠈⡿                        ⣀  ⠁⠙⡄  
-     ⢸⠁         ⢀             ⢠⠃    ⠹⡄ 
-    ⢀⡇           ⠑⢦⡀         ⢠⠏      ⠹ 
-    ⢸              ⠈⠢⡀       ⡞        ⢳
-    ⢸                ⠈⠢⡀ ⢹⡀ ⢀⡇        ⢸
-    ⢸                  ⠹⡄ ⡇ ⢸        ⡀⢾
-    ⠘⡆                  ⠘⡆⣇⣾⠏         ⡇
-     ⢳                   ⢹⡏⠉         ⢀⡏
-     ⠈⢧                   ⢳⡀        ⢀⡏
+             ⢀ ⡤⢤⣀⣤⣀⡀
+       ⢀⣠⢾⠞⢩⣧⡨⠿⠿⢿⡝⠯⠛⠶⣄
+     ⢀⣶⠟⠍⠁⢒⠿⡠⠖⠉⠉⢙⣷⠁  ⠈⠩⣲⣄
+    ⢤⡿⣥⡖⣲⣿⣿⣞⣁⣀⠴⢚⣿⠛⣷⡈⣆ ⠱⡌⠉⢧
+   ⢰⡿⢛⣶⣿⣿⣿⠋⣹⣟⣁⣴⣾⠃⢀⡏⠇⠸⡀ ⢱ ⢈⡇
+   ⣿⡇⡘⣾⣿⣿⡇⣸⡯⠽⠟⢋⣉⠑⡞⠈⡼⢠⢧  ⡇⠈⢿
+  ⠐⡿⢰⢁⡟ ⠉⣰⠙⡿⣷⣶⢦⡄⢰⠁⢰⠃⣸⡌ ⢸⠃⢀⢾
+   ⣷⢸⢸⢧⡰⢼⣿⡀⠉⠁⠈   ⢧⢇⣸⣳⠁⡰⢃ ⣸⣿⡄
+   ⢿⣿⡸⣼⡝⢦⠣⠁      ⠘⠙⠻⢥⠞⢁⠜⣰⣿⣿⡿
+   ⠈⢿⢿⣼⣇⠘⣧⡀     ⠄    ⣼⣧⣾⡷⠛⢿⠓
+    ⠸⠺⣿⣿⣇⣿⠙⢦⡀      ⢀⣼⡿⠋   ⠈
+  ⢀⡤⠶⠶⠿⢿⣿⡇  ⠈⠓⠤⣤⡤⠖⠊⠉
 \n`))
 
+// === LÍMITE GLOBAL POR IP ===
 app.use((req, res, next) => {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
+  const ip = req.headers['x-forwarded-for']?.split(',')[0] ||
+    req.socket.remoteAddress ||
+    'unknown'
+
   const currentDate = new Date().toISOString().split('T')[0]
 
   if (!userRequests[ip]) userRequests[ip] = {}
+
   if (userRequests[ip].date !== currentDate) {
     userRequests[ip].date = currentDate
     userRequests[ip].count = 0
@@ -168,15 +178,21 @@ app.use((req, res, next) => {
     return res.status(429).json({
       status: 429,
       creator: settings.apiSettings.creator,
-      message: "Daily request limit reached"
+      message: 'Daily request limit reached'
     })
   }
 
   userRequests[ip].count++
   requestCount = database.increment(ip)
+
   next()
 })
 
+// === RUTAS AUTH ===
+app.use('/api/auth', authRoutes)
+app.use('/api/auth/keys', apiKeysRoutes)
+
+// === ESTADÍSTICAS DE ENDPOINTS ===
 app.use((req, res, next) => {
   const start = Date.now()
 
@@ -184,24 +200,31 @@ app.use((req, res, next) => {
     const ms = Date.now() - start
     const status = res.statusCode
     const method = req.method
-    const path = req.originalUrl
-    const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
+    const routePath = req.originalUrl
+    const ip = req.headers['x-forwarded-for']?.split(',')[0] ||
+      req.socket.remoteAddress ||
+      'unknown'
 
-    if (!endpointStats[path]) {
-      endpointStats[path] = {
-        count: 0, errors: 0, ms: 0, status: null,
-        method: null, ip: null, timestamp: null
+    if (!endpointStats[routePath]) {
+      endpointStats[routePath] = {
+        count: 0,
+        errors: 0,
+        ms: 0,
+        status: null,
+        method: null,
+        ip: null,
+        timestamp: null
       }
     }
 
-    endpointStats[path].count++
-    endpointStats[path].ms = ms
-    endpointStats[path].status = status
-    endpointStats[path].method = method
-    endpointStats[path].ip = ip
-    endpointStats[path].timestamp = new Date().toISOString()
+    endpointStats[routePath].count++
+    endpointStats[routePath].ms = ms
+    endpointStats[routePath].status = status
+    endpointStats[routePath].method = method
+    endpointStats[routePath].ip = ip
+    endpointStats[routePath].timestamp = new Date().toISOString()
 
-    if (status >= 400) endpointStats[path].errors++
+    if (status >= 400) endpointStats[routePath].errors++
 
     db.endpoints = endpointStats
     saveDB()
@@ -213,7 +236,7 @@ app.use((req, res, next) => {
 
     console.log(
       color(` ${method} `) +
-      chalk.white(path) + ' ' +
+      chalk.white(routePath) + ' ' +
       color(status) +
       chalk.gray(` - ${ms}ms`)
     )
@@ -222,34 +245,46 @@ app.use((req, res, next) => {
   next()
 })
 
+// === CREATOR GLOBAL ===
 app.use((req, res, next) => {
   const originalJson = res.json
+
   res.json = function (data) {
     if (data && typeof data === 'object') {
       return originalJson.call(this, {
         status: data.status,
-        creator: settings.apiSettings.creator || "xd",
+        creator: settings.apiSettings.creator || 'xd',
         ...data
       })
     }
+
     return originalJson.call(this, data)
   }
+
   next()
 })
 
+// === CARGAR ENDPOINTS ===
 let totalRoutes = 0
 let totalEndpoints = 0
+
 const apiFolder = path.join(__dirname, './src/api')
 
 for (const folder of fs.readdirSync(apiFolder)) {
   const folderPath = path.join(apiFolder, folder)
+
   if (fs.statSync(folderPath).isDirectory()) {
     for (const file of fs.readdirSync(folderPath)) {
       if (path.extname(file) === '.js') {
-        const mod = await import(pathToFileURL(path.join(folderPath, file)).href)
+        const mod = await import(
+          pathToFileURL(path.join(folderPath, file)).href
+        )
+
         mod.default(app)
+
         totalRoutes++
         totalEndpoints++
+
         console.log(
           chalk.bgBlue.white(`${chalk.bold.cyanBright('│')} `) +
           chalk.yellowBright('Loaded Route') +
@@ -271,24 +306,34 @@ console.log('\n' + h)
 console.log(v, chalk.cyan('🍜 API STATUS'))
 console.log(v, `Routers     : ${totalRoutes}`)
 console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoints}`)
-console.log(v, `Users       : ${auth.getUsersSummary().total}`)
+console.log(v, `Users       : ${getUsersSummary().total}`)
 console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
 console.log(v, `Requests    : ${database.requests}`)
 console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
 
+// === STATUS PAGE ===
 app.get('/status-page', async (req, res) => {
   const start = Date.now()
-  const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
+
+  const ip = req.headers['x-forwarded-for']?.split(',')[0] ||
+    req.socket.remoteAddress ||
+    'unknown'
 
   const uptimeSeconds = Math.floor((Date.now() - apiStartTime) / 1000)
   const uptimeFormatted = formatUptime(uptimeSeconds)
 
   let geo = {}
-  try { geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data } catch { geo = { error: true } }
+
+  try {
+    geo = (await axios.get(`https://ipapi.co/${ip}/json/`)).data
+  } catch {
+    geo = { error: true }
+  }
 
   const sys = getSystemInfo()
+  const users = getUsersSummary()
 
   res.json({
     creator: settings.apiSettings.creator,
@@ -298,12 +343,13 @@ app.get('/status-page', async (req, res) => {
     my_requests: database.getIpCount(ip),
     routes_loaded: totalRoutes,
     daily_limit: settings.apiSettings.limit,
-    users: auth.getUsersSummary().total,
+    users: users.total,
     date: new Date().toISOString(),
-    latency: Date.now() - start + "ms",
+    latency: Date.now() - start + 'ms',
     version: settings.version,
+
     user: {
-      ip: ip,
+      ip,
       geo: {
         country: geo.country_name || 'Unknown',
         region: geo.region || 'Unknown',
@@ -314,6 +360,7 @@ app.get('/status-page', async (req, res) => {
         isp: geo.org || 'Unknown'
       }
     },
+
     system: {
       hostname: sys.hostname,
       platform: sys.platform,
@@ -333,8 +380,10 @@ app.get('/status-page', async (req, res) => {
   })
 })
 
+// === TOP ENDPOINTS ===
 app.get('/top-endpoints', async (req, res) => {
   const start = Date.now()
+
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
   const ipsLimit = Math.min(parseInt(req.query.ips) || 5, 30)
   const usersLimit = Math.min(parseInt(req.query.users) || 5, 30)
@@ -345,16 +394,14 @@ app.get('/top-endpoints', async (req, res) => {
 
   const health = getEndpointHealth(endpointStats, { tolerance })
   const ipSummary = getTopIpsSummary(ipsLimit)
-  const userSummary = auth.getUsersSummary()
-  const topUsers = auth.getTopUsers(usersLimit)
 
   const entries = Object.entries(endpointStats)
     .sort((a, b) => b[1].count - a[1].count)
     .slice(0, limit)
 
-  const top = await Promise.all(entries.map(async ([path, s]) => ({
+  const top = await Promise.all(entries.map(async ([routePath, s]) => ({
     date: formatDate(s.timestamp),
-    endpoint: path,
+    endpoint: routePath,
     method: s.method || 'N/A',
     status: s.status,
     response_time: `${s.ms} ms`,
@@ -376,48 +423,75 @@ app.get('/top-endpoints', async (req, res) => {
     tolerance: `${(tolerance * 100).toFixed(0)}%`,
     latency: `${Date.now() - start}ms`,
     ips: ipSummary,
-    users: {
-      summary: userSummary,
-      top_users: topUsers
-    },
+    users: getUsersSummary(),
     top_endpoints: top
   })
 })
 
-app.get('/top-users', async (req, res) => {
+// === TOP USERS ===
+app.get('/top-users', (req, res) => {
   const start = Date.now()
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
-  const orderBy = req.query.order === 'usos' ? 'usos' : 'total'
 
-  const summary = auth.getUsersSummary()
-  const topUsers = auth.getTopUsersDetailed(limit, orderBy)
+  const users = getAllUsers()
+  const summary = getUsersSummary()
 
   res.json({
     status: 200,
     total_users: summary.total,
-    enabled: summary.enabled,
-    disabled: summary.disabled,
-    total_requests: summary.total_requests,
-    showing: topUsers.length,
-    ordered_by: orderBy === 'usos' ? 'usos_hoy' : 'requests_total',
+    showing: Math.min(users.length, limit),
     latency: `${Date.now() - start}ms`,
-    top_users: topUsers
+    top_users: users.slice(0, limit).map(user => ({
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      active: user.active,
+      created_at: user.created_at
+    }))
   })
 })
 
+// === PÁGINAS ===
 app.get('/public/favicon.ico', (req, res) => res.status(204))
-app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.html')) })
-app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash', 'docs.html')) })
-app.get('/status', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'status.html')) })
 
-app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'profile.html')) })
-app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'login.html')) })
-app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'register.html')) })
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'))
+})
 
-app.use((req, res) => { res.status(404).sendFile(path.join(__dirname, 'public', 'code', '404.html')) })
+app.get('/docs', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'dash', 'docs.html'))
+})
+
+app.get('/status', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'status.html'))
+})
+
+app.get('/profile', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'auth', 'profile.html'))
+})
+
+app.get('/auth/login', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'auth', 'login.html'))
+})
+
+app.get('/auth/register', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'auth', 'register.html'))
+})
+
+// === 404 ===
+app.use((req, res) => {
+  res.status(404).sendFile(
+    path.join(__dirname, 'public', 'code', '404.html')
+  )
+})
+
+// === ERROR HANDLER ===
 app.use((err, req, res, next) => {
   console.error(err.stack)
-  res.status(500).sendFile(path.join(__dirname, 'public', 'code', '500.html'))
+
+  res.status(500).sendFile(
+    path.join(__dirname, 'public', 'code', '500.html')
+  )
 })
 
 app.listen(PORT, () => {
