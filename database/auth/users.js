@@ -1,7 +1,6 @@
 import db from './db.js'
 import { randomUUID } from 'node:crypto'
 
-// ESTO ES LO QUE TE FALTABA - crea la tabla si no existe
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,

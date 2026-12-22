@@ -3,7 +3,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto'
 
 const DEFAULT_PERSONALITY = 'default'
 
-// ESTO ES LO QUE FALTABA
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS api_keys (
     id TEXT PRIMARY KEY,
