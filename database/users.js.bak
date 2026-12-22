@@ -48,6 +48,49 @@ function normalizeIp(ip) {
   return String(ip || '').replace(/^::ffff:/, '').trim()
 }
 
+function getSettingsApiKeys() {
+  try {
+    const s = loadSettings()
+    const apiKeys = s?.apiSettings?.apikey || {}
+    const globalKey = s?.apiSettings?.key || null
+    return { apiKeys, globalKey }
+  } catch {
+    return { apiKeys: {}, globalKey: null }
+  }
+}
+
+function getKeyFromSettings(key) {
+  if (!key) return null
+  const { apiKeys, globalKey } = getSettingsApiKeys()
+
+  if (globalKey && key === globalKey) {
+    return {
+      source: 'settings-global',
+      username: 'global',
+      apikey: key,
+      rateLimit: 'unlimited',
+      enabled: true,
+      allowedIps: []
+    }
+  }
+
+  const entry = apiKeys[key]
+  if (entry && entry.enabled !== false) {
+    return {
+      source: 'settings',
+      username: key,
+      apikey: key,
+      rateLimit: entry.rateLimit || '1000/day',
+      enabled: entry.enabled !== false,
+      allowedIps: entry.allowedIps || [],
+      category: entry.category || null,
+      name: entry.name || null
+    }
+  }
+
+  return null
+}
+
 let _endpointPathsCache = null
 let _endpointPathsCacheTime = 0
 const ENDPOINT_CACHE_TTL = 5000
@@ -78,7 +121,6 @@ function loadKnownEndpointPaths() {
       })
     })
   } catch {
-    // endpoints.json no existe o está mal → no bloquear nada
   }
 
   _endpointPathsCache = { paths, paramPaths }
@@ -150,6 +192,24 @@ function parseRateLimit(rateLimitString) {
 
 function checkRateLimit(user, userIp) {
   if (!user) return false
+
+  if (user.source === 'settings-global') return true
+
+  if (user.source === 'settings') {
+    const { maxRequests, windowMs } = parseRateLimit(user.rateLimit || '1000/day')
+    if (maxRequests === Infinity) return true
+    const now = Date.now()
+    const windowIndex = Math.floor(now / windowMs)
+    const mapKey = `settings_${user.apikey}_${userIp}_${windowIndex}`
+    if (!rateLimitMap.has(mapKey)) {
+      rateLimitMap.set(mapKey, { count: 0, resetTime: (windowIndex + 1) * windowMs })
+    }
+    const limitData = rateLimitMap.get(mapKey)
+    if (limitData.count >= maxRequests) return false
+    limitData.count++
+    return true
+  }
+
   const users = loadUsers()
   const index = users.findIndex(u => u.apikey === user.apikey)
   if (index === -1) return false
@@ -208,7 +268,9 @@ function validateCustomKey(key) {
 
 function getUserByApiKey(key) {
   if (!key) return null
-  return loadUsers().find(user => user.apikey === key)
+  const fromUsers = loadUsers().find(user => user.apikey === key)
+  if (fromUsers) return fromUsers
+  return getKeyFromSettings(key)
 }
 
 function getUserByUsername(username) {
@@ -617,6 +679,9 @@ const auth = {
   getTopUsersDetailed,
   getUsersSummary,
 
+  getSettingsApiKeys,
+  getKeyFromSettings,
+
   usersPath
 }
 
@@ -632,5 +697,6 @@ export {
   loadUsers, saveUsers, getUserByApiKey, getUserByUsername,
   getClientIp, parseRateLimit, isPublicRoute, lookupGeo,
   getTopUsers, getTopUsersDetailed, getUsersSummary,
+  getSettingsApiKeys, getKeyFromSettings,
   usersPath
 }

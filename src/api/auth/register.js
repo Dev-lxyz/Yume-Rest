@@ -1,10 +1,25 @@
-import { createUser, getClientIp, lookupGeo, getUserPublic } from '../../../database/users.js'
+// src/api/auth/register.js
+import {
+  createUser,
+  getClientIp,
+  lookupGeo,
+  getUserPublic,
+  getUserByUsername
+} from '../../../database/users.js'
 
 export default function (app) {
 
   app.post('/api/auth/register', async (req, res) => {
     try {
       const { username, password, email } = req.body || {}
+
+      if (!username || !password) {
+        return res.status(400).json({
+          status: 400,
+          ok: false,
+          error: 'username and password are required'
+        })
+      }
 
       const ip = getClientIp(req)
       const ipForwarded = req.headers['x-forwarded-for'] || ip
@@ -16,11 +31,17 @@ export default function (app) {
       const geo = await lookupGeo(ip)
 
       const result = await createUser({
-        username,
+        username: username.trim(),
         password,
-        email,
+        email: email || null,
         registerInfo: {
-          ip, ipForwarded, userAgent, referer, language, platform, geo
+          ip,
+          ipForwarded,
+          userAgent,
+          referer,
+          language,
+          platform,
+          geo
         }
       })
 
@@ -32,15 +53,17 @@ export default function (app) {
         })
       }
 
-      res.status(201).json({
+      const fresh = getUserByUsername(result.user.username)
+
+      return res.status(201).json({
         status: 201,
         ok: true,
         message: 'User registered successfully',
-        user: getUserPublic(result.user)
+        user: getUserPublic(fresh)
       })
 
     } catch (err) {
-      res.status(500).json({
+      return res.status(500).json({
         status: 500,
         ok: false,
         error: 'Registration failed',
@@ -48,4 +71,5 @@ export default function (app) {
       })
     }
   })
+
 }

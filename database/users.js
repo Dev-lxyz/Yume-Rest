@@ -414,7 +414,7 @@ function validateApiKey(req, res, next) {
     })
   }
 
-  req.user = getUserByApiKey(key)
+  req.user = user
   req.apiIp = userIp
   next()
 }
@@ -436,10 +436,7 @@ function createApiKeyMiddleware(options = {}) {
     if (isPublicRoute(req)) return next()
 
     const p = req.path || ''
-    if (p === '/admin' || p.startsWith('/admin/')) return next()
     if (p.startsWith('/api/auth/')) return next()
-
-    if (!isKnownEndpoint(p)) return next()
 
     return validateApiKey(req, res, next)
   }
