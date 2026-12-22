@@ -2719,7 +2719,7 @@
           "status": true,
           "params": {
             "url": "Enter url...",
-            "quality": "Enter quality: 128kbps, 256kbps, 320kbps, 144p, 360p, 720p, 1080p
+            "quality": "Enter quality: 128kbps, 256kbps, 320kbps, 144p, 360p, 720p, 1080p"
           }
         },
         {
