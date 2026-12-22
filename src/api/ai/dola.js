@@ -1,7 +1,12 @@
-module.exports = function (app) {
-  const crypto = require('crypto')
-  const fs = require('fs')
-  const path = require('path')
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+export default function (app) {
 
   const APP_ID = 489823
   const APP_NAME = 'nova_ai'
@@ -594,4 +599,5 @@ module.exports = function (app) {
       data: session.history
     })
   })
+
 }
