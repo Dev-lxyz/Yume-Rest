@@ -27,9 +27,6 @@ if (!fs.existsSync(uploadDir)) {
 
 app.use("/files", express.static(uploadDir))
 
-// ** ** *** *** ** ** *** *** ***
-// EXPRESS SETTINGS
-// ** ** *** *** ** ** *** *** ***
 app.enable("trust proxy")
 app.set("json spaces", 2)
 app.use(express.json())
@@ -39,29 +36,17 @@ app.use(cors())
 app.use('/', express.static(path.join(__dirname, 'public')))
 app.use('/src', express.static(path.join(__dirname, 'src')))
 
-// ** ** *** *** ** ** *** *** ***
-// SETTINGS.JSON
-// ** ** *** *** ** ** *** *** ***
 const settingsPath = path.join(__dirname, './src/settings.json')
 const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'))
 
-// ** ** *** *** ** ** *** *** ***
-// DATABASE
-// ** ** *** *** ** ** *** *** ***
 const db = database.load()
 function saveDB() { database.save() }
 
-// ** ** *** *** ** ** *** *** ***
-// CONTADORES
-// ** ** *** *** ** ** *** *** ***
 let requestCount = db.total_requests || 0
 const apiStartTime = Date.now()
 const userRequests = db.users || {}
 const endpointStats = db.endpoints || {}
 
-// ** ** *** *** ** ** *** *** ***
-// FORMATEAR UPTIME
-// ** ** *** *** ** ** *** *** ***
 function formatUptime(seconds) {
   const d = Math.floor(seconds / 86400)
   seconds %= 86400
@@ -72,9 +57,6 @@ function formatUptime(seconds) {
   return `${d}D, ${h}H, ${m}M, ${s}S`
 }
 
-// ** ** *** *** ** ** *** *** ***
-// CACHE GEO + HELPERS
-// ** ** *** *** ** ** *** *** ***
 const geoCache = new Map()
 
 async function getCountry(ip) {
@@ -98,9 +80,6 @@ function formatDate(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-// ** ** *** *** ** ** *** *** ***
-// INFO SISTEMA (solo os)
-// ** ** *** *** ** ** *** *** ***
 function getSystemInfo() {
   const cpus = os.cpus() || []
   const totalMem = os.totalmem()
@@ -131,9 +110,6 @@ function getSystemInfo() {
   }
 }
 
-// ** ** *** *** ** ** *** *** ***
-// CONSOLA BONITA INICIO
-// ** ** *** *** ** ** *** *** ***
 console.log(chalk.magentaBright('\n❀ Iniciando API...\n'))
 console.log(chalk.cyanBright('=============================='))
 console.log(chalk.cyanBright('        YUME REST API         '))
@@ -178,9 +154,6 @@ console.log(chalk.hex('#FFB6C1')(`
      ⠈⢧                   ⢳⡀        ⢀⡏
 \n`))
 
-// ** ** *** *** ** ** *** *** ***
-// RATE LIMIT GLOBAL POR IP (día)
-// ** ** *** *** ** ** *** *** ***
 app.use((req, res, next) => {
   const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
   const currentDate = new Date().toISOString().split('T')[0]
@@ -204,9 +177,6 @@ app.use((req, res, next) => {
   next()
 })
 
-// ** ** *** *** ** ** *** *** ***
-// LOGGER GLOBAL
-// ** ** *** *** ** ** *** *** ***
 app.use((req, res, next) => {
   const start = Date.now()
 
@@ -252,9 +222,6 @@ app.use((req, res, next) => {
   next()
 })
 
-// ** ** *** *** ** ** *** *** ***
-// INYECTAR CREATOR
-// ** ** *** *** ** ** *** *** ***
 app.use((req, res, next) => {
   const originalJson = res.json
   res.json = function (data) {
@@ -270,14 +237,8 @@ app.use((req, res, next) => {
   next()
 })
 
-// ** ** *** *** ** ** *** *** ***
-// MIDDLEWARE GLOBAL DE APIKEY
-// ** ** *** *** ** ** *** *** ***
-app.use(auth.createApiKeyMiddleware())
+app.use(auth.createApiKeyMiddleware({ force: true }))
 
-// ** ** *** *** ** ** *** *** ***
-// CARGAR RUTAS DINÁMICAS
-// ** ** *** *** ** ** *** *** ***
 let totalRoutes = 0
 let totalEndpoints = 0
 const apiFolder = path.join(__dirname, './src/api')
@@ -304,9 +265,6 @@ for (const folder of fs.readdirSync(apiFolder)) {
 
 console.log(chalk.bgGreen.black('╰===>> Load Complete! ✓ '))
 
-// ** ** *** *** ** ** *** *** ***
-// CONSOLA RESUMEN
-// ** ** *** *** ** ** *** *** ***
 const h = chalk.blueBright('╭────────────────────────────···')
 const t = chalk.blueBright('╰────────────────────────────···')
 const v = chalk.blueBright('│')
@@ -322,9 +280,6 @@ console.log(v, `Link        : http://localhost:${PORT}`)
 console.log(t + '\n')
 console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
 
-// ** ** *** *** ** ** *** *** ***
-// STATUS ENDPOINT
-// ** ** *** *** ** ** *** *** ***
 app.get('/status-page', async (req, res) => {
   const start = Date.now()
   const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown'
@@ -380,9 +335,6 @@ app.get('/status-page', async (req, res) => {
   })
 })
 
-// ** ** *** *** ** ** *** *** ***
-// TOP ENDPOINTS + TOP IPS + TOP USERS
-// ** ** *** *** ** ** *** *** ***
 app.get('/top-endpoints', async (req, res) => {
   const start = Date.now()
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
@@ -434,9 +386,6 @@ app.get('/top-endpoints', async (req, res) => {
   })
 })
 
-// ** ** *** *** ** ** *** *** ***
-// TOP USERS (detallado)
-// ** ** *** *** ** ** *** *** ***
 app.get('/top-users', async (req, res) => {
   const start = Date.now()
   const limit = Math.min(parseInt(req.query.limit) || 10, 50)
@@ -458,9 +407,6 @@ app.get('/top-users', async (req, res) => {
   })
 })
 
-// ** ** *** *** ** ** *** *** ***
-// PAGINAS
-// ** ** *** *** ** ** *** *** ***
 app.get('/public/favicon.ico', (req, res) => res.status(204))
 app.get('/', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'index.html')) })
 app.get('/docs', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'dash', 'docs.html')) })
@@ -470,9 +416,6 @@ app.get('/profile', (req, res) => { res.sendFile(path.join(__dirname, 'public', 
 app.get('/auth/login', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'login.html')) })
 app.get('/auth/register', (req, res) => { res.sendFile(path.join(__dirname, 'public', 'auth', 'register.html')) })
 
-// ** ** *** *** ** ** *** *** ***
-// 404 + 500
-// ** ** *** *** ** ** *** *** ***
 app.use((req, res) => { res.status(404).sendFile(path.join(__dirname, 'public', 'code', '404.html')) })
 app.use((err, req, res, next) => {
   console.error(err.stack)
