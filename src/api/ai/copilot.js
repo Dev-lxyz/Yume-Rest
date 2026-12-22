@@ -39,13 +39,17 @@ export default function (app) {
       const wsUrl = `wss://copilot.microsoft.com/c/api/chat?api-version=2&clientSessionId=${clientSessionId}${accessToken ? `&accessToken=${encodeURIComponent(accessToken)}` : ''}`
 
       const ws = new WebSocket(wsUrl, {
-        headers: {
-          'User-Agent': UA,
-          'Origin': BASE,
-          'Referer': `${BASE}/`,
-          ...(COPILOT_COOKIE ? { Cookie: COPILOT_COOKIE } : {})
-        }
-      })
+  headers: {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0',
+    'Origin': 'https://copilot.microsoft.com',
+    'Referer': 'https://copilot.microsoft.com/',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'websocket',
+    'Sec-Fetch-Site': 'same-origin',
+    ...(COPILOT_COOKIE ? { Cookie: COPILOT_COOKIE } : {})
+  }
+})
 
       let fullText = ''
       let done = false

@@ -1,220 +1,156 @@
 import WebSocket from 'ws'
-import { randomUUID } from 'crypto'
+import crypto from 'node:crypto'
 
 export default function (app) {
 
   const BASE = 'https://copilot.microsoft.com'
-  const WS_URL = 'wss://copilot.microsoft.com/c/api/chat?api-version=2'
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-  const models = {
-    default: 'chat',
-    'think-deeper': 'reasoning',
-    'gpt-5': 'smart'
-  }
+  const COPILOT_COOKIE = process.env.COPILOT_COOKIE || ''
+  const COPILOT_ACCESS_TOKEN = process.env.COPILOT_ACCESS_TOKEN || ''
 
-  const HEADERS = {
-    origin: BASE,
-    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
-    accept: 'application/json'
-  }
-
-  async function askCopilot(text, model) {
-    const sessionId = randomUUID()
-
-    const conv = await fetch(`${BASE}/c/api/start`, {
+  async function createConversation() {
+    const res = await fetch(`${BASE}/c/api/conversations`, {
       method: 'POST',
       headers: {
-        ...HEADERS,
-        'content-type': 'application/json'
+        'User-Agent': UA,
+        'Content-Type': 'application/json',
+        'Origin': BASE,
+        'Referer': `${BASE}/`,
+        ...(COPILOT_COOKIE ? { Cookie: COPILOT_COOKIE } : {}),
+        ...(COPILOT_ACCESS_TOKEN ? { Authorization: `Bearer ${COPILOT_ACCESS_TOKEN}` } : {})
       },
-      body: JSON.stringify({
-        timeZone: 'America/Lima',
-        startNewConversation: true,
-        teenSupportEnabled: true,
-        correctPersonalizationSetting: true,
-        performUserMerge: true,
-        deferredDataUseCapable: true
-      })
+      body: JSON.stringify({})
     })
 
-    const responseText = await conv.text()
-
-    if (!conv.ok) {
-      throw new Error(
-        `Error creando conversación: HTTP ${conv.status} - ${responseText}`
-      )
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(`Create conversation HTTP ${res.status}: ${text.slice(0, 300)}`)
     }
 
-    let conversation
+    const json = await res.json()
+    if (!json.id) throw new Error('No conversation id returned')
+    return json.id
+  }
 
-    try {
-      conversation = JSON.parse(responseText)
-    } catch {
-      throw new Error(
-        `Respuesta inválida de Copilot: ${responseText}`
-      )
-    }
-
-    const conversationId = conversation.currentConversationId
-
-    if (!conversationId) {
-      throw new Error(
-        `Copilot no devolvió currentConversationId. Respuesta: ${responseText}`
-      )
-    }
-
+  function chatViaWebSocket(conversationId, prompt, accessToken) {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(
-        `${WS_URL}&clientSessionId=${sessionId}`,
-        { headers: HEADERS }
-      )
+      const clientSessionId = crypto.randomUUID()
+      const wsUrl = `wss://copilot.microsoft.com/c/api/chat?api-version=2&clientSessionId=${clientSessionId}${accessToken ? `&accessToken=${encodeURIComponent(accessToken)}` : ''}`
 
-      let result = ''
-      let finished = false
-      let timer
-
-      const finish = (error, value) => {
-        if (finished) return
-
-        finished = true
-        clearTimeout(timer)
-
-        if (ws.readyState === WebSocket.OPEN ||
-            ws.readyState === WebSocket.CONNECTING) {
-          ws.close()
+      const ws = new WebSocket(wsUrl, {
+        headers: {
+          'User-Agent': UA,
+          'Origin': BASE,
+          'Referer': `${BASE}/`,
+          ...(COPILOT_COOKIE ? { Cookie: COPILOT_COOKIE } : {})
         }
+      })
 
-        if (error) reject(error)
-        else resolve(value)
-      }
+      let fullText = ''
+      let done = false
 
-      timer = setTimeout(() => {
-        finish(new Error('Tiempo de espera agotado de Copilot'))
-      }, 90000)
+      const timeout = setTimeout(() => {
+        if (!done) {
+          done = true
+          try { ws.close() } catch {}
+          reject(new Error('WebSocket timeout (60s)'))
+        }
+      }, 60000)
 
       ws.on('open', () => {
-        ws.send(JSON.stringify({
+        const setOptions = {
           event: 'setOptions',
-          supportedFeatures: [
-            'partial-generated-images',
-            'side-by-side-comparison'
-          ],
-          supportedCards: [
-            'weather',
-            'local',
-            'image',
-            'sports',
-            'video',
-            'finance',
-            'recipe',
-            'navigation',
-            'consent'
-          ],
-          ads: null
-        }))
+          conversationId,
+          options: {
+            tone: 'Balanced',
+            testOptions: {}
+          }
+        }
+        ws.send(JSON.stringify(setOptions))
 
-        ws.send(JSON.stringify({
+        const consents = {
+          event: 'consents',
+          conversationId,
+          consents: []
+        }
+        ws.send(JSON.stringify(consents))
+
+        const send = {
           event: 'send',
           conversationId,
-          content: [
-            {
-              type: 'text',
-              text
-            }
-          ],
-          mode: models[model],
-          context: {}
-        }))
+          content: [{ type: 'text', text: prompt }]
+        }
+        ws.send(JSON.stringify(send))
       })
 
-      ws.on('message', message => {
+      ws.on('message', (data) => {
         try {
-          const raw = message.toString()
+          const msg = JSON.parse(data.toString())
+          const event = msg.event || msg.type
 
-          for (const line of raw.split(/\r?\n/).filter(Boolean)) {
-            let data
-
-            try {
-              data = JSON.parse(line)
-            } catch {
-              continue
-            }
-
-            if (data.event === 'appendText') {
-              result += data.text || ''
-            }
-
-            if (data.event === 'done') {
-              finish(null, result.trim())
-              return
-            }
-
-            if (data.event === 'error') {
-              finish(new Error(
-                data.message || data.text || JSON.stringify(data)
-              ))
-              return
-            }
+          if (event === 'appendText' && msg.text) {
+            fullText += msg.text
           }
-        } catch (error) {
-          finish(error)
-        }
+
+          if (event === 'done' || event === 'messageDone') {
+            done = true
+            clearTimeout(timeout)
+            try { ws.close() } catch {}
+            resolve(fullText)
+          }
+
+          if (event === 'error') {
+            done = true
+            clearTimeout(timeout)
+            try { ws.close() } catch {}
+            reject(new Error(msg.message || 'Copilot WS error'))
+          }
+        } catch {}
       })
 
-      ws.on('error', error => {
-        finish(new Error(`Error WebSocket: ${error.message}`))
+      ws.on('error', (err) => {
+        if (done) return
+        done = true
+        clearTimeout(timeout)
+        reject(err)
       })
 
-      ws.on('close', (code, reason) => {
-        if (!finished) {
-          if (result.trim()) {
-            finish(null, result.trim())
-          } else {
-            finish(new Error(
-              `Copilot cerró la conexión. Código: ${code}. Motivo: ${reason.toString() || 'Sin motivo'}`
-            ))
-          }
-        }
+      ws.on('close', () => {
+        if (done) return
+        done = true
+        clearTimeout(timeout)
+        if (fullText) resolve(fullText)
+        else reject(new Error('WebSocket closed without response'))
       })
     })
   }
 
   app.get('/ai/copilot', async (req, res) => {
     try {
-      const { text, model } = req.query
-
-      if (!text || !model) {
-        return res.json({
-          status: false,
-          message: 'Falta text o model',
-          example: '/ai/copilot?text=hola&model=gpt-5',
-          models: Object.keys(models)
-        })
+      const { prompt } = req.query
+      if (!prompt) {
+        return res.status(400).json({ status: false, message: 'Falta ?prompt=' })
       }
 
-      if (!models[model]) {
-        return res.json({
-          status: false,
-          error: 'Modelo no válido',
-          model,
-          models: Object.keys(models)
-        })
-      }
+      const started = Date.now()
 
-      const result = await askCopilot(text, model)
+      const conversationId = await createConversation()
+      const text = await chatViaWebSocket(conversationId, prompt, COPILOT_ACCESS_TOKEN)
 
       return res.json({
         status: true,
-        model,
-        result
+        result: {
+          text,
+          conversation_id: conversationId
+        },
+        time_ms: Date.now() - started
       })
 
-    } catch (error) {
-      console.error('[COPILOT ERROR]', error)
-
+    } catch (err) {
       return res.status(500).json({
         status: false,
-        message: error.message
+        message: err.message
       })
     }
   })
