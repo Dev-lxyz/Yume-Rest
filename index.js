@@ -6,6 +6,8 @@ import path from 'path'
 import os from 'node:os'
 import axios from 'axios'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { runMigrations } from './database/auth/migrations.js'
+runMigrations()
 
 import database from './database/db.js'
 import {

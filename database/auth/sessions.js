@@ -3,6 +3,19 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto'
 
 const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000
 
+// ESTO ES LO QUE FALTABA
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )
+`)
+
 const queries = {
   create: db.prepare(`
     INSERT INTO sessions (
