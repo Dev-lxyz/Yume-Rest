@@ -17,7 +17,7 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 const app = express()
-const PORT = process.env.PORT || 3000
+const PORT = process.env.PORT || 26301
 
 const uploadDir = path.join(process.cwd(), "files")
 
@@ -236,8 +236,6 @@ app.use((req, res, next) => {
   }
   next()
 })
-
-app.use(auth.createApiKeyMiddleware({ force: true }))
 
 let totalRoutes = 0
 let totalEndpoints = 0
