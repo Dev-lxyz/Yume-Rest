@@ -1,4 +1,3 @@
-
 import WebSocket from 'ws'
 import { randomUUID } from 'crypto'
 
@@ -27,17 +26,42 @@ export default function (app) {
       headers: {
         ...HEADERS,
         'content-type': 'application/json'
-      }
+      },
+      body: JSON.stringify({
+        timeZone: 'America/Lima',
+        startNewConversation: true,
+        teenSupportEnabled: true,
+        correctPersonalizationSetting: true,
+        performUserMerge: true,
+        deferredDataUseCapable: true
+      })
     })
 
-    if (!conv.ok)
-      throw new Error(`Error creando conversación: HTTP ${conv.status}`)
+    const responseText = await conv.text()
 
-    const conversation = await conv.json()
-    const conversationId = conversation.conversationId || conversation.id
+    if (!conv.ok) {
+      throw new Error(
+        `Error creando conversación: HTTP ${conv.status} - ${responseText}`
+      )
+    }
 
-    if (!conversationId)
-      throw new Error('Copilot no devolvió el ID de conversación')
+    let conversation
+
+    try {
+      conversation = JSON.parse(responseText)
+    } catch {
+      throw new Error(
+        `Respuesta inválida de Copilot: ${responseText}`
+      )
+    }
+
+    const conversationId = conversation.currentConversationId
+
+    if (!conversationId) {
+      throw new Error(
+        `Copilot no devolvió currentConversationId. Respuesta: ${responseText}`
+      )
+    }
 
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(
@@ -51,9 +75,14 @@ export default function (app) {
 
       const finish = (error, value) => {
         if (finished) return
+
         finished = true
         clearTimeout(timer)
-        ws.close()
+
+        if (ws.readyState === WebSocket.OPEN ||
+            ws.readyState === WebSocket.CONNECTING) {
+          ws.close()
+        }
 
         if (error) reject(error)
         else resolve(value)
@@ -111,8 +140,9 @@ export default function (app) {
               continue
             }
 
-            if (data.event === 'appendText')
+            if (data.event === 'appendText') {
               result += data.text || ''
+            }
 
             if (data.event === 'done') {
               finish(null, result.trim())
@@ -121,7 +151,7 @@ export default function (app) {
 
             if (data.event === 'error') {
               finish(new Error(
-                data.message || data.text || 'Error de Copilot'
+                data.message || data.text || JSON.stringify(data)
               ))
               return
             }
@@ -131,14 +161,19 @@ export default function (app) {
         }
       })
 
-      ws.on('error', error => finish(error))
+      ws.on('error', error => {
+        finish(new Error(`Error WebSocket: ${error.message}`))
+      })
 
-      ws.on('close', () => {
+      ws.on('close', (code, reason) => {
         if (!finished) {
-          if (result.trim())
+          if (result.trim()) {
             finish(null, result.trim())
-          else
-            finish(new Error('Copilot cerró la conexión sin responder'))
+          } else {
+            finish(new Error(
+              `Copilot cerró la conexión. Código: ${code}. Motivo: ${reason.toString() || 'Sin motivo'}`
+            ))
+          }
         }
       })
     })
@@ -175,7 +210,7 @@ export default function (app) {
       })
 
     } catch (error) {
-      console.error('[COPILOT ERROR]', error.message)
+      console.error('[COPILOT ERROR]', error)
 
       return res.status(500).json({
         status: false,
