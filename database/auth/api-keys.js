@@ -162,7 +162,7 @@ function createApiKey(userId, {
     throw new Error('La personalidad no es válida')
   }
   const id = randomUUID()
-  const key = `nxl_${randomBytes(36).toString('base64url')}`
+  const key = `nexus_${randomBytes(36).toString('base64url')}`
   const keyHash = hashApiKey(key)
   const now = Date.now()
   queries.create.run(
@@ -182,7 +182,7 @@ function createApiKey(userId, {
 }
 
 function getApiKey(key) {
-  if (typeof key !== 'string' || !key.startsWith('nxl_')) {
+  if (typeof key !== 'string' || !key.startsWith('nexus_')) {
     return null
   }
   const result = queries.findByHash.get(hashApiKey(key))
