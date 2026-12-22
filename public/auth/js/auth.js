@@ -115,11 +115,21 @@ const Auth = (() => {
   }
 
   async function register(username, password) {
-    return request('/register', {
-      method: 'POST',
-      body: JSON.stringify({ username, password })
-    });
+  const data = await request('/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password })
+  });
+
+  const token = data.data?.session?.token;
+
+  if (!token) {
+    throw new Error('El servidor no devolvió un token de sesión');
   }
+
+  setToken(token);
+
+  return data;
+}
 
   async function getMe() {
     return request('/me');

@@ -8,6 +8,7 @@ import {
   updateUserPassword
 } from '../../database/auth/users.js'
 
+import { createApiKey } from '../../database/auth/api-keys.js'
 import {
   createSession,
   deleteSession,
@@ -35,6 +36,7 @@ import {
 
 const router = express.Router()
 
+
 // REGISTRO
 router.post('/register', async (req, res, next) => {
   try {
@@ -43,7 +45,7 @@ router.post('/register', async (req, res, next) => {
     if (!validation.valid) {
       return res.status(400).json({
         status: false,
-        message: 'Datos de registro inválidos',
+        message: 'Revisa los datos ingresados.',
         errors: validation.errors
       })
     }
@@ -53,7 +55,7 @@ router.post('/register', async (req, res, next) => {
     if (getUserByUsername(username)) {
       return res.status(409).json({
         status: false,
-        message: 'El nombre de usuario ya está registrado'
+        message: 'Este nombre de usuario ya está registrado.'
       })
     }
 
@@ -64,27 +66,44 @@ router.post('/register', async (req, res, next) => {
       password
     })
 
+    const apiKey = createApiKey(user.id, {
+      name: 'Mi primera API Key',
+      personality: 'default',
+      permissions: []
+    })
+
+    const session = createSession(user.id)
     const safeUser = sanitizeUser(user)
 
     return res.status(201).json({
       status: true,
-      message: 'Cuenta creada correctamente',
-      user: safeUser,
+      message: '¡Tu cuenta fue creada correctamente!',
       data: {
-        user: safeUser
+        user: safeUser,
+        apiKey: {
+          id: apiKey.id,
+          name: apiKey.name,
+          personality: apiKey.personality,
+          key: apiKey.key
+        },
+        session: {
+          token: session.token,
+          expires_at: session.expires_at
+        }
       }
     })
   } catch (error) {
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
       return res.status(409).json({
         status: false,
-        message: 'El nombre de usuario ya está registrado'
+        message: 'Este nombre de usuario ya está registrado.'
       })
     }
 
     next(error)
   }
 })
+
 
 // LOGIN
 router.post('/login', async (req, res, next) => {
