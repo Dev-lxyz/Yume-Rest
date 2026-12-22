@@ -1,42 +1,5 @@
-import auth from '../database/users.js'
+import { authenticateApiKey } from './auth/middleware.js'
 
-export default auth
-
-export const {
-  validateApiKey,
-  createApiKeyMiddleware,
-  createUser,
-  loginUser,
-  saveLogin,
-  changePassword,
-  regenerateApiKey,
-  updateProfile,
-  generateApiKey,
-  validateRegistration,
-  getUserPublic,
-  setCustomApiKey,
-  validateCustomKey,
-  setAllowedIps,
-  addAllowedIp,
-  removeAllowedIp,
-  isIpAllowed,
-  isValidIp,
-  normalizeIp,
-  MAX_ALLOWED_IPS,
-  isKnownEndpoint,
-  invalidateEndpointsCache,
-  loadUsers,
-  saveUsers,
-  getUserByApiKey,
-  getUserByUsername,
-  getClientIp,
-  parseRateLimit,
-  isPublicRoute,
-  lookupGeo,
-  getTopUsers,
-  getTopUsersDetailed,
-  getUsersSummary,
-  getSettingsApiKeys,
-  getKeyFromSettings,
-  usersPath
-} = auth
+export function createApiKeyMiddleware() {
+  return authenticateApiKey
+}
