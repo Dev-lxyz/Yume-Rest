@@ -47,6 +47,28 @@ const apiStartTime = Date.now()
 const userRequests = db.users || {}
 const endpointStats = db.endpoints || {}
 
+const c = {
+  pink:    chalk.hex('#FF6B9D'),
+  pinkLt:  chalk.hex('#FFB6C1'),
+  cyan:    chalk.hex('#00D9FF'),
+  cyanLt:  chalk.hex('#7CE0FF'),
+  green:   chalk.hex('#00FF9F'),
+  greenLt: chalk.hex('#7CFFCC'),
+  yellow:  chalk.hex('#FFD93D'),
+  yellowLt:chalk.hex('#FFE98A'),
+  orange:  chalk.hex('#FF9F45'),
+  purple:  chalk.hex('#B084FF'),
+  purpleLt:chalk.hex('#D4B8FF'),
+  red:     chalk.hex('#FF5C5C'),
+  white:   chalk.hex('#F1F5F9'),
+  whiteLt: chalk.hex('#FFFFFF'),
+  gray:    chalk.hex('#8B95A5'),
+  grayLt:  chalk.hex('#B8C1CC'),
+  dim:     chalk.hex('#5C6570'),
+  bgBlue:  chalk.bgHex('#0F172A').hex('#7CE0FF'),
+  bgPink:  chalk.bgHex('#FF6B9D').hex('#0F172A').bold,
+}
+
 function formatUptime(seconds) {
   const d = Math.floor(seconds / 86400)
   seconds %= 86400
@@ -110,12 +132,15 @@ function getSystemInfo() {
   }
 }
 
-console.log(chalk.magentaBright('\n❀ Iniciando API...\n'))
-console.log(chalk.cyanBright('=============================='))
-console.log(chalk.cyanBright('        YUME REST API         '))
-console.log(chalk.cyanBright('==============================\n'))
+console.log(c.pink('\n  ╭────────────────────────────────────╮'))
+console.log(c.pink('  │  ') + c.whiteLt('❀  Iniciando API...') + c.pink('                │'))
+console.log(c.pink('  ╰────────────────────────────────────╯\n'))
 
-console.log(chalk.hex('#FFB6C1')(`
+console.log(c.cyan('  ╭────────────────────────────────────╮'))
+console.log(c.cyan('  │  ') + c.whiteLt('        YUME REST API') + c.cyan('          │'))
+console.log(c.cyan('  ╰────────────────────────────────────╯\n'))
+
+console.log(c.pinkLt(`
              ⢀ ⡤⢤⣀⣤⣀⡀                    
        ⢀⣠⢾⠞⢩⣧⡨⠿⠿⢿⡝⠯⠛⠶⣄                 
      ⢀⣶⠟⠍⠁⢒⠿⡠⠖⠉⠉⢙⣷⠁  ⠈⠩⣲⣄              
@@ -206,16 +231,29 @@ app.use((req, res, next) => {
     db.endpoints = endpointStats
     saveDB()
 
-    const color =
-      status >= 500 ? chalk.red :
-      status >= 400 ? chalk.yellow :
-      chalk.green
+    const statusColor =
+      status >= 500 ? c.red :
+      status >= 400 ? c.yellow :
+      status >= 300 ? c.cyanLt :
+      status >= 200 ? c.green :
+      c.gray
+
+    const methodColor =
+      method === 'GET' ? c.cyan :
+      method === 'POST' ? c.green :
+      method === 'PUT' ? c.yellow :
+      method === 'DELETE' ? c.red :
+      method === 'PATCH' ? c.orange :
+      c.grayLt
 
     console.log(
-      color(` ${method} `) +
-      chalk.white(path) + ' ' +
-      color(status) +
-      chalk.gray(` - ${ms}ms`)
+      c.dim('  ') +
+      methodColor(method.padEnd(6)) +
+      c.grayLt(' ' + path) +
+      c.dim('  ') +
+      statusColor(String(status)) +
+      c.dim('  ') +
+      c.purpleLt(ms + 'ms')
     )
   })
 
@@ -241,6 +279,8 @@ let totalRoutes = 0
 let totalEndpoints = 0
 const apiFolder = path.join(__dirname, './src/api')
 
+console.log(c.pinkLt('\n  ╭─ ') + c.whiteLt('Cargando rutas') + c.pinkLt(' ───────────────────────╮\n'))
+
 for (const folder of fs.readdirSync(apiFolder)) {
   const folderPath = path.join(apiFolder, folder)
   if (fs.statSync(folderPath).isDirectory()) {
@@ -251,32 +291,41 @@ for (const folder of fs.readdirSync(apiFolder)) {
         totalRoutes++
         totalEndpoints++
         console.log(
-          chalk.bgBlue.white(`${chalk.bold.cyanBright('│')} `) +
-          chalk.yellowBright('Loaded Route') +
-          chalk.white(' : ') +
-          chalk.bold.green(file)
+          c.pinkLt('  │ ') +
+          c.cyanLt('❀ ') +
+          c.yellowLt('Loaded Route') +
+          c.dim('  →  ') +
+          c.greenLt(file)
         )
       }
     }
   }
 }
 
-console.log(chalk.bgGreen.black('╰===>> Load Complete! ✓ '))
+console.log(c.pinkLt('\n  ╰─────────────────────────────────────╯'))
 
-const h = chalk.blueBright('╭────────────────────────────···')
-const t = chalk.blueBright('╰────────────────────────────···')
-const v = chalk.blueBright('│')
+console.log(
+  c.bgPink('  ✓ Load Complete  ') +
+  c.dim('  ') +
+  c.cyan(totalRoutes) + c.grayLt(' routers') +
+  c.dim('  ·  ') +
+  c.cyan(totalEndpoints) + c.grayLt(' endpoints')
+)
+
+const h = c.pink('  ╭──────────────────────────────────────╮')
+const t = c.pink('  ╰──────────────────────────────────────╯')
+const v = c.pink('  │ ')
 
 console.log('\n' + h)
-console.log(v, chalk.cyan('🍜 API STATUS'))
-console.log(v, `Routers     : ${totalRoutes}`)
-console.log(v, `Endpoints   : ${Object.keys(endpointStats).length || totalEndpoints}`)
-console.log(v, `Users       : ${auth.getUsersSummary().total}`)
-console.log(v, `Unique IPs  : ${database.getUniqueIps()}`)
-console.log(v, `Requests    : ${database.requests}`)
-console.log(v, `Link        : http://localhost:${PORT}`)
+console.log(v + c.pinkLt('🍜 ') + c.whiteLt.bold('API STATUS') + c.pink('                          │'))
+console.log(v + c.grayLt('Routers     ') + c.dim(': ') + c.cyan(totalRoutes) + c.pink('                      │'))
+console.log(v + c.grayLt('Endpoints   ') + c.dim(': ') + c.cyan(Object.keys(endpointStats).length || totalEndpoints) + c.pink('                      │'))
+console.log(v + c.grayLt('Users       ') + c.dim(': ') + c.green(auth.getUsersSummary().total) + c.pink('                      │'))
+console.log(v + c.grayLt('Unique IPs  ') + c.dim(': ') + c.yellow(database.getUniqueIps()) + c.pink('                      │'))
+console.log(v + c.grayLt('Requests    ') + c.dim(': ') + c.orange(database.requests) + c.pink('                      │'))
+console.log(v + c.grayLt('Link        ') + c.dim(': ') + c.cyanLt(`http://localhost:${PORT}`) + c.pink('              │'))
 console.log(t + '\n')
-console.log(chalk.yellow('> © Powered by 𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤'))
+console.log(c.purple('  © Powered by ') + c.pinkLt('𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤') + c.dim('  ✦\n'))
 
 app.get('/status-page', async (req, res) => {
   const start = Date.now()
@@ -421,7 +470,11 @@ app.use((err, req, res, next) => {
 })
 
 app.listen(PORT, () => {
-  console.log(chalk.bgGreen.black(` Server running on port ${PORT} `))
+  console.log(
+    c.bgPink('  Server running on port ') +
+    c.whiteLt.bold(PORT) +
+    c.bgPink('  ')
+  )
 })
 
 export default app

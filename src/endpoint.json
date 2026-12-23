@@ -2332,15 +2332,15 @@
           }
         },
         {
-          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬𝗧𝗖𝗼𝗻𝘃𝗲𝗿𝘁",
-          "desc": "Downloader from YouTube source : ytconvert.org/.",
-          "path": "/dl/ytconvert",
+          "name": "𝗗𝗼𝘄𝗻𝗹𝗼𝗮𝗱𝗲𝗿 𝗬2𝗺𝗮𝘁𝗲",
+          "desc": "Downloader from YouTube source : y2mate",
+          "path": "/dl/y2mate",
           "method": "GET",
           "status": true,
           "params": {
             "url": "Enter url...",
             "format": "Enter formato : mp3, mp4,",
-            "quality": "Enter calidad..."
+            "bitrate": "Enter bitrate..."
           }
         },
         {
