@@ -1,10 +1,5 @@
 import { Impit } from 'impit'
-import zlib from 'node:zlib'
-import { promisify } from 'node:util'
-
-const gunzip = promisify(zlib.gunzip)
-const inflate = promisify(zlib.inflate)
-const brotli = promisify(zlib.brotliDecompress)
+import * as cheerio from 'cheerio'
 
 export default function (app) {
 
@@ -13,7 +8,6 @@ export default function (app) {
 
   const client = new Impit({
     browser: 'chrome',
-    proxy: undefined,
     headers: {
       'User-Agent': UA,
       'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8'
@@ -25,56 +19,21 @@ export default function (app) {
       method: 'GET',
       headers: {
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Encoding': 'gzip, deflate, br',
+        'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
         'Upgrade-Insecure-Requests': '1'
       },
       redirect: 'follow'
     })
 
-    const buffer = Buffer.from(await res.arrayBuffer())
-    const encoding = res.headers.get('content-encoding')
-
-    let decoded = buffer
-
-    if (encoding === 'br') decoded = await brotli(buffer)
-    else if (encoding === 'gzip') decoded = await gunzip(buffer)
-    else if (encoding === 'deflate') decoded = await inflate(buffer)
-
     return {
       status: res.status,
-      body: decoded.toString('utf8')
+      body: await res.text()
     }
-  }
-
-  function decodeHTML(value = '') {
-    return value
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;/g, "'")
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&#x([0-9a-f]+);/gi, (_, code) =>
-        String.fromCodePoint(parseInt(code, 16))
-      )
-      .replace(/&#([0-9]+);/g, (_, code) =>
-        String.fromCodePoint(Number(code))
-      )
-  }
-
-  function cleanHTML(value = '') {
-    return decodeHTML(
-      value
-        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/\s+/g, ' ')
-    ).trim()
   }
 
   function extractURL(raw) {
     try {
-      const url = new URL(decodeHTML(raw), BASE)
+      const url = new URL(raw, BASE)
 
       if (url.hostname.endsWith('duckduckgo.com')) {
         const redirected = url.searchParams.get('uddg')
@@ -88,46 +47,37 @@ export default function (app) {
   }
 
   function extractResults(html) {
+    const $ = cheerio.load(html)
     const results = []
 
-    const pattern =
-      /<a\b([^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi
+    $('.result').each((_, element) => {
+      const item = $(element)
+      const link = item.find('.result__a').first()
+      const snippet = item.find('.result__snippet').first()
+      const rawUrl = link.attr('href')
 
-    const matches = [...html.matchAll(pattern)]
+      const title = link.text().trim()
+      const url = rawUrl ? extractURL(rawUrl) : null
 
-    for (let i = 0; i < matches.length; i++) {
-      const match = matches[i]
-      const attributes = match[1]
-      const title = cleanHTML(match[2])
+      if (!title || !url) return
 
-      const href = attributes.match(/\bhref=["']([^"']+)["']/i)?.[1]
-      const url = href ? extractURL(href) : null
+      let displayUrl = item.find('.result__url').first().text().trim()
 
-      if (!title || !url) continue
-
-      const start = match.index + match[0].length
-      const end = matches[i + 1]?.index ?? html.length
-      const section = html.slice(start, end)
-
-      const snippetMatch = section.match(
-        /class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span|td)>/i
-      )
-
-      const displayURL = section.match(
-        /class=["'][^"']*\bresult__url\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|span)>/i
-      )
+      if (!displayUrl) {
+        try {
+          displayUrl = new URL(url).hostname
+        } catch {
+          displayUrl = null
+        }
+      }
 
       results.push({
         title,
         url,
-        display_url: displayURL
-          ? cleanHTML(displayURL[1])
-          : new URL(url).hostname,
-        snippet: snippetMatch
-          ? cleanHTML(snippetMatch[1])
-          : null
+        display_url: displayUrl,
+        snippet: snippet.length ? snippet.text().trim() : null
       })
-    }
+    })
 
     return results
   }
@@ -141,6 +91,7 @@ export default function (app) {
 
     let results = extractResults(primary.body)
     let source = 'duckduckgo.com'
+    let httpStatus = primary.status
 
     if (!results.length) {
       const fallback = await request(
@@ -149,14 +100,16 @@ export default function (app) {
 
       results = extractResults(fallback.body)
       source = 'html.duckduckgo.com'
+      httpStatus = fallback.status
+    }
 
-      if (fallback.status >= 400) {
-        throw new Error(`DuckDuckGo HTTP ${fallback.status}`)
-      }
+    if (httpStatus >= 400) {
+      const error = new Error(`DuckDuckGo HTTP ${httpStatus}`)
+      error.status = httpStatus
+      throw error
     }
 
     return {
-      success: true,
       source,
       query,
       total: results.length,
@@ -172,6 +125,7 @@ export default function (app) {
       if (!query) {
         return res.status(400).json({
           status: false,
+          code: 400,
           message: 'El parámetro q o query es obligatorio'
         })
       }
@@ -181,6 +135,7 @@ export default function (app) {
 
       return res.json({
         status: true,
+        code: 200,
         query: result.query,
         source: result.source,
         total: result.total,
@@ -189,8 +144,11 @@ export default function (app) {
       })
 
     } catch (err) {
-      return res.status(500).json({
+      const code = err.status || 500
+
+      return res.status(code).json({
         status: false,
+        code,
         message: err.message
       })
     }
