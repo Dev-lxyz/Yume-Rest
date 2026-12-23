@@ -212,8 +212,7 @@ export default function (app) {
           duration_s: meta.duration_s,
           released: meta.released,
           quality: q,
-          dl: d.dlink,
-          final: personalUrl,
+          dl: personalUrl,
           filename: fname,
           time_ms: Date.now() - started
         }
