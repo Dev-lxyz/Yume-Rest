@@ -37,7 +37,7 @@ export default function (app) {
       if (!url) {
         return res.status(400).json({
           status: false,
-          message: 'Falta ?url= (URL de Apple Music)'
+          message: 'Falta el paramtero ?url= (URL de Apple Music)'
         })
       }
 

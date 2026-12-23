@@ -1,94 +1,225 @@
 import axios from 'axios'
 
-const headers = {
-  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
-  'Accept': 'application/json, text/javascript, */*; q=0.01',
-  'origin': 'https://aaplmusicdownloader.com',
-  'referer': 'https://aaplmusicdownloader.com/',
-  'sec-fetch-site': 'same-origin',
-  'sec-fetch-mode': 'cors',
-  'accept-language': 'id-ID,id;q=0.9,en-AU;q=0.8,en;q=0.7,en-US;q=0.6'
-}
+export default function (app) {
 
-async function aapldown(url, quality = '320') {
+  const BASE = 'https://aaplmusicdownloader.com'
+  const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'
+  const QUALITIES = ['64', '128', '192', '256', '320', 'm4a']
 
-  const init = await axios.get('https://aaplmusicdownloader.com/', { headers })
-  const cookies = init.headers['set-cookie']
-  const cookieStr = cookies ? cookies.map(c => c.split(';')[0]).join('; ') : ''
-
-  const reqheaders = { ...headers, 'Cookie': cookieStr, 'x-requested-with': 'XMLHttpRequest' }
-
-  const metadata = await axios.get(`https://aaplmusicdownloader.com/api/song_url.php?url=${encodeURIComponent(url)}`, { headers: reqheaders })
-  const meta = metadata.data
-
-  const swdData = new URLSearchParams()
-  swdData.append('song_name', meta.name.replace(/['"]/g, ''))
-  swdData.append('artist_name', meta.artist.replace(/['"]/g, ''))
-  swdData.append('url', meta.url)
-  swdData.append('token', 'none')
-  swdData.append('zip_download', 'false')
-  swdData.append('quality', quality)
-
-  const swdRes = await axios.post('https://aaplmusicdownloader.com/api/composer/swd.php', swdData, {
-    headers: { ...reqheaders, 'Content-Type': 'application/x-www-form-urlencoded' }
+  const client = axios.create({
+    timeout: 60000,
+    validateStatus: () => true,
+    headers: { 'User-Agent': UA }
   })
 
-  const id3Data = new URLSearchParams()
-  id3Data.append('url', swdRes.data.dlink)
-  id3Data.append('name', meta.name)
-  id3Data.append('artist', meta.artist)
-  id3Data.append('album', meta.albumname)
-  id3Data.append('thumb', meta.thumb)
-
-  const id3Res = await axios.post('https://aaplmusicdownloader.com/api/composer/ffmpeg/saveid3.php', id3Data, {
-    headers: { ...reqheaders, 'Content-Type': 'application/x-www-form-urlencoded' },
-    responseType: 'text'
-  })
-
-  return {
-    title: meta.name,
-    album: meta.albumname,
-    artist: meta.artist,
-    thumb: meta.thumb,
-    duration: meta.duration,
-    quality,
-    url_dl: `https://aaplmusicdownloader.com/api/composer/ffmpeg/saved/${id3Res.data}`
+  function getCookies(res) {
+    const jar = {}
+    for (const e of (res.headers['set-cookie'] ?? [])) {
+      const [pair] = e.split(';')
+      const i = pair.indexOf('=')
+      if (i !== -1) jar[pair.slice(0, i).trim()] = pair.slice(i + 1).trim()
+    }
+    return jar
   }
-}
 
-export default function(app) {
+  function mergeCookie(oldJar, newJar) {
+    return Object.entries({ ...oldJar, ...newJar }).map(([k, v]) => `${k}=${v}`).join('; ')
+  }
+
+  function getTicket(html) {
+    return String(html).match(/window\.PAGE_TICKET\s*=\s*"([^"]+)"/)?.[1] || ''
+  }
+
+  function parseJson(data) {
+    if (typeof data === 'string') {
+      try { return JSON.parse(data) } catch { return null }
+    }
+    return data
+  }
 
   app.get('/dl/applemusic/v2', async (req, res) => {
-    const { url, quality = '320' } = req.query
-
-    if (!url) {
-      return res.status(400).json({
-        status: false,
-        message: 'Falta parámetro ?url='
-      })
-    }
-
-    const allowed = ['64', '128', '192', '256', '320', 'm4a']
-    if (!allowed.includes(quality)) {
-      return res.status(400).json({
-        status: false,
-        message: `Calidad inválida. Usa: ${allowed.join(', ')}`
-      })
-    }
-
     try {
-      const result = await aapldown(url, quality === 'm4a' ? 'original' : quality)
+      const { url, quality = '128' } = req.query
 
-      res.json({
+      if (!url) {
+        return res.status(400).json({
+          status: false,
+          message: 'Falta el paramtero ?url= (URL de Apple Music)'
+        })
+      }
+
+      if (!/music\.apple\.com/i.test(url)) {
+        return res.status(400).json({
+          status: false,
+          message: 'URL de Apple Music inválida'
+        })
+      }
+
+      const q = String(quality).toLowerCase()
+      if (!QUALITIES.includes(q)) {
+        return res.status(400).json({
+          status: false,
+          message: `Calidad inválida. Usa: ${QUALITIES.join(', ')}`
+        })
+      }
+
+      const qSend = q === 'm4a' ? 'original' : q
+      const started = Date.now()
+
+      const p = await client.get(BASE + '/en1/')
+      let jar = getCookies(p)
+      let ticket = getTicket(p.data)
+
+      if (!ticket) {
+        return res.status(500).json({
+          status: false,
+          message: 'No se pudo obtener el PAGE_TICKET inicial'
+        })
+      }
+
+      let headers = {
+        'User-Agent': UA,
+        'Accept': '*/*',
+        'Referer': BASE + '/en1/',
+        'Origin': BASE,
+        'Cookie': mergeCookie({}, jar),
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Page-Ticket': ticket
+      }
+
+      const apiRes = await client.get(BASE + '/api/applesearch.php', {
+        params: { url: encodeURI(url) },
+        headers
+      })
+
+      const e = parseJson(apiRes.data)
+
+      if (!e || !e.name) {
+        return res.status(404).json({
+          status: false,
+          message: 'No se encontró la canción en Apple Music',
+          detail: e ? JSON.stringify(e).slice(0, 300) : String(apiRes.data).slice(0, 300)
+        })
+      }
+
+      const meta = {
+        name: e.name,
+        artist: e.artist,
+        album: e.albumname,
+        thumb: e.thumb,
+        duration: e.duration,
+        duration_s: e.duration_s,
+        released: e.released || '',
+        link: e.url
+      }
+
+      const arr = [e.name, e.albumname, e.artist, e.thumb, e.duration, e.url, e.duration_s, e.released || '']
+
+      const songRes = await client.post(
+        BASE + '/song.php',
+        new URLSearchParams({ data: encodeURIComponent(JSON.stringify(arr)) }).toString(),
+        {
+          headers: {
+            ...headers,
+            'Referer': BASE + '/en1/',
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          responseType: 'text'
+        }
+      )
+
+      jar = { ...jar, ...getCookies(songRes) }
+      const ticket2 = getTicket(songRes.data) || ticket
+
+      headers = {
+        'User-Agent': UA,
+        'Accept': '*/*',
+        'Referer': BASE + '/song.php',
+        'Origin': BASE,
+        'Cookie': mergeCookie({}, jar),
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Page-Ticket': ticket2
+      }
+
+      const swdData = new URLSearchParams({
+        song_name: meta.name,
+        artist_name: meta.artist,
+        url: meta.link,
+        token: 'none',
+        zip_download: 'false',
+        quality: qSend
+      }).toString()
+
+      const swd = await client.post(BASE + '/api/composer/swd.php', swdData, {
+        headers: {
+          ...headers,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
+      })
+
+      const d = parseJson(swd.data)
+
+      if (!d || d.status !== 'success' || !d.dlink) {
+        return res.status(500).json({
+          status: false,
+          message: 'swd.php no devolvió dlink',
+          detail: d ? JSON.stringify(d).slice(0, 300) : String(swd.data).slice(0, 300)
+        })
+      }
+
+      const id3Data = new URLSearchParams({
+        url: d.dlink,
+        name: meta.name,
+        artist: meta.artist,
+        album: meta.album,
+        thumb: meta.thumb,
+        released: meta.released,
+        quality: qSend,
+        rank: '1'
+      }).toString()
+
+      const id3 = await client.post(BASE + '/api/composer/ffmpeg/saveid3.php', id3Data, {
+        headers: {
+          ...headers,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        responseType: 'text'
+      })
+
+      const fname = String(id3.data || '').trim()
+
+      if (!fname || fname.toLowerCase() === 'null') {
+        return res.status(500).json({
+          status: false,
+          message: 'saveid3.php devolvió vacío',
+          detail: String(id3.data || '').slice(0, 300)
+        })
+      }
+
+      const finalUrl = `${BASE}/api/composer/ffmpeg/saved/${fname}`
+
+      return res.json({
         status: true,
-        result
+        data: {
+          title: meta.name,
+          artist: meta.artist,
+          album: meta.album,
+          thumbnail: meta.thumb,
+          duration: meta.duration,
+          duration_s: meta.duration_s,
+          released: meta.released,
+          quality: q,
+          dl: d.dlink,
+          final: finalUrl,
+          filename: fname,
+          time_ms: Date.now() - started
+        }
       })
 
     } catch (err) {
-      res.status(500).json({
+      return res.status(500).json({
         status: false,
-        message: 'Error Apple Music',
-        detail: err.message
+        message: err.message
       })
     }
   })
