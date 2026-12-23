@@ -3,12 +3,12 @@ import axios from 'axios'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 
-import httpsProxyPkg from 'https-proxy-agent'
-import socksProxyPkg from 'socks-proxy-agent'
+const require = createRequire(import.meta.url)
 
-const HttpsProxyAgent = httpsProxyPkg.HttpsProxyAgent || httpsProxyPkg
-const SocksProxyAgent = socksProxyPkg.SocksProxyAgent || socksProxyPkg
+const { HttpsProxyAgent } = require('https-proxy-agent')
+const { SocksProxyAgent } = require('socks-proxy-agent')
 
 export default function (app) {
 
