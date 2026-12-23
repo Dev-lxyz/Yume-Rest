@@ -6,6 +6,7 @@ export default function (app) {
   const EVOGB_API = 'https://api.evogb.org/dl/ytmp4'
   const EVOGB_KEY = 'Putostodos'
   const SAVETUBE_BASE = process.env.SAVETUBE_BASE || 'http://170.205.28.210:26935'
+  const FILE_BASE = process.env.FILE_BASE || 'http://170.205.28.210:26935'
 
   const client = axios.create({
     timeout: 120000,
@@ -52,6 +53,18 @@ export default function (app) {
     }
   }
 
+  async function proxyFile(url) {
+    try {
+      const { data } = await client.get(`${FILE_BASE}/file`, {
+        params: { url }
+      })
+      if (data?.status && data?.data?.dl) return data.data.dl
+      return null
+    } catch {
+      return null
+    }
+  }
+
   async function fetchSavetube(url, format) {
     const { data } = await client.get(`${SAVETUBE_BASE}/dl/savetube`, {
       params: { url, format }
@@ -88,12 +101,18 @@ export default function (app) {
       filename = makeFilename(d.title, d.quality, d.format)
     }
 
+    let dl = d.dl || null
+    if (dl) {
+      const proxied = await proxyFile(dl)
+      if (proxied) dl = proxied
+    }
+
     return {
       titulo: d.title || null,
       duracion: d.duration || null,
       thumbnail: d.thumbnail || null,
       calidad: d.quality || null,
-      dl: d.dl || null,
+      dl,
       filename,
       size,
       server: 2
@@ -135,7 +154,7 @@ export default function (app) {
         data: {
           titulo: result.titulo,
           duracion: result.duracion,
-          rhumbnail: result.thumbnail,
+          thumbnail: result.thumbnail,
           calidad: result.calidad,
           dl: result.dl,
           filename: result.filename,
