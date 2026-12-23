@@ -554,7 +554,16 @@
         
         
         
-        
+        {
+          "name": "𝗡𝗲𝗺𝗼𝘁𝗿𝗼𝗻 (𝗡𝗩𝗜𝗗𝗜𝗔)",
+          "desc": "Chat with nemotron",
+          "path": "/ai/nemotron",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "prompt": "Enter prompt"
+          }
+        },
         {
           "name": "𝗖𝗹𝗮𝘂𝗱𝗲 𝗛𝗮𝗶𝗸𝘂 4.5",
           "desc": "Chat with claude-haiku-4.5",
