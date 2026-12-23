@@ -8,7 +8,7 @@ export default function (app) {
       if (!q) {
         return res.status(400).json({
           status: false,
-          error: 'Falta parámetro "q"'
+          error: 'Falta parámetro ?q='
         })
       }
 

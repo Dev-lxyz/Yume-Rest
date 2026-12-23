@@ -1,9 +1,10 @@
 import axios from 'axios'
+import crypto from 'node:crypto'
 
 export default function (app) {
 
   const BASE = 'https://text.pollinations.ai'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+  const UA = 'Mozilla/5.0'
 
   const client = axios.create({
     timeout: 60000,
@@ -11,9 +12,13 @@ export default function (app) {
     headers: { 'User-Agent': UA }
   })
 
+  function randomReferrer() {
+    return `shadow-${crypto.randomBytes(4).toString('hex')}`
+  }
+
   app.get('/ai/nemotron', async (req, res) => {
     try {
-      const { prompt, text, model = 'openai' } = req.query
+      const { prompt, text, model = 'openai', referrer } = req.query
       const input = prompt || text
 
       if (!input) {
@@ -26,14 +31,26 @@ export default function (app) {
       const started = Date.now()
 
       const response = await client.get(`${BASE}/${encodeURIComponent(input)}`, {
-        params: { model },
+        params: {
+          model,
+          referrer: referrer || randomReferrer()
+        },
         responseType: 'text'
       })
+
+      if (response.status === 402) {
+        return res.status(402).json({
+          status: false,
+          message: 'Rate limit de Pollinations (402). Espera un momento o usa otro referrer.',
+          detail: String(response.data || '').slice(0, 300)
+        })
+      }
 
       if (response.status < 200 || response.status >= 300) {
         return res.status(response.status).json({
           status: false,
-          message: `HTTP ${response.status}`
+          message: `HTTP ${response.status}`,
+          detail: String(response.data || '').slice(0, 300)
         })
       }
 
@@ -49,9 +66,10 @@ export default function (app) {
       return res.json({
         status: true,
         data: {
-          model: model,
+          model,
           prompt: input,
           answer,
+          referrer: referrer || 'auto',
           time_ms: Date.now() - started
         }
       })
