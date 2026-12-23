@@ -49,7 +49,7 @@
     },
     {
       "name": "AI",
-      "status": true,
+      "status": false,
       "items": [
         {
           "name": "𝐓𝐞𝐱𝐭2𝐢𝐦𝐚𝐠𝐞 (notegpt.io)",
@@ -856,6 +856,16 @@
       "name": "SEARCH",
       "status": true,
       "items": [
+        {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗗𝘂𝗰𝗸𝗗𝘂𝗰𝗸𝗴𝗼",
+          "desc": "Busca contenido de duckduckgo.com.",
+          "path": "/search/duckduckgo",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query"
+          }
+        },
         {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗧𝗵𝗿𝗲𝗮𝗱𝘀",
           "desc": "Busca contenido de threads.",

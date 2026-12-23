@@ -126,7 +126,7 @@ export default function (app) {
         return res.status(400).json({
           status: false,
           code: 400,
-          message: 'El parámetro q o query es obligatorio'
+          message: 'El parámetro ?q= o ?query= es obligatorio'
         })
       }
 
