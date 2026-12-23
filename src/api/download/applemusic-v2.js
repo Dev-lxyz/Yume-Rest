@@ -197,9 +197,7 @@ export default function (app) {
 
       const finalUrl = `${BASE}/api/composer/ffmpeg/saved/${encodeURIComponent(fname)}`
 
-      const personal = await client.get('https://night-light-6wik.onrender.com/api/files', {
-        params: { url: finalUrl }
-      })
+      const personal = await client.get(`${req.protocol}://${req.get('host')}/api/files`, { params: { url: finalUrl } })
 
       const personalUrl = personal.data?.data?.dl || finalUrl
 
