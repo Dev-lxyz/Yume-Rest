@@ -1,9 +1,10 @@
 import axios from 'axios'
+import crypto from 'node:crypto'
 
 export default function (app) {
 
   const BASE = 'https://text.pollinations.ai'
-  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+  const UA = 'Mozilla/5.0'
 
   const client = axios.create({
     timeout: 60000,
@@ -11,9 +12,13 @@ export default function (app) {
     headers: { 'User-Agent': UA }
   })
 
+  function randomReferrer() {
+    return `shadow-${crypto.randomBytes(4).toString('hex')}`
+  }
+
   app.get('/ai/nemotron', async (req, res) => {
     try {
-      const { prompt, text, model = 'openai' } = req.query
+      const { prompt, text, model = 'openai', referrer } = req.query
       const input = prompt || text
 
       if (!input) {
@@ -26,14 +31,26 @@ export default function (app) {
       const started = Date.now()
 
       const response = await client.get(`${BASE}/${encodeURIComponent(input)}`, {
-        params: { model },
+        params: {
+          model,
+          referrer: referrer || randomReferrer()
+        },
         responseType: 'text'
       })
+
+      if (response.status === 402) {
+        return res.status(402).json({
+          status: false,
+          message: 'Rate limit de Pollinations (402). Espera un momento o usa otro referrer.',
+          detail: String(response.data || '').slice(0, 300)
+        })
+      }
 
       if (response.status < 200 || response.status >= 300) {
         return res.status(response.status).json({
           status: false,
-          message: `HTTP ${response.status}`
+          message: `HTTP ${response.status}`,
+          detail: String(response.data || '').slice(0, 300)
         })
       }
 
@@ -49,9 +66,10 @@ export default function (app) {
       return res.json({
         status: true,
         data: {
-          model: model,
+          model,
           prompt: input,
           answer,
+          referrer: referrer || 'auto',
           time_ms: Date.now() - started
         }
       })
@@ -65,3 +83,17 @@ export default function (app) {
   })
 
 }
+
+{
+  "status": false,
+  "creator": "★︎ ɪ'ᴍ sʜᴀᴅᴏᴡ (シャドウ)",
+  "message": "Rate limit de Pollinations (402). Espera un momento o usa otro referrer.",
+  "detail": "Free limit reached: 100 replies a day per network. It resets at 00:00 UTC, in 10 hours, or [get unlimited replies](https://enter.pollinations.ai/?ref=text) now.\n\nIf you're using someone else's app, ask whoever runs it to switch to a Pollinations API key."
+}
+
+
+mejor usa https nativo 
+[23/12, 9:23 a.m.] ⩇⎯꯭̽і́'ო sһᥲძ᥆ᥕ𓈅⁩: .get https://text.pollinations.ai/hola%20quien%20eres?model=openai
+[23/12, 9:23 a.m.] Dev: ¡Hola! Puedo ayudarte con muchas cosas. Soy un modelo de lenguaje llamado Nemotron, y fui entrenado por investigadores de NVIDIA. Puedo ayudarte con una amplia variedad de tareas, desde responder preguntas y crear contenido hasta programación y más. Estoy diseñado para comprender el contexto, proporcionar información precisa y ayudar con diversos temas en varios idiomas.
+
+¿En qué puedo ayudarte hoy? Estoy aquí para responder tus preguntas, ayudarte con proyectos o simplemente charlar. ¿Tienes algún tema específico en mente o necesitas ayuda con algo en particular?

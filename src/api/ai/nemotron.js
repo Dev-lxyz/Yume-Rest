@@ -1,24 +1,31 @@
-import axios from 'axios'
-import crypto from 'node:crypto'
+import https from 'node:https'
 
 export default function (app) {
 
-  const BASE = 'https://text.pollinations.ai'
-  const UA = 'Mozilla/5.0'
+  const BASE = 'text.pollinations.ai'
 
-  const client = axios.create({
-    timeout: 60000,
-    validateStatus: () => true,
-    headers: { 'User-Agent': UA }
-  })
+  function httpsGet(path) {
+    return new Promise((resolve, reject) => {
+      const req = https.request({
+        hostname: BASE,
+        path,
+        method: 'GET',
+        timeout: 60000
+      }, (res) => {
+        let data = ''
+        res.on('data', c => data += c)
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }))
+      })
 
-  function randomReferrer() {
-    return `shadow-${crypto.randomBytes(4).toString('hex')}`
+      req.on('error', reject)
+      req.on('timeout', () => { req.destroy(); reject(new Error('Timeout')) })
+      req.end()
+    })
   }
 
   app.get('/ai/nemotron', async (req, res) => {
     try {
-      const { prompt, text, model = 'openai', referrer } = req.query
+      const { prompt, text, model = 'openai' } = req.query
       const input = prompt || text
 
       if (!input) {
@@ -30,19 +37,15 @@ export default function (app) {
 
       const started = Date.now()
 
-      const response = await client.get(`${BASE}/${encodeURIComponent(input)}`, {
-        params: {
-          model,
-          referrer: referrer || randomReferrer()
-        },
-        responseType: 'text'
-      })
+      const path = `/${encodeURIComponent(input)}?model=${encodeURIComponent(model)}`
+
+      const response = await httpsGet(path)
 
       if (response.status === 402) {
         return res.status(402).json({
           status: false,
-          message: 'Rate limit de Pollinations (402). Espera un momento o usa otro referrer.',
-          detail: String(response.data || '').slice(0, 300)
+          message: 'Rate limit de Pollinations (402). Espera un momento.',
+          detail: String(response.body || '').slice(0, 300)
         })
       }
 
@@ -50,11 +53,11 @@ export default function (app) {
         return res.status(response.status).json({
           status: false,
           message: `HTTP ${response.status}`,
-          detail: String(response.data || '').slice(0, 300)
+          detail: String(response.body || '').slice(0, 300)
         })
       }
 
-      const answer = String(response.data || '').trim()
+      const answer = String(response.body || '').trim()
 
       if (!answer) {
         return res.status(500).json({
@@ -69,7 +72,6 @@ export default function (app) {
           model,
           prompt: input,
           answer,
-          referrer: referrer || 'auto',
           time_ms: Date.now() - started
         }
       })
