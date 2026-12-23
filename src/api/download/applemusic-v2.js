@@ -1,7 +1,6 @@
 import axios from 'axios'
 
 export default function (app) {
-
   const BASE = 'https://aaplmusicdownloader.com'
   const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'
   const QUALITIES = ['64', '128', '192', '256', '320', 'm4a']
@@ -196,7 +195,13 @@ export default function (app) {
         })
       }
 
-      const finalUrl = `${BASE}/api/composer/ffmpeg/saved/${fname}`
+      const finalUrl = `${BASE}/api/composer/ffmpeg/saved/${encodeURIComponent(fname)}`
+
+      const personal = await client.get('https://night-light-6wik.onrender.com/api/files', {
+        params: { url: finalUrl }
+      })
+
+      const personalUrl = personal.data?.data?.dl || finalUrl
 
       return res.json({
         status: true,
@@ -210,7 +215,7 @@ export default function (app) {
           released: meta.released,
           quality: q,
           dl: d.dlink,
-          final: finalUrl,
+          final: personalUrl,
           filename: fname,
           time_ms: Date.now() - started
         }
