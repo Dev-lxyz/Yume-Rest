@@ -3,8 +3,12 @@ import axios from 'axios'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { HttpsProxyAgent } from 'https-proxy-agent'
-import { SocksProxyAgent } from 'socks-proxy-agent'
+
+import httpsProxyPkg from 'https-proxy-agent'
+import socksProxyPkg from 'socks-proxy-agent'
+
+const HttpsProxyAgent = httpsProxyPkg.HttpsProxyAgent || httpsProxyPkg
+const SocksProxyAgent = socksProxyPkg.SocksProxyAgent || socksProxyPkg
 
 export default function (app) {
 
@@ -37,8 +41,12 @@ export default function (app) {
     for (const file of files) {
       try {
         const content = await fs.readFile(file, 'utf8')
+
         proxies.push(
-          ...content.split(/\r?\n/).map(v => v.trim()).filter(Boolean)
+          ...content
+            .split(/\r?\n/)
+            .map(v => v.trim())
+            .filter(v => v && !v.startsWith('#'))
         )
       } catch {}
     }
@@ -47,7 +55,14 @@ export default function (app) {
   }
 
   function shuffle(array) {
-    return [...array].sort(() => Math.random() - 0.5)
+    const result = [...array]
+
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[result[i], result[j]] = [result[j], result[i]]
+    }
+
+    return result
   }
 
   function createAgent(proxy) {
@@ -91,11 +106,15 @@ export default function (app) {
   function getCookies(headers) {
     const setCookie = headers['set-cookie'] || []
 
-    return setCookie.map(cookie => cookie.split(';')[0]).join('; ')
+    return setCookie
+      .map(cookie => cookie.split(';')[0])
+      .join('; ')
   }
 
   async function getPageData(slug, agent) {
-    const page = slug === 'chatgpt' ? '/chat' : `/${slug}/chat`
+    const page = slug === 'chatgpt'
+      ? '/chat'
+      : `/${slug}/chat`
 
     const response = await axios.get(`${BASE}${page}`, {
       httpAgent: agent,
@@ -169,18 +188,23 @@ export default function (app) {
       if (!line.startsWith('data:')) continue
 
       const raw = line.slice(5).trim()
+
       if (!raw || raw === '[DONE]') continue
 
       try {
         const json = JSON.parse(raw)
         const content = json.choices?.[0]?.delta?.content
-        if (typeof content === 'string') answer += content
+
+        if (typeof content === 'string') {
+          answer += content
+        }
       } catch {}
     }
 
     if (!answer) {
       try {
         const json = JSON.parse(body)
+
         answer =
           json.answer ||
           json.message ||
@@ -211,7 +235,7 @@ export default function (app) {
         })
       }
 
-      if (slug === 'random' || slug === 'auto' || slug === '*') {
+      if (['random', 'auto', '*'].includes(slug)) {
         slug = SLUGS[Math.floor(Math.random() * SLUGS.length)]
       }
 
@@ -244,6 +268,7 @@ export default function (app) {
           agent = createAgent(proxy)
 
           const pageData = await getPageData(slug, agent)
+
           const answer = await postChat(
             pageData,
             model,
@@ -260,7 +285,7 @@ export default function (app) {
               name: model.name,
               prompt: String(prompt).trim(),
               answer,
-              proxy_type: proxy.startsWith('socks') ? 'SOCKS5' : 'HTTP',
+              proxy_type: /^socks/i.test(proxy) ? 'SOCKS5' : 'HTTP',
               time_ms: Date.now() - start
             }
           })
