@@ -5,6 +5,7 @@ export default function (app) {
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
   const EVOGB_API = 'https://api.evogb.org/dl/ytmp4'
   const EVOGB_KEY = 'Putostodos'
+  const SAVETUBE_BASE = process.env.SAVETUBE_BASE || 'http://170.205.28.210:26935'
 
   const client = axios.create({
     timeout: 120000,
@@ -51,8 +52,8 @@ export default function (app) {
     }
   }
 
-  async function fetchSavetube(url, format, baseUrl) {
-    const { data } = await client.get(`${baseUrl}/dl/savetube`, {
+  async function fetchSavetube(url, format) {
+    const { data } = await client.get(`${SAVETUBE_BASE}/dl/savetube`, {
       params: { url, format }
     })
     if (!data?.status || !data?.data) return null
@@ -108,13 +109,12 @@ export default function (app) {
       const vid = extractVideoId(url)
       if (!vid) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
 
-      const baseUrl = `${req.protocol}://${req.get('host')}`
       const started = Date.now()
 
       let result = null
 
       try {
-        result = await fetchSavetube(url, format, baseUrl)
+        result = await fetchSavetube(url, format)
       } catch {}
 
       if (!result) {
@@ -126,21 +126,21 @@ export default function (app) {
       if (!result) {
         return res.status(500).json({
           status: false,
-          message: 'los servidores fallaron,
+          message: 'los servidores fallaron'
         })
       }
 
       return res.json({
         status: true,
         data: {
-          Titulo: result.titulo,
-          Duracion: result.duracion,
-          Thumbnail: result.thumbnail,
-          Calidad: result.calidad,
-          Dl: result.dl,
-          Filename: result.filename,
-          Size: result.size,
-          Server: result.server
+          titulo: result.titulo,
+          duracion: result.duracion,
+          rhumbnail: result.thumbnail,
+          calidad: result.calidad,
+          dl: result.dl,
+          filename: result.filename,
+          size: result.size,
+          server: result.server
         },
         time_ms: Date.now() - started
       })
