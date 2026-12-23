@@ -1,14 +1,6 @@
-
 import axios from 'axios'
-import fs from 'node:fs/promises'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createRequire } from 'node:module'
-
-const require = createRequire(import.meta.url)
-
-const { HttpsProxyAgent } = require('https-proxy-agent')
-const { SocksProxyAgent } = require('socks-proxy-agent')
+import { gotScraping } from 'got-scraping'
+import { Impit } from 'impit'
 
 export default function (app) {
 
@@ -16,305 +8,242 @@ export default function (app) {
   const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
 
   const MODELS = {
-    chatgpt: { id: 'openai/gpt-5.6-luna', name: 'ChatGPT' },
-    claude: { id: 'anthropic/claude-haiku-5.5', name: 'Claude' },
-    gemini: { id: 'google/gemini-2.5-flash-lite', name: 'Gemini' },
-    grok: { id: 'deepseek/deepseek-v4.1-flash', name: 'Grok' },
-    deepseek: { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek' },
-    qwen: { id: 'qwen/qwen3.8-flash', name: 'Qwen' },
-    kimi: { id: 'moonshotai/kimi-k2.5', name: 'Kimi' },
+    chatgpt:    { id: 'openai/gpt-5.6-luna', name: 'ChatGPT' },
+    claude:     { id: 'anthropic/claude-haiku-5.5', name: 'Claude' },
+    gemini:     { id: 'google/gemini-2.5-flash-lite', name: 'Gemini' },
+    grok:       { id: 'deepseek/deepseek-v4.1-flash', name: 'Grok' },
+    deepseek:   { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek' },
+    qwen:       { id: 'qwen/qwen3.8-flash', name: 'Qwen' },
+    kimi:       { id: 'moonshotai/kimi-k2.5', name: 'Kimi' },
     perplexity: { id: 'perplexity/sonar', name: 'Perplexity' },
-    glm: { id: 'z-ai/glm-5.3-flash', name: 'GLM' }
+    glm:        { id: 'z-ai/glm-5.3-flash', name: 'GLM' }
   }
 
   const SLUGS = Object.keys(MODELS)
-  const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-  async function getProxies() {
-    const files = [
-      path.resolve(__dirname, '../../helpers/http.txt'),
-      path.resolve(__dirname, '../../helpers/socks5.txt')
-    ]
+  const gotClient = gotScraping.extend({
+    http2: true,
+    useHeaderGenerator: false,
+    headers: {
+      'User-Agent': UA,
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Sec-Fetch-Dest': 'document',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'none'
+    },
+    timeout: { request: 30000 },
+    retry: { limit: 2, statusCodes: [403, 429, 500, 502, 503] }
+  })
 
-    const proxies = []
+  const impitClient = new Impit({ browser: 'chrome', http3: false })
 
-    for (const file of files) {
-      try {
-        const content = await fs.readFile(file, 'utf8')
+  const client = axios.create({
+    timeout: 60000,
+    validateStatus: () => true
+  })
 
-        proxies.push(
-          ...content
-            .split(/\r?\n/)
-            .map(v => v.trim())
-            .filter(v => v && !v.startsWith('#'))
-        )
-      } catch {}
+  function parseCsrf(html, jar) {
+    const meta = html.match(/name="csrf-token" content="([^"]+)"/)?.[1] || ''
+    if (meta) return meta
+    try {
+      const raw = decodeURIComponent(jar['XSRF-TOKEN'] ?? '')
+      return JSON.parse(Buffer.from(raw.split('.')[0], 'base64').toString('utf8'))?.mac ?? raw
+    } catch {
+      return ''
     }
-
-    return [...new Set(proxies)]
   }
 
-  function shuffle(array) {
-    const result = [...array]
+  async function fetchPageWithGot(page) {
+    const res = await gotClient.get(BASE + page)
+    const setCookies = typeof res.headers['set-cookie'] === 'string'
+      ? [res.headers['set-cookie']]
+      : (res.headers['set-cookie'] || [])
 
-    for (let i = result.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[result[i], result[j]] = [result[j], result[i]]
+    const jar = {}
+    for (const e of setCookies) {
+      const [pair] = String(e).split(';')
+      const i = pair.indexOf('=')
+      if (i !== -1) jar[pair.slice(0, i).trim()] = pair.slice(i + 1).trim()
     }
 
-    return result
+    return {
+      status: res.statusCode,
+      html: res.body,
+      jar,
+      cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ')
+    }
   }
 
-  function createAgent(proxy) {
-    if (/^socks[45]:\/\//i.test(proxy)) {
-      return new SocksProxyAgent(proxy)
-    }
-
-    if (/^https?:\/\//i.test(proxy)) {
-      return new HttpsProxyAgent(proxy)
-    }
-
-    throw new Error(`Proxy inválido: ${proxy}`)
-  }
-
-  function parseCsrf(html, cookies) {
-    const meta = html.match(
-      /<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)["']/i
-    )
-
-    if (meta) return meta[1]
-
-    const reverseMeta = html.match(
-      /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']csrf-token["']/i
-    )
-
-    if (reverseMeta) return reverseMeta[1]
-
-    const xsrf = cookies.match(/XSRF-TOKEN=([^;]+)/i)
-
-    if (xsrf) {
-      try {
-        return decodeURIComponent(xsrf[1])
-      } catch {
-        return xsrf[1]
+  async function fetchPageWithImpit(page) {
+    const res = await impitClient.fetch(BASE + page, {
+      headers: {
+        'User-Agent': UA,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       }
-    }
-
-    return null
-  }
-
-  function getCookies(headers) {
-    const setCookie = headers['set-cookie'] || []
-
-    return setCookie
-      .map(cookie => cookie.split(';')[0])
-      .join('; ')
-  }
-
-  async function getPageData(slug, agent) {
-    const page = slug === 'chatgpt'
-      ? '/chat'
-      : `/${slug}/chat`
-
-    const response = await axios.get(`${BASE}${page}`, {
-      httpAgent: agent,
-      httpsAgent: agent,
-      proxy: false,
-      timeout: 30000,
-      responseType: 'text',
-      headers: {
-        'User-Agent': UA,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'Referer': BASE
-      },
-      validateStatus: () => true
     })
+    const html = await res.text()
+    const setCookies = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : (res.headers.get('set-cookie') || '').split(/,(?=\s*[^;]+=)/)
 
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`Error cargando página: HTTP ${response.status}`)
+    const jar = {}
+    for (const e of setCookies) {
+      const [pair] = String(e).split(';')
+      const i = pair.indexOf('=')
+      if (i !== -1) jar[pair.slice(0, i).trim()] = pair.slice(i + 1).trim()
     }
 
-    const html = response.data
-    const cookie = getCookies(response.headers)
-    const csrf = parseCsrf(html, cookie)
-
-    if (!csrf) {
-      throw new Error('No se pudo obtener el CSRF token')
+    return {
+      status: res.status,
+      html,
+      jar,
+      cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ')
     }
-
-    return { csrf, cookie, page }
   }
 
-  async function postChat(pageData, model, prompt, agent) {
-    const response = await axios.post(`${BASE}/api/chat`, {
-      model: model.id,
-      messages: [
-        {
-          role: 'user',
-          content: prompt
-        }
-      ]
-    }, {
-      httpAgent: agent,
-      httpsAgent: agent,
-      proxy: false,
-      timeout: 60000,
-      responseType: 'text',
-      headers: {
-        'User-Agent': UA,
-        'Accept': 'text/event-stream',
-        'Content-Type': 'application/json',
-        'Origin': BASE,
-        'Referer': `${BASE}${pageData.page}`,
-        'X-CSRF-TOKEN': pageData.csrf,
-        'X-Requested-With': 'XMLHttpRequest',
-        'Cookie': pageData.cookie
-      },
-      validateStatus: () => true
-    })
+  async function getPageData(slug) {
+    const page = slug === 'chatgpt' ? '/chat' : `/${slug}/chat`
 
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`Error de ChatAI: HTTP ${response.status}`)
-    }
+    let result = null
 
-    const body = typeof response.data === 'string'
-      ? response.data
-      : JSON.stringify(response.data)
+    try {
+      result = await fetchPageWithGot(page)
+    } catch {}
 
-    let answer = ''
-
-    for (const line of body.split(/\r?\n/)) {
-      if (!line.startsWith('data:')) continue
-
-      const raw = line.slice(5).trim()
-
-      if (!raw || raw === '[DONE]') continue
-
+    if (!result || result.status >= 400) {
       try {
-        const json = JSON.parse(raw)
-        const content = json.choices?.[0]?.delta?.content
-
-        if (typeof content === 'string') {
-          answer += content
-        }
+        result = await fetchPageWithImpit(page)
       } catch {}
     }
 
-    if (!answer) {
-      try {
-        const json = JSON.parse(body)
-
-        answer =
-          json.answer ||
-          json.message ||
-          json.choices?.[0]?.message?.content ||
-          ''
-      } catch {}
+    if (!result || result.status >= 400) {
+      throw new Error(`No se pudo obtener la página ${page} (HTTP ${result?.status || '?'})`)
     }
 
-    if (!answer) {
-      throw new Error('ChatAI no devolvió una respuesta válida')
+    const csrf = parseCsrf(result.html, result.jar)
+    if (!csrf) throw new Error('No se pudo obtener CSRF token')
+
+    return { page, csrf, cookie: result.cookie, status: result.status }
+  }
+
+  async function postChat(pageData, mdl, input) {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': '*/*',
+      'Origin': BASE,
+      'Referer': BASE + pageData.page,
+      'X-CSRF-TOKEN': pageData.csrf,
+      'X-Requested-With': 'XMLHttpRequest',
+      'Cookie': pageData.cookie,
+      'User-Agent': UA,
+      'sec-ch-ua': '"Chromium";v="140", "Not?A_Brand";v="8"',
+      'sec-ch-ua-mobile': '?1',
+      'sec-ch-ua-platform': '"Android"',
+      'Sec-Fetch-Dest': 'empty',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Site': 'same-origin'
     }
 
-    return answer
+    const r = await client.post(
+      `${BASE}/api/chat`,
+      {
+        model: mdl.id,
+        messages: [{ role: 'user', content: input }]
+      },
+      {
+        headers,
+        responseType: 'text',
+        timeout: 60000
+      }
+    )
+
+    if (r.status < 200 || r.status >= 300) {
+      return { ok: false, status: r.status, body: String(r.data || '') }
+    }
+
+    const rawText = String(r.data || '')
+    const content = rawText
+      .split('\n')
+      .filter(l => l.startsWith('data: '))
+      .map(l => {
+        try { return JSON.parse(l.slice(6)).choices?.[0]?.delta?.content || '' }
+        catch { return '' }
+      })
+      .join('')
+
+    return { ok: true, content: content.trim(), raw: rawText }
   }
 
   app.get('/ai/chatai', async (req, res) => {
-    const start = Date.now()
-
     try {
-      const prompt = req.query.prompt || req.query.text
-      let slug = String(req.query.slug || 'gemini').toLowerCase()
+      const { prompt, text, slug = 'gemini' } = req.query
+      const input = prompt || text
 
-      if (!prompt || !String(prompt).trim()) {
+      if (!input) {
         return res.status(400).json({
           status: false,
-          code: 400,
-          message: 'El parámetro prompt o text es obligatorio'
+          message: 'Falta ?prompt= o ?text='
         })
       }
 
-      if (['random', 'auto', '*'].includes(slug)) {
-        slug = SLUGS[Math.floor(Math.random() * SLUGS.length)]
-      }
+      let chosenSlug = String(slug).toLowerCase()
+      let mdl
 
-      if (!MODELS[slug]) {
-        return res.status(400).json({
-          status: false,
-          code: 400,
-          message: 'Modelo no válido',
-          available: SLUGS
-        })
-      }
-
-      const model = MODELS[slug]
-      const proxies = shuffle(await getProxies())
-
-      if (!proxies.length) {
-        return res.status(500).json({
-          status: false,
-          code: 500,
-          message: 'No hay proxies disponibles en helpers/http.txt o helpers/socks5.txt'
-        })
-      }
-
-      let lastError
-
-      for (const proxy of proxies) {
-        let agent
-
-        try {
-          agent = createAgent(proxy)
-
-          const pageData = await getPageData(slug, agent)
-
-          const answer = await postChat(
-            pageData,
-            model,
-            String(prompt).trim(),
-            agent
-          )
-
-          return res.json({
-            status: true,
-            code: 200,
-            data: {
-              model: model.id,
-              slug,
-              name: model.name,
-              prompt: String(prompt).trim(),
-              answer,
-              proxy_type: /^socks/i.test(proxy) ? 'SOCKS5' : 'HTTP',
-              time_ms: Date.now() - start
-            }
+      if (chosenSlug === 'random' || chosenSlug === 'auto' || chosenSlug === '*') {
+        chosenSlug = SLUGS[Math.floor(Math.random() * SLUGS.length)]
+        mdl = MODELS[chosenSlug]
+      } else {
+        mdl = MODELS[chosenSlug]
+        if (!mdl) {
+          return res.status(400).json({
+            status: false,
+            message: `Modelo inválido. Usa: ${SLUGS.join(', ')} o 'random'`
           })
-
-        } catch (err) {
-          lastError = err
-        } finally {
-          if (agent && typeof agent.destroy === 'function') {
-            agent.destroy()
-          }
         }
       }
 
-      return res.status(502).json({
-        status: false,
-        code: 502,
-        message: 'Todos los proxies fallaron',
-        error: lastError?.message || 'Error desconocido',
-        proxies_tested: proxies.length,
-        time_ms: Date.now() - start
+      const started = Date.now()
+
+      const pageData = await getPageData(chosenSlug)
+      const result = await postChat(pageData, mdl, input)
+
+      if (!result.ok) {
+        return res.status(result.status >= 400 && result.status < 600 ? result.status : 500).json({
+          status: false,
+          message: `HTTP ${result.status}`,
+          detail: result.body.slice(0, 300)
+        })
+      }
+
+      if (!result.content) {
+        return res.status(500).json({
+          status: false,
+          message: 'Respuesta vacía de ChatAI',
+          detail: result.raw.slice(0, 300)
+        })
+      }
+
+      return res.json({
+        status: true,
+        data: {
+          model: mdl.id,
+          slug: chosenSlug,
+          name: mdl.name,
+          prompt: input,
+          answer: result.content,
+          time_ms: Date.now() - started
+        }
       })
 
     } catch (err) {
       return res.status(500).json({
         status: false,
-        code: 500,
         message: err.message,
-        time_ms: Date.now() - start
+        detail: err.response?.data ? String(err.response.data).slice(0, 300) : null,
+        http_status: err.response?.status || null
       })
     }
   })
+
 }
