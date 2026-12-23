@@ -1,166 +1,153 @@
-
 import axios from 'axios'
 
 export default function (app) {
-  const API_MP4 = 'https://api.evogb.org/dl/ytmp4'
-  const API_SAVETUBE = 'http://170.205.28.210:26935/dl/savetube'
-  const API_CLOUD = 'https://nexus-cloud-3zf2.onrender.com/file'
-  const KEY = 'Putostodos'
-  const TIMEOUT = 120000
 
-  const getId = url => {
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+  const EVOGB_API = 'https://api.evogb.org/dl/ytmp4'
+  const EVOGB_KEY = 'Putostodos'
+
+  const client = axios.create({
+    timeout: 120000,
+    validateStatus: () => true,
+    headers: { 'User-Agent': UA }
+  })
+
+  function extractVideoId(url) {
+    const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/)
+    return m ? m[1] : null
+  }
+
+  function formatSize(bytes) {
+    if (!bytes || isNaN(bytes)) return null
+    const b = Number(bytes)
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB'
+    if (b >= 1048576) return (b / 1048576).toFixed(2) + ' MB'
+    if (b >= 1024) return (b / 1024).toFixed(2) + ' KB'
+    return b + ' B'
+  }
+
+  function makeFilename(title, quality, format) {
+    const base = String(title || 'video')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 60) || 'video'
+    const q = String(quality || '').replace(/[^\w]/g, '')
+    const ext = String(format || 'mp4').toLowerCase()
+    return `${base}_${q}_video.${ext}`
+  }
+
+  async function getRemoteSize(url) {
     try {
-      const u = new URL(url)
-      if (u.hostname.includes('youtu.be')) return u.pathname.slice(1)
-      return u.searchParams.get('v') || u.pathname.split('/').filter(Boolean).pop()
+      const res = await client.head(url, {
+        headers: { 'User-Agent': UA },
+        timeout: 15000
+      })
+      const len = Number(res.headers['content-length'] || 0)
+      return len > 0 ? len : null
     } catch {
       return null
     }
   }
 
-  const getSize = async url => {
-    try {
-      const r = await axios.head(url, { timeout: TIMEOUT })
-      const size = Number(r.headers['content-length'])
-      if (!size) return null
+  async function fetchSavetube(url, format, baseUrl) {
+    const { data } = await client.get(`${baseUrl}/dl/savetube`, {
+      params: { url, format }
+    })
+    if (!data?.status || !data?.data) return null
+    const d = data.data
+    return {
+      titulo: d.title || null,
+      duracion: d.duration || null,
+      thumbnail: d.thumbnail || null,
+      calidad: d.quality || null,
+      dl: d.dl || null,
+      filename: d.filename || null,
+      size: formatSize(d.size),
+      server: 1
+    }
+  }
 
-      return size >= 1024 ** 3
-        ? `${(size / 1024 ** 3).toFixed(2)} GB`
-        : size >= 1024 ** 2
-          ? `${(size / 1024 ** 2).toFixed(2)} MB`
-          : `${(size / 1024).toFixed(2)} KB`
-    } catch {
-      return null
+  async function fetchEvogb(url) {
+    const { data } = await client.get(EVOGB_API, {
+      params: { url, key: EVOGB_KEY }
+    })
+    if (!data?.status || !data?.data) return null
+    const d = data.data
+
+    let size = formatSize(d.size)
+    if (!size && d.dl) {
+      const bytes = await getRemoteSize(d.dl)
+      if (bytes) size = formatSize(bytes)
+    }
+
+    let filename = d.filename || null
+    if (!filename && d.title) {
+      filename = makeFilename(d.title, d.quality, d.format)
+    }
+
+    return {
+      titulo: d.title || null,
+      duracion: d.duration || null,
+      thumbnail: d.thumbnail || null,
+      calidad: d.quality || null,
+      dl: d.dl || null,
+      filename,
+      size,
+      server: 2
     }
   }
 
   app.get('/dl/ytmp4', async (req, res) => {
-    const start = Date.now()
-
     try {
-      const {
-        url,
-        expire = 10,
-        format = '720p'
-      } = req.query
+      const { url, format = '720' } = req.query
 
-      if (!url) {
-        return res.status(400).json({
-          status: false,
-          message: 'Falta el parámetro url'
-        })
-      }
+      if (!url) return res.status(400).json({ status: false, message: 'Falta el paramtero ?url=' })
 
-      const videoId = getId(url)
+      const vid = extractVideoId(url)
+      if (!vid) return res.status(400).json({ status: false, message: 'URL de YouTube inválida' })
 
-      if (!videoId || !/^[\w-]{11}$/.test(videoId)) {
-        return res.status(400).json({
-          status: false,
-          message: 'URL de YouTube inválida'
-        })
-      }
+      const baseUrl = `${req.protocol}://${req.get('host')}`
+      const started = Date.now()
 
-      const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
-      let result
-      let primaryError
+      let result = null
 
       try {
-        const r = await axios.get(API_SAVETUBE, {
-          params: {
-            url: youtubeUrl,
-            format
-          },
-          timeout: TIMEOUT
+        result = await fetchSavetube(url, format, baseUrl)
+      } catch {}
+
+      if (!result) {
+        try {
+          result = await fetchEvogb(url)
+        } catch {}
+      }
+
+      if (!result) {
+        return res.status(500).json({
+          status: false,
+          message: 'los servidores fallaron,
         })
-
-        if (!r.data?.status || !r.data?.data?.dl) {
-          throw new Error(r.data?.message || 'SaveTube no pudo descargar el video')
-        }
-
-        const d = r.data.data
-
-        result = {
-          server: 'server 2',
-          title: d.title || null,
-          author: d.author || d.author_name || null,
-          duration: d.duration || null,
-          thumbnail: d.thumbnail || d.thumbnail_url || null,
-          quality: d.quality || d.label || null,
-          format: d.format || d.extension || 'mp4',
-          size: d.size || await getSize(d.downloadUrl || d.dl),
-          filename: d.filename || null,
-          dl: d.dl
-        }
-      } catch (error) {
-        primaryError = error
-
-        const r = await axios.get(API_MP4, {
-          params: {
-            url: youtubeUrl,
-            key: KEY
-          },
-          timeout: TIMEOUT
-        })
-
-        if (!r.data?.status || !r.data?.data?.dl) {
-          throw new Error(r.data?.message || 'Evogb no pudo descargar el video')
-        }
-
-        const d = r.data.data
-
-        const cloud = await axios.get(API_CLOUD, {
-          params: {
-            url: d.dl,
-            expire
-          },
-          timeout: TIMEOUT
-        })
-
-        if (!cloud.data?.status || !cloud.data?.data?.dl) {
-          throw new Error(cloud.data?.message || 'Nexus Cloud no pudo generar el enlace')
-        }
-
-        result = {
-          server: 'server 1',
-          title: d.title || null,
-          author: d.author || d.author_name || null,
-          duration: d.duration || null,
-          thumbnail: d.thumbnail || d.thumbnail_url || null,
-          quality: d.quality || null,
-          format: d.format || 'mp4',
-          size: d.size || await getSize(d.dl),
-          filename: d.filename || null,
-          dl: cloud.data.data.dl
-        }
       }
 
       return res.json({
         status: true,
         data: {
-          id: videoId,
-          ...result,
-          time_ms: Date.now() - start
-        }
+          Titulo: result.titulo,
+          Duracion: result.duracion,
+          Thumbnail: result.thumbnail,
+          Calidad: result.calidad,
+          Dl: result.dl,
+          Filename: result.filename,
+          Size: result.size,
+          Server: result.server
+        },
+        time_ms: Date.now() - started
       })
 
-    } catch (error) {
-      return res.status(500).json({
-        status: false,
-        message: 'Fallaron los dos servidores',
-        errors: [
-          {
-            server: '1',
-            message: error.primaryError?.message || null
-          },
-          {
-            server: '2',
-            message: error.message,
-            code: error.code || null,
-            httpStatus: error.response?.status || null
-          }
-        ],
-        time_ms: Date.now() - start
-      })
+    } catch (err) {
+      return res.status(500).json({ status: false, message: err.message })
     }
   })
+
 }
