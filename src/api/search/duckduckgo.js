@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { Impit } from 'impit'
 import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 
@@ -11,29 +11,34 @@ export default function (app) {
   const BASE = 'https://duckduckgo.com'
   const UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Mobile Safari/537.36'
 
-  const client = axios.create({
-    timeout: 30000,
-    maxRedirects: 5,
-    responseType: 'arraybuffer',
-    validateStatus: () => true,
+  const client = new Impit({
+    browser: 'chrome',
+    proxy: undefined,
     headers: {
       'User-Agent': UA,
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Encoding': 'gzip, deflate, br',
-      'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
-      'Upgrade-Insecure-Requests': '1'
+      'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8'
     }
   })
 
   async function request(url) {
-    const res = await client.get(url)
-    const encoding = res.headers['content-encoding']
+    const res = await client.fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Upgrade-Insecure-Requests': '1'
+      },
+      redirect: 'follow'
+    })
 
-    let decoded = Buffer.from(res.data)
+    const buffer = Buffer.from(await res.arrayBuffer())
+    const encoding = res.headers.get('content-encoding')
 
-    if (encoding === 'br') decoded = await brotli(decoded)
-    else if (encoding === 'gzip') decoded = await gunzip(decoded)
-    else if (encoding === 'deflate') decoded = await inflate(decoded)
+    let decoded = buffer
+
+    if (encoding === 'br') decoded = await brotli(buffer)
+    else if (encoding === 'gzip') decoded = await gunzip(buffer)
+    else if (encoding === 'deflate') decoded = await inflate(buffer)
 
     return {
       status: res.status,
@@ -145,7 +150,7 @@ export default function (app) {
       results = extractResults(fallback.body)
       source = 'html.duckduckgo.com'
 
-      if (!fallback.status || fallback.status >= 400) {
+      if (fallback.status >= 400) {
         throw new Error(`DuckDuckGo HTTP ${fallback.status}`)
       }
     }
