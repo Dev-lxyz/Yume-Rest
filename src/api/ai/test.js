@@ -1,7 +1,6 @@
 import axios from 'axios'
 import { gotScraping } from 'got-scraping'
 import { Impit } from 'impit'
-import crypto from 'node:crypto'
 
 export default function (app) {
 
@@ -43,15 +42,6 @@ export default function (app) {
     timeout: 60000,
     validateStatus: () => true
   })
-
-  const CACHE_TTL = 5 * 60 * 1000
-  const cache = new Map()
-  const cget = k => { const e = cache.get(k); if (!e || Date.now() > e.exp) { cache.delete(k); return null } return e.value }
-  const cset = (k, v) => { cache.set(k, { value: v, exp: Date.now() + CACHE_TTL }); if (cache.size > 50) cache.delete(cache.keys().next().value) }
-
-  function pickRandomSlug() {
-    return SLUGS[Math.floor(Math.random() * SLUGS.length)]
-  }
 
   function parseCsrf(html, jar) {
     const meta = html.match(/name="csrf-token" content="([^"]+)"/)?.[1] || ''
@@ -114,9 +104,6 @@ export default function (app) {
 
   async function getPageData(slug) {
     const page = slug === 'chatgpt' ? '/chat' : `/${slug}/chat`
-    const ck = `page:${slug}`
-    const cached = cget(ck)
-    if (cached) return { ...cached, page }
 
     let result = null
 
@@ -137,15 +124,7 @@ export default function (app) {
     const csrf = parseCsrf(result.html, result.jar)
     if (!csrf) throw new Error('No se pudo obtener CSRF token')
 
-    const data = {
-      page,
-      csrf,
-      cookie: result.cookie,
-      status: result.status
-    }
-
-    cset(ck, data)
-    return data
+    return { page, csrf, cookie: result.cookie, status: result.status }
   }
 
   async function postChat(pageData, mdl, input) {
@@ -212,7 +191,7 @@ export default function (app) {
       let mdl
 
       if (chosenSlug === 'random' || chosenSlug === 'auto' || chosenSlug === '*') {
-        chosenSlug = pickRandomSlug()
+        chosenSlug = SLUGS[Math.floor(Math.random() * SLUGS.length)]
         mdl = MODELS[chosenSlug]
       } else {
         mdl = MODELS[chosenSlug]
@@ -226,14 +205,8 @@ export default function (app) {
 
       const started = Date.now()
 
-      let pageData = await getPageData(chosenSlug)
-      let result = await postChat(pageData, mdl, input)
-
-      if (!result.ok && result.status === 419) {
-        cache.delete(`page:${chosenSlug}`)
-        pageData = await getPageData(chosenSlug)
-        result = await postChat(pageData, mdl, input)
-      }
+      const pageData = await getPageData(chosenSlug)
+      const result = await postChat(pageData, mdl, input)
 
       if (!result.ok) {
         return res.status(result.status >= 400 && result.status < 600 ? result.status : 500).json({
