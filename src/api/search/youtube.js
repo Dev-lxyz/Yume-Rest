@@ -61,7 +61,7 @@ export default function (app) {
           thumbnail: v.thumbnail?.thumbnails?.at(-1)?.url || '-',
           isLive: !!v.badges?.find(b => b.metadataBadgeRenderer?.label === 'LIVE'),
           videoId: v.videoId,
-          url: `https://www.youtube.com/watch?v=${v.videoId}`
+          url: `https://youtu.be/${v.videoId}`
         })
         if (list.length >= limit) break outer
       }

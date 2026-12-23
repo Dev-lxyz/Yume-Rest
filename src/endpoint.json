@@ -1120,6 +1120,16 @@
           }
         },
         {
+          "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗬𝗼𝘂𝗧𝘂𝗯𝗲 𝗦𝗵𝗼𝗿𝘁𝘀",
+          "desc": "search from YouTube shorts .",
+          "path": "/search/youtube/shorts",
+          "method": "GET",
+          "status": true,
+          "params": {
+            "q": "Enter Query."
+          }
+        },
+        {
           "name": "𝗦𝗲𝗮𝗿𝗰𝗵 𝗬𝗼𝘂𝗧𝘂𝗯𝗲",
           "desc": "search from YouTube.",
           "path": "/search/youtube",
