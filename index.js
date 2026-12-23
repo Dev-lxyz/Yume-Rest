@@ -325,7 +325,6 @@ console.log(v + c.grayLt('Unique IPs  ') + c.dim(': ') + c.yellow(database.getUn
 console.log(v + c.grayLt('Requests    ') + c.dim(': ') + c.orange(database.requests) + c.pink('                      │'))
 console.log(v + c.grayLt('Link        ') + c.dim(': ') + c.cyanLt(`http://localhost:${PORT}`) + c.pink('              │'))
 console.log(t + '\n')
-console.log(c.purple('  © Powered by ') + c.pinkLt('𝐼\'𝑛 𝑠ℎ𝑎𝑑𝑜𝑤') + c.dim('  ✦\n'))
 
 app.get('/status-page', async (req, res) => {
   const start = Date.now()

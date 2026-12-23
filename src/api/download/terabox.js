@@ -20,7 +20,7 @@ const IMAGE_EXT = /\.(jpe?g|png|gif|webp|bmp|jfif)$/i
 const AUDIO_EXT = /\.(mp3|aac|flac|m4a|ogg|opus|wav|wma|amr)$/i
 const REQ_TIMEOUT = 25000
 const SIGN_TTL = 5 * 60_000
-const TMP = path.join(process.cwd(), 'tmp_tbx')
+const TMP = path.join(process.cwd(), 'files')
 if (!fs.existsSync(TMP)) fs.mkdirSync(TMP, { recursive: true })
 
 const fetchTimed = (url, opts = {}, ms = REQ_TIMEOUT) =>
