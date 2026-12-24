@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import database from './database/db.js'
 import { getEndpointHealth, getTopIpsSummary } from './src/handler.js'
 import auth from './database/users.js'
+import { notifyRequest, isTelegramEnabled } from './src/telegram.js'
 
 import './clear.js'
 
@@ -132,13 +133,13 @@ function getSystemInfo() {
   }
 }
 
-console.log(c.pink('\n  ╭────────────────────────────────────╮'))
+console.log(c.pink('\n  ╭─────────────────────────────────╮'))
 console.log(c.pink('  │  ') + c.whiteLt('❀  Iniciando API...') + c.pink('                │'))
-console.log(c.pink('  ╰────────────────────────────────────╯\n'))
+console.log(c.pink('  ╰─────────────────────────────────╯\n'))
 
-console.log(c.cyan('  ╭────────────────────────────────────╮'))
-console.log(c.cyan('  │  ') + c.whiteLt('        YUME REST API') + c.cyan('          │'))
-console.log(c.cyan('  ╰────────────────────────────────────╯\n'))
+console.log(c.cyan('  ╭─────────────────────────────────╮'))
+console.log(c.cyan('  │  ') + c.whiteLt('        NEXUS REST API') + c.cyan('          │'))
+console.log(c.cyan('  ╰─────────────────────────────────╯\n'))
 
 console.log(c.pinkLt(`
              ⢀ ⡤⢤⣀⣤⣀⡀                    
@@ -255,6 +256,20 @@ app.use((req, res, next) => {
       c.dim('  ') +
       c.purpleLt(ms + 'ms')
     )
+
+    // 👇 NUEVO: notificar a Telegram
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http'
+    const host = req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`
+    const fullUrl = `${proto}://${host}${req.originalUrl}`
+
+    notifyRequest({
+      method,
+      path,
+      url: fullUrl,
+      ip,
+      status,
+      ms
+    })
   })
 
   next()
@@ -279,8 +294,6 @@ let totalRoutes = 0
 let totalEndpoints = 0
 const apiFolder = path.join(__dirname, './src/api')
 
-console.log(c.pinkLt('\n  ╭─ ') + c.whiteLt('Cargando rutas') + c.pinkLt(' ───────────────────────╮\n'))
-
 for (const folder of fs.readdirSync(apiFolder)) {
   const folderPath = path.join(apiFolder, folder)
   if (fs.statSync(folderPath).isDirectory()) {
@@ -302,7 +315,6 @@ for (const folder of fs.readdirSync(apiFolder)) {
   }
 }
 
-console.log(c.pinkLt('\n  ╰─────────────────────────────────────╯'))
 
 console.log(
   c.bgPink('  ✓ Load Complete  ') +
@@ -323,6 +335,7 @@ console.log(v + c.grayLt('Endpoints   ') + c.dim(': ') + c.cyan(Object.keys(endp
 console.log(v + c.grayLt('Users       ') + c.dim(': ') + c.green(auth.getUsersSummary().total) + c.pink('                      │'))
 console.log(v + c.grayLt('Unique IPs  ') + c.dim(': ') + c.yellow(database.getUniqueIps()) + c.pink('                      │'))
 console.log(v + c.grayLt('Requests    ') + c.dim(': ') + c.orange(database.requests) + c.pink('                      │'))
+console.log(v + c.grayLt('Telegram    ') + c.dim(': ') + (isTelegramEnabled() ? c.green('ON') : c.red('OFF')) + c.pink('                    │'))
 console.log(v + c.grayLt('Link        ') + c.dim(': ') + c.cyanLt(`http://localhost:${PORT}`) + c.pink('              │'))
 console.log(t + '\n')
 
